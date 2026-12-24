@@ -71,3 +71,60 @@
 | Сингапурское колесо обозрения | Сингапур | [Страница объекта](https://en.wikipedia.org/wiki/Singapore_Flyer) |
 
 Лестница Селарона: [координаты](https://www.coordinatesfinder.com/coordinates/893341-escadaria-selaron), [путеводитель RioTur](https://riotur.rio/wp-content/uploads/2024/04/pocket-guide-riotur-2.pdf).
+
+## Маршрут дня
+
+24 декабря 2026 года проверены 50 дополнительных мест для ежедневного режима. Для каждого места в браузере проверены доступность панорамы и начальный ракурс.
+
+| Место | Страна | Источник координат |
+|---|---|---|
+| Клифтонский мост | Великобритания | [Страница объекта](https://en.wikipedia.org/wiki/Clifton_Suspension_Bridge) |
+| Центральный вокзал Роттердама | Нидерланды | [Страница объекта](https://en.wikipedia.org/wiki/Rotterdam_Centraal_station) |
+| Кубические дома Роттердама | Нидерланды | [Страница объекта](https://en.wikipedia.org/wiki/Cube_house) |
+| Дворец культуры и науки в Варшаве | Польша | [Страница объекта](https://en.wikipedia.org/wiki/Palace_of_Culture_and_Science) |
+| Марина-Бэй-Сэндс | Сингапур | [Страница объекта](https://en.wikipedia.org/wiki/Marina_Bay_Sands) |
+| Кёнбоккун | Южная Корея | [Страница объекта](https://en.wikipedia.org/wiki/Gyeongbokgung) |
+| Форт Амбер | Индия | [Страница объекта](https://en.wikipedia.org/wiki/Amber_Fort) |
+| Кек-Лок-Си | Малайзия | [Страница объекта](https://en.wikipedia.org/wiki/Kek_Lok_Si) |
+| Бурдж-эль-Араб | ОАЭ | [Страница объекта](https://en.wikipedia.org/wiki/Burj_Al_Arab) |
+| Монас | Индонезия | [Страница объекта](https://en.wikipedia.org/wiki/Monas) |
+| Ворота Индии в Нью-Дели | Индия | [Страница объекта](https://en.wikipedia.org/wiki/India_Gate) |
+| Чарминар | Индия | [Страница объекта](https://en.wikipedia.org/wiki/Charminar) |
+| Мемориал Виктории | Индия | [Страница объекта](https://en.wikipedia.org/wiki/Victoria_Memorial%2C_Kolkata) |
+| Центральный общественный зал Осаки | Япония | [Страница объекта](https://en.wikipedia.org/wiki/Osaka_City_Central_Public_Hall) |
+| Мраморный храм Бангкока | Таиланд | [Страница объекта](https://en.wikipedia.org/wiki/Wat_Benchamabophit) |
+| Мечеть Путра | Малайзия | [Страница объекта](https://en.wikipedia.org/wiki/Putra_Mosque) |
+| Бруклинский мост | США | [Страница объекта](https://en.wikipedia.org/wiki/Brooklyn_Bridge) |
+| Обелиск Буэнос-Айреса | Аргентина | [Страница объекта](https://en.wikipedia.org/wiki/Obelisco_de_Buenos_Aires) |
+| Королевский музей Онтарио | Канада | [Страница объекта](https://en.wikipedia.org/wiki/Royal_Ontario_Museum) |
+| Калгарийская башня | Канада | [Страница объекта](https://en.wikipedia.org/wiki/Calgary_Tower) |
+| Театр Колон | Аргентина | [Страница объекта](https://en.wikipedia.org/wiki/Teatro_Col%C3%B3n) |
+| Дворец Ла-Монеда | Чили | [Страница объекта](https://en.wikipedia.org/wiki/La_Moneda_Palace) |
+| Трансамерика | США | [Страница объекта](https://en.wikipedia.org/wiki/Transamerica_Pyramid) |
+| Нью-Йоркская публичная библиотека | США | [Страница объекта](https://en.wikipedia.org/wiki/New_York_Public_Library_Main_Branch) |
+| Музей Броуд | США | [Страница объекта](https://en.wikipedia.org/wiki/The_Broad) |
+| Форт Иисус | Кения | [Страница объекта](https://en.wikipedia.org/wiki/Fort_Jesus) |
+| Руины Геди | Кения | [Страница объекта](https://en.wikipedia.org/wiki/Ruins_of_Gedi) |
+| Маяк на мысе Игольном | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Cape_Agulhas_Lighthouse) |
+| Замок Доброй Надежды | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Castle_of_Good_Hope) |
+| Стадион Мозеса Мабиды | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Moses_Mabhida_Stadium) |
+| Ратуша Дурбана | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Durban_City_Hall) |
+| Маяк Грин-Пойнт | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Green_Point_Lighthouse%2C_Cape_Town) |
+| Башня Понте-Сити | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Ponte_City) |
+| Стадион Нельсон-Мандела-Бей | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Nelson_Mandela_Bay_Stadium) |
+| Музей Цайца | ЮАР | [Страница объекта](https://en.wikipedia.org/wiki/Zeitz_Museum_of_Contemporary_Art_Africa) |
+| Национальный архив Кении | Кения | [Страница объекта](https://en.wikipedia.org/wiki/Kenya_National_Archives) |
+| Форт Эльмина | Гана | [Страница объекта](https://en.wikipedia.org/wiki/Elmina_Castle) |
+| Большая мечеть Дакара | Сенегал | [Страница объекта](https://en.wikipedia.org/wiki/Grand_Mosque_of_Dakar) |
+| Картонный собор | Новая Зеландия | [Страница объекта](https://en.wikipedia.org/wiki/Cardboard_Cathedral) |
+| Старый парламент Австралии | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/Old_Parliament_House%2C_Canberra) |
+| Аделаида Овал | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/Adelaide_Oval) |
+| Собор Святой Марии в Сиднее | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/St_Mary%27s_Cathedral%2C_Sydney) |
+| Рынок королевы Виктории | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/Queen_Victoria_Market) |
+| Ратуша Брисбена | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/Brisbane_City_Hall) |
+| Большая креветка | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/Ballina%2C_New_South_Wales) |
+| Маяк на мысе Лувин | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/Cape_Leeuwin_Lighthouse) |
+| Тюрьма Фримантла | Австралия | [Страница объекта](https://en.wikipedia.org/wiki/Fremantle_Prison) |
+| Мемориальный музей Окленда | Новая Зеландия | [Страница объекта](https://en.wikipedia.org/wiki/Auckland_War_Memorial_Museum) |
+| Паромный терминал Окленда | Новая Зеландия | [Страница объекта](https://en.wikipedia.org/wiki/Auckland_Ferry_Terminal) |
+| Музей Те-Папа | Новая Зеландия | [Страница объекта](https://en.wikipedia.org/wiki/Te_Papa) |

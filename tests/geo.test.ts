@@ -137,7 +137,12 @@ describe("geographical sessions", () => {
       expect(rounds.every((p) => !recent.includes(p.id))).toBe(true);
       recent = rounds.map((p) => p.id);
     }
-    for (const place of catalog) {
+    const daily = geoCatalog("daily");
+    expect(daily.length).toBeGreaterThanOrEqual(150);
+    expect(new Set(daily.map((p) => p.id)).size).toBe(daily.length);
+    expect(new Set(daily.map((p) => p.name)).size).toBe(daily.length);
+    expect(daily).toEqual(expect.arrayContaining(catalog));
+    for (const place of daily) {
       expect(Number.isFinite(place.lat) && Math.abs(place.lat) <= 90).toBe(
         true,
       );
@@ -163,6 +168,10 @@ describe("geographical sessions", () => {
     expect(geoBearing({ lat: 0, lng: 0 }, { lat: 0, lng: -1 })).toBeCloseTo(
       270,
     );
+  });
+  it("never recycles a blocked daily landmark even when a region is exhausted", () => {
+    const blocked = geoCatalog("daily").filter(p => p.region === "africa").map(p => p.id);
+    expect(() => chooseGeoRounds(blocked, Math.random, "daily")).toThrow("No locations for africa");
   });
   it("returns the least recently played landmarks when a region's fresh pool is exhausted", () => {
     const catalog = geoCatalog("landmarks");

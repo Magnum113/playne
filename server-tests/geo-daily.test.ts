@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it, describe, vi } from "vitest
 import { Pool } from "pg";
 import { readFileSync } from "node:fs";
 import { buildApp } from "../server/app";
-import { chooseDailyGeoPlaces } from "../server/geo-daily";
+import { chooseDailyGeoPlaces, geoDailyChallenge } from "../server/geo-daily";
 import { geoDailyDate } from "../src/geoDaily";
 import { GEO_SCORE_VERSION } from "../src/geo";
 
@@ -80,6 +80,49 @@ const db = process.env.TEST_DATABASE_URL;
       expect(response.json().completed).toBe(index === 4);
     }
   }
+
+  it("excludes issued places for seven calendar days, including across a year boundary", async () => {
+    const client = await pool.connect();
+    try {
+      for (const [day, age] of [["2031-01-03", 7], ["2032-01-03", 8]] as const) {
+        const baseline = chooseDailyGeoPlaces(day);
+        const priorIds = baseline.map(p => p.id);
+        await client.query(
+          "INSERT INTO playne_geo_daily_packs(day,places) VALUES ($1::date - $2::int,$3)",
+          [day, age, JSON.stringify(baseline)],
+        );
+        const issued = await geoDailyChallenge(client, day);
+        if (age === 7) {
+          expect(issued.places.every(p => !priorIds.includes(p.id))).toBe(true);
+        } else {
+          expect(issued.places).toEqual(baseline);
+        }
+        await client.query("DELETE FROM playne_geo_daily_packs WHERE day=$1::date - $2::int", [day, age]);
+        expect(await geoDailyChallenge(client, day)).toEqual(issued);
+      }
+    } finally {
+      client.release();
+    }
+  });
+
+  it("keeps every rolling eight-day window distinct through leap day", async () => {
+    const client = await pool.connect();
+    const recent: string[][] = [];
+    try {
+      for (let i = 0; i < 60; i++) {
+        const day = new Date(Date.UTC(2032, 1, 1 + i)).toISOString().slice(0, 10);
+        const { places } = await geoDailyChallenge(client, day);
+        expect(places).toHaveLength(5);
+        expect(new Set(places.map(p => p.region)).size).toBe(5);
+        expect(new Set(places.map(p => p.countryCode)).size).toBe(5);
+        recent.push(places.map(p => p.id));
+        expect(new Set(recent.flat()).size).toBe(recent.length * 5);
+        if (recent.length === 8) recent.shift();
+      }
+    } finally {
+      client.release();
+    }
+  });
 
   it("shares and freezes five places, reserves one guest attempt, and leaves the regular trial alone", async () => {
     const guest = cookies(await get("/api/me"));

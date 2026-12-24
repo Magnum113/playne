@@ -1,5 +1,6 @@
 import { geoLocations, type GeoLocation, type GeoRegion } from "./geoLocations";
 import { geoLandmarks } from "./geoLandmarks";
+import { extraDailyLandmarks } from "./geoDailyLandmarks";
 
 export type GeoPoint = { lat: number; lng: number };
 export const GEO_MODES = [
@@ -37,8 +38,9 @@ export const geoModeFor = (
       : timed
         ? "timed"
         : "classic";
+const dailyLandmarks = [...geoLandmarks, ...extraDailyLandmarks];
 export const geoCatalog = (mode: GeoMode) =>
-  geoIsLandmarks(mode) ? geoLandmarks : geoLocations;
+  mode === "daily" ? dailyLandmarks : geoIsLandmarks(mode) ? geoLandmarks : geoLocations;
 export const geoTimeName = (mode: GeoMode) =>
   geoIsTimed(mode) ? "На время" : "Без таймера";
 export const geoModeName = (mode: GeoMode) =>
@@ -152,9 +154,10 @@ export function chooseGeoRounds(
       ),
       random,
     );
-    const place =
-      candidates.find((candidate) => !recent.includes(candidate.id)) ??
-      (geoIsLandmarks(mode)
+    let place = candidates.find((candidate) => !recent.includes(candidate.id));
+    // Only regular modes may recycle a location when a region runs out.
+    if (!place && mode !== "daily") {
+      place = geoIsLandmarks(mode)
         ? candidates.reduce(
             (oldest, candidate) =>
               recent.lastIndexOf(candidate.id) < recent.lastIndexOf(oldest.id)
@@ -162,7 +165,8 @@ export function chooseGeoRounds(
                 : oldest,
             candidates[0],
           )
-        : candidates[0]);
+        : candidates[0];
+    }
     if (!place) throw new Error(`No locations for ${region}`);
     result.push(place);
   }

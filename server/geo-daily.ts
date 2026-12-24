@@ -1,30 +1,46 @@
 import type { Pool, PoolClient } from "pg";
 import { chooseGeoRounds } from "../src/geo";
+import type { GeoLocation } from "../src/geoLocations";
 
-export function chooseDailyGeoPlaces(day: string) {
+export function chooseDailyGeoPlaces(day: string, recent: readonly string[] = []) {
   let seed = 2166136261;
   for (const char of `playne-route-v1:${day}`)
     seed = Math.imul(seed ^ char.charCodeAt(0), 16777619);
-  return chooseGeoRounds([], () => {
+  return chooseGeoRounds(recent, () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
     return (seed >>> 0) / 4294967296;
   }, "daily");
 }
 
+type DailyPack = { places: GeoLocation[]; speed_scoring: boolean };
+
+// Called under the publication lock. Read the issued packs even across catalog changes.
 export async function geoDailyChallenge(client: PoolClient, day: string) {
-  await client.query(
-    "INSERT INTO playne_geo_daily_packs(day,places,speed_scoring) VALUES($1,$2,true) ON CONFLICT(day) DO NOTHING",
-    [day, JSON.stringify(chooseDailyGeoPlaces(day))],
-  );
-  const { rows } = await client.query(
+  const saved = () => client.query<DailyPack>(
     "SELECT places,speed_scoring FROM playne_geo_daily_packs WHERE day=$1",
     [day],
   );
+  let [pack] = (await saved()).rows;
+  if (!pack) {
+    const history = await client.query<{ id: string }>(
+      `SELECT place->>'id' AS id
+       FROM playne_geo_daily_packs, jsonb_array_elements(places) AS place
+       WHERE day >= $1::date - 7 AND day < $1::date`,
+      [day],
+    );
+    const places = chooseDailyGeoPlaces(day, history.rows.map((row) => row.id));
+    const inserted = await client.query<DailyPack>(
+      `INSERT INTO playne_geo_daily_packs(day,places,speed_scoring)
+       VALUES($1,$2,true) ON CONFLICT(day) DO NOTHING RETURNING places,speed_scoring`,
+      [day, JSON.stringify(places)],
+    );
+    pack = inserted.rows[0] ?? (await saved()).rows[0];
+  }
   return {
     day,
-    places: rows[0].places,
+    places: pack.places,
     mode: "daily",
-    speedScoring: rows[0].speed_scoring,
+    speedScoring: pack.speed_scoring,
     panoramas: {},
   };
 }
