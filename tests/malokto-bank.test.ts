@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { evaluateMalokto, MALOKTO_BANK_START, MALOKTO_PACKS, maloktoPack, normalizeRareAnswer } from "../server/malokto-bank";
 
 describe("Мало кто — ежедневный банк", () => {
-  it("contains 30 different packs of five unique prompts and unambiguous aliases", () => {
-    expect(MALOKTO_PACKS).toHaveLength(30);
+  it("contains five unique prompts per day with unambiguous aliases", () => {
+    expect(MALOKTO_PACKS.length).toBeGreaterThanOrEqual(63);
     const prompts = new Set<string>();
     for (const pack of MALOKTO_PACKS) {
       expect(pack).toHaveLength(5);
@@ -26,9 +26,28 @@ describe("Мало кто — ежедневный банк", () => {
         expect(Math.max(...task.answers.map(answer => answer.score)), task.prompt).toBe(100);
       }
     }
-    expect(prompts.size).toBe(150);
+    expect(prompts.size).toBe(MALOKTO_PACKS.length * 5);
     expect(maloktoPack(MALOKTO_BANK_START, MALOKTO_BANK_START)).toEqual(MALOKTO_PACKS[0]);
-    expect(maloktoPack("2026-12-23", MALOKTO_BANK_START)).toBeUndefined();
+    expect(maloktoPack("2026-11-22", MALOKTO_BANK_START)).toBeUndefined();
+    expect(maloktoPack("2026-12-23", MALOKTO_BANK_START)?.[0].id).toBe("mk-31-1");
+    expect(maloktoPack("2027-01-24", MALOKTO_BANK_START)?.[0].id).toBe("mk-63-3");
+  });
+
+  it("keeps daily play open after the last pack without repeating a recent question", () => {
+    const lastSeen = new Map<string, number>();
+    const days = MALOKTO_PACKS.length;
+    for (let i = 0; i < days * 4; i++) {
+      const date = new Date(Date.parse(MALOKTO_BANK_START) + i * 86400000).toISOString().slice(0, 10);
+      const pack = maloktoPack(date, MALOKTO_BANK_START)!;
+      expect(pack).toHaveLength(5);
+      expect(new Set(pack.map(task => task.category)).size).toBe(5);
+      expect(maloktoPack(date, MALOKTO_BANK_START)).toEqual(pack);
+      for (const task of pack) {
+        const previous = lastSeen.get(task.id);
+        if (previous !== undefined) expect(i - previous).toBeGreaterThanOrEqual(days - 4);
+        lastSeen.set(task.id, i);
+      }
+    }
   });
 
   it("accepts Cyrillic case, ё and dash variants without merging distinct letters", () => {

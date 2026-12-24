@@ -34,6 +34,26 @@ const origin = "https://malokto.test";
     await admin?.end();
   });
 
+  it("opens all winter days and the first remixed day for guests", async () => {
+    const clock = Date.now;
+    try {
+      for (let offset = 30; offset <= 63; offset++) {
+        const now = matchRulesTime() + offset * 86400000;
+        Date.now = () => now;
+        const day = new Date(now).toISOString().slice(0, 10);
+        const daily = await get("/api/malokto/daily");
+        expect(daily.json()).toMatchObject({ day, available: true });
+        const guest = cookies(daily);
+        const start = await post("/api/games", { game: "malokto", mode: "daily" }, guest);
+        expect(start.statusCode, start.body).toBe(200);
+        const run = start.json();
+        expect(run.challenge).toEqual({ day, count: 5, mode: "daily" });
+        const first = await post(`/api/games/${run.id}/malokto/start`, { index: 0 }, guest);
+        expect(first.json().prompt).toEqual(maloktoPack(day, MALOKTO_BANK_START)![0].prompt);
+      }
+    } finally { Date.now = clock; }
+  });
+
   it("does not leak answers, keeps timers after reload, saves scores, ranks and shares the same daily pack", async () => {
     // Anchor the app's date to the first pack; wall-clock timestamps in Postgres
     // are independent and do not control the round deadline.

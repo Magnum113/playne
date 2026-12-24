@@ -1,10 +1,11 @@
 import { MALOKTO_ROUNDS, MALOKTO_ROUND_MS, type MaloktoAnswer } from "../src/malokto";
+import { winterQuestions } from "./malokto-winter";
 
 export const MALOKTO_BANK_START = "2026-11-23";
 const DAY_MS = 86_400_000;
 
 type Section = {
-  category: string;
+  category: keyof typeof winterQuestions;
   questions: string[];
 };
 
@@ -156,8 +157,8 @@ const sections: Section[] = [
   },
 ];
 
-const PACK_COUNT = 30;
-const logicQuestions = Array.from({ length: PACK_COUNT }, (_, index) => {
+const launchDays = sections[0].questions.length;
+const logicQuestions = Array.from({ length: launchDays }, (_, index) => {
   const parameter = Math.floor(index / 5);
   const digitSum = 4 + parameter;
   const divisor = 3 + parameter;
@@ -186,6 +187,10 @@ const logicQuestions = Array.from({ length: PACK_COUNT }, (_, index) => {
     },
   ];
   const { prompt, accepts } = varieties[index % varieties.length];
+  return numberQuestion(prompt, accepts);
+});
+
+function numberQuestion(prompt: string, accepts: (n: number) => boolean) {
   const answers = Array.from({ length: 990 }, (_, i) => i + 10).filter(accepts);
   // Round numbers are usually easier to reach for.
   answers.sort((left, right) => Number(right % 10 === 0) - Number(left % 10 === 0) || left - right);
@@ -193,12 +198,58 @@ const logicQuestions = Array.from({ length: PACK_COUNT }, (_, index) => {
     Math.floor(rank * 4 / answers.length) === tier,
   ).join(", ");
   return `${prompt}|${[0, 1, 2, 3].map(band).join("|")}`;
-});
-sections.push({ category: "Числа", questions: logicQuestions });
+}
+
+for (let variant = 0; variant < 3; variant++) {
+  const digit = 2 + variant;
+  const sum = 10 + variant;
+  const multiple = 11 + variant;
+  const limit = 100 + variant * 100;
+  const divisor = [7, 11, 9][variant];
+  const difference = 3 + variant;
+  const product = [24, 18, 36][variant];
+  const secondDivisor = [4, 5, 7][variant];
+  logicQuestions.push(
+    numberQuestion(`Назови двузначное число, в котором цифра ${digit} встречается ровно один раз`,
+      n => n < 100 && (Math.floor(n / 10) === digit) !== (n % 10 === digit)),
+    numberQuestion(`Назови двузначное число с суммой цифр ${sum}`,
+      n => n < 100 && Math.floor(n / 10) + n % 10 === sum),
+    numberQuestion(`Назови трёхзначное число от ${limit} до ${limit + 99}, которое делится на ${multiple} без остатка`,
+      n => n >= limit && n < limit + 100 && n % multiple === 0),
+    numberQuestion(`Назови двузначное число, в котором единиц на ${difference} больше, чем десятков`,
+      n => n < 100 && n % 10 - Math.floor(n / 10) === difference),
+    numberQuestion(`Назови трёхзначное число с одинаковыми десятками и единицами, начинающееся на ${digit}`,
+      n => Math.floor(n / 100) === digit && Math.floor(n / 10) % 10 === n % 10),
+    numberQuestion(`Назови чётное двузначное число, кратное ${divisor}`,
+      n => n < 100 && n % 2 === 0 && n % divisor === 0),
+    numberQuestion(`Назови двузначное число, произведение цифр которого равно ${product}`,
+      n => n < 100 && Math.floor(n / 10) * (n % 10) === product),
+    numberQuestion(`Назови трёхзначное число, которое начинается с ${digit} и заканчивается на ${digit + 1}`,
+      n => Math.floor(n / 100) === digit && n % 10 === digit + 1),
+    numberQuestion(`Назови двузначное число, которое при делении на ${multiple} даёт остаток ${digit}`,
+      n => n < 100 && n % multiple === digit),
+    numberQuestion(`Назови полный квадрат от ${limit} до ${limit + 199} включительно`,
+      n => n >= limit && n < limit + 200 && Number.isInteger(Math.sqrt(n))),
+    numberQuestion(`Назови двузначное число, которое делится и на 3, и на ${secondDivisor}`,
+      n => n < 100 && n % 3 === 0 && n % secondDivisor === 0),
+  );
+}
+
+const allSections = [
+  ...sections.map(({ category, questions }) => ({
+    category,
+    questions: [...questions, ...winterQuestions[category]],
+  })),
+  { category: "Числа", questions: logicQuestions },
+];
+const PACK_COUNT = allSections[0].questions.length;
+if (allSections.some(section => section.questions.length !== PACK_COUNT)) {
+  throw Error("Мало кто: в каждой теме нужен один вопрос на каждый день");
+}
 
 const POINTS = [25, 45, 70, 100];
 export const MALOKTO_PACKS: RareQuestion[][] = Array.from({ length: PACK_COUNT }, (_, dayIndex) =>
-  sections.map(({ category, questions }, sectionIndex) => {
+  allSections.map(({ category, questions }, sectionIndex) => {
     const [prompt, ...bands] = questions[dayIndex].split("|");
     const populated = bands.filter(Boolean);
     // For short, closed lists distribute all concepts from familiar to unusual.
@@ -214,7 +265,12 @@ export const MALOKTO_PACKS: RareQuestion[][] = Array.from({ length: PACK_COUNT }
 export function maloktoPack(day: string, firstDay: string): RareQuestion[] | undefined {
   const index = (Date.parse(day) - Date.parse(firstDay)) / DAY_MS;
   if (!Number.isInteger(index) || index < 0) return;
-  const content = MALOKTO_PACKS[index];
+  // After the curated calendar ends, stagger each topic by one more day
+  // per cycle. The server persists the day's selection on the first play.
+  const cycle = Math.floor(index / PACK_COUNT);
+  const content = cycle === 0 ? MALOKTO_PACKS[index] : allSections.map((_, topic) =>
+    MALOKTO_PACKS[(index + cycle * topic) % PACK_COUNT][topic],
+  );
   if (content?.length !== MALOKTO_ROUNDS) return;
   // Rotate the order of topics to keep the first question varied.
   const offset = index % MALOKTO_ROUNDS;
