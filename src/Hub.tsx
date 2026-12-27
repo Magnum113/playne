@@ -8,7 +8,9 @@ import { HeaderAccount } from "./SiteHeader";
 import HubTopFive from "./OverallLeaderboard";
 import FooterLinks from "./FooterLinks";
 import { DestroyWebsiteLink, PlayneBrand, ThemeToggle } from "./SiteHeader";
-import { SizePreview, CirclePreview, ColorPreview } from "./GamePreviews";
+import { SizePreview, CirclePreview } from "./GamePreviews";
+import { shadeCards } from "./ShadeCards";
+import { readSavedShadeSession } from "./colorfle";
 export { SizePreview, CirclePreview, ColorPreview } from "./GamePreviews";
 import { readBest } from "./game";
 import { circlePercent, readCircleBest } from "./circle";
@@ -104,7 +106,7 @@ export default function Hub() {
               <a className="game-card game-card-live flow-feature-card" href="/swarm/" aria-label="Играть в Рой — цветные муравьи, уровни и испытание дня">
                 <div className="card-topline"><span className="card-category">✦ НОВАЯ ИГРА · ПЛАНИРОВАНИЕ</span></div>
                 <FlowPreview />
-                <div className="card-copy"><h2>Рой<span className="brand-dot">.</span></h2><p>Запускай цветных муравьёв и собирай конструкции.<br />Береги свободные доки — порядок решает.</p></div>
+                <div className="card-copy"><h2>Рой<span className="brand-dot">.</span></h2><p>Запускай цветных муравьёв и собирай конструкции.<br /> Береги свободные доки — порядок решает.</p></div>
                 <div className="card-bottom"><span>36 уровней · испытание дня</span><span className="card-play">Играть <Arrow /></span></div>
               </a>
 
@@ -172,34 +174,33 @@ export default function Hub() {
                   </span>
                 </div>
               </a>
-              <a
-                className="game-card game-card-live"
-                href="/colorfle/"
-                aria-label="Играть в Оттенок"
-              >
-                <div className="card-topline">
-                  <span className="card-category">
-                    <CategoryGlyph kind="color" />
-                    ЧУВСТВО ЦВЕТА
-                  </span>
-                </div>
-                <ColorPreview />
-                <div className="card-copy">
-                  <h2>
-                    Оттенок<span className="brand-dot">.</span>
-                  </h2>
-                  <p>
-                    Подбери цвет на палитре
-                    <br /> или найди лишний оттенок.
-                  </p>
-                </div>
-                <div className="card-bottom">
-                  <span>3 режима · 5 раундов</span>
-                  <span className="card-play">
-                    Играть <Arrow />
-                  </span>
-                </div>
-              </a>
+              {shadeCards(readSavedShadeSession()).map(
+                ({ name, label, kind, path, Preview, description, detail }) => (
+                  <a
+                    key={kind}
+                    className="game-card game-card-live shade-card"
+                    href={path}
+                    aria-label={`Играть в «${name}»`}
+                    data-preview-on-view={kind === "shade-grid" ? "" : undefined}
+                  >
+                    <div className="card-topline">
+                      <span className="card-category">
+                        <CategoryGlyph kind={kind} />
+                        {label}
+                      </span>
+                    </div>
+                    <Preview />
+                    <div className="card-copy">
+                      <h2>{name}<span className="brand-dot">.</span></h2>
+                      <p>{description}</p>
+                    </div>
+                    <div className="card-bottom">
+                      <span>{detail}</span>
+                      <span className="card-play">Играть <Arrow /></span>
+                    </div>
+                  </a>
+                ),
+              )}
               <a
                 className="game-card game-card-live"
                 href="/geo/"

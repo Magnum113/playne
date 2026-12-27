@@ -8,6 +8,16 @@
 .preview-landmark-focus {
   opacity: 0;
 }
+.preview-grid-check {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.preview-grid-cursor {
+  transform-box: fill-box;
+  transform-origin: top left;
+}
+.preview-grid-sparks path,
+.preview-grid-target,
 .preview-size-object,
 .preview-rotate-shape,
 .glyph-detail {
@@ -31,6 +41,18 @@
   }
   .is-preview-playing .preview-shade-picker {
     animation: preview-shade 2400ms ease-in-out both;
+  }
+  .is-preview-playing .preview-grid-cursor {
+    animation: preview-grid-point 2400ms ease-in-out both;
+  }
+  .is-preview-playing .preview-grid-target {
+    animation: preview-grid-pick 2400ms ease-in-out both;
+  }
+  .is-preview-playing .preview-grid-check {
+    animation: preview-grid-confirm 2400ms ease-out both;
+  }
+  .is-preview-playing .preview-grid-sparks path {
+    animation: preview-grid-spark 2400ms ease-in-out both;
   }
   .is-preview-playing .preview-geo-pin {
     animation: preview-pin 2400ms cubic-bezier(0.22, 0.68, 0.3, 1) both;
@@ -131,6 +153,31 @@
     transform: translate(0, 0);
     fill: #7954c5;
   }
+}
+/* The pointer taps the light tile, then moves clear of the answer. */
+@keyframes preview-grid-point {
+  0%, 8%, 100% { transform: none; }
+  27% { transform: translate(-77px, -1px) rotate(9deg); }
+  44%, 55% { transform: translate(-35px, -31px); }
+  49% { transform: translate(-35px, -31px) scale(.8); }
+  68%, 86% { transform: translate(2px, -9px) rotate(-8deg); }
+}
+@keyframes preview-grid-pick {
+  0%, 44%, 94%, 100% { transform: none; }
+  49% { transform: scale(.85); }
+  56% { transform: scale(1.13); }
+  63%, 83% { transform: scale(1.04); }
+}
+@keyframes preview-grid-confirm {
+  0%, 54% { stroke-dashoffset: 1; opacity: 0; }
+  55% { opacity: 1; }
+  65%, 83% { stroke-dashoffset: 0; opacity: 1; }
+  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes preview-grid-spark {
+  0%, 36%, 80%, 100% { transform: none; }
+  49% { transform: scale(.4) rotate(-20deg); }
+  59% { transform: scale(1.4) rotate(14deg); }
 }
 @keyframes preview-pin {
   0% {

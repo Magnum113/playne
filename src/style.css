@@ -1127,6 +1127,17 @@ footer .playne-brand svg[data-playne-mark] {
   align-items: center;
   gap: 28px;
 }
+@media (min-width: 701px) and (max-width: 1099px) {
+  .hub-header .playne-brand-large {
+    font-size: 38px;
+    letter-spacing: -2px;
+    gap: 8px;
+  }
+  .hub-header .playne-brand-large svg[data-playne-mark] {
+    width: 48px;
+    height: 48px;
+  }
+}
 .hub-header nav a {
   color: var(--muted);
   font-size: 14px;
@@ -1460,6 +1471,9 @@ footer .playne-brand svg[data-playne-mark] {
   }
   .card-copy br {
     display: none;
+  }
+  .shade-card .card-copy br {
+    display: revert;
   }
   .card-bottom {
     align-items: start;

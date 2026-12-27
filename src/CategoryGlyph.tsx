@@ -2,6 +2,7 @@ export type CategoryKind =
   | "size"
   | "circle"
   | "color"
+  | "shade-grid"
   | "geo"
   | "landmark"
   | "line"
@@ -43,6 +44,14 @@ export default function CategoryGlyph({ kind }: { kind: CategoryKind }) {
         <>
           <circle cx="9" cy="10" r="5" />
           <circle className="glyph-detail" cx="15" cy="14" r="5" />
+        </>
+      )}
+      {kind === "shade-grid" && (
+        <>
+          <rect x="3" y="3" width="7" height="7" rx="2" />
+          <rect x="14" y="3" width="7" height="7" rx="2" />
+          <rect x="3" y="14" width="7" height="7" rx="2" />
+          <rect x="14" y="14" width="7" height="7" rx="2" fill="currentColor" />
         </>
       )}
       {kind === "geo" && (

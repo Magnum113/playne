@@ -413,17 +413,17 @@ function shadeWelcomeSession(previous?: ShadeSession): ShadeSession {
   // Records and the selected mode survive; a visit never resumes an old party.
   return { ...newShadeSession(previous), started: false };
 }
-export function loadShadeSession(): ShadeSession {
+export function readSavedShadeSession(): ShadeSession | null {
   try {
-    return shadeWelcomeSession(
-      parseShadeSession(
-        localStorage.getItem(SHADE_KEY) ??
-          localStorage.getItem(LEGACY_SHADE_KEY),
-      ) ?? undefined,
+    return parseShadeSession(
+      localStorage.getItem(SHADE_KEY) ?? localStorage.getItem(LEGACY_SHADE_KEY),
     );
   } catch {
-    return shadeWelcomeSession();
+    return null;
   }
+}
+export function loadShadeSession(): ShadeSession {
+  return shadeWelcomeSession(readSavedShadeSession() ?? undefined);
 }
 export function saveShadeSession(state: ShadeSession): void {
   try {

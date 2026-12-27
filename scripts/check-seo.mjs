@@ -301,6 +301,12 @@ try {
   for (const game of ["На глаз", "Круг", "Оттенок", "Где я"])
     assert(destroy.includes(game), `Destroy page is missing ${game}`);
   const home = await readFile(new URL("index.html", dist), "utf8");
+  const cards = [...home.matchAll(/<a\b[^>]*class="game-card [^"]*"[^>]*>/g)]
+    .map(([tag]) => tag.match(/href="([^"]+)"/)?.[1]);
+  const palette = cards.indexOf("/colorfle/?mode=classic");
+  assert(palette >= 0, "Home must link directly to the palette");
+  assert.equal(cards[palette + 1], "/colorfle/?mode=grid", "Place the grid card beside the palette");
+  assert.equal(cards.filter((path) => path === "/colorfle/?mode=grid").length, 1);
   assert(
     home.includes("https%3A%2F%2Fplayne.ru%2Fdestroy.html%3Fv%3D1"),
     "Destroy link must use the self-contained page",

@@ -47,7 +47,8 @@ import FooterSignupExamples from "./FooterSignupExamples";
 import GameRankingExamples from "./GameRankingExamples";
 import GameSpacingExamples from "./GameSpacingExamples";
 import { IconButton, ModeChoice, RoundDots, StatusMessage } from "./ui";
-import { SizePreview, CirclePreview, ColorPreview } from "./Hub";
+import { SizePreview, CirclePreview } from "./GamePreviews";
+import { shadeCards } from "./ShadeCards";
 import GeoPreview from "./GeoPreview";
 import LandmarkPreview from "./LandmarkPreview";
 import { PressurePreview, PressureTimer } from "./PressureGame";
@@ -596,15 +597,6 @@ function Navigation() {
 }
 const gameCards = [
   {
-    name: "Приметь",
-    label: "ВОСПРИЯТИЕ",
-    kind: "size" as CategoryKind,
-    path: "/perception/",
-    description: "Проверь глазомер и чувство ритма.",
-    Preview: PerceptionPreview,
-    detail: "5 заданий · рейтинг дня",
-  },
-  {
     name: "На глаз",
     label: "ГЛАЗОМЕР",
     kind: "size" as CategoryKind,
@@ -622,15 +614,7 @@ const gameCards = [
     Preview: CirclePreview,
     detail: "Одна линия · 100% точности",
   },
-  {
-    name: "Оттенок",
-    label: "ЧУВСТВО ЦВЕТА",
-    kind: "color" as CategoryKind,
-    path: "/colorfle/",
-    description: "Подбери цвет на палитре или найди лишний оттенок.",
-    Preview: ColorPreview,
-    detail: "3 режима · 5 раундов",
-  },
+  ...shadeCards(),
   {
     name: "Где я?",
     label: "ГЕОГРАФИЯ",
@@ -666,6 +650,15 @@ const gameCards = [
     description: "Соедини числа и заполни каждую клетку.",
     Preview: LinePreview,
     detail: "5 полей дня · 500 очков",
+  },
+  {
+    name: "Приметь",
+    label: "ВОСПРИЯТИЕ",
+    kind: "size" as CategoryKind,
+    path: "/perception/",
+    description: "Проверь глазомер и чувство ритма.",
+    Preview: PerceptionPreview,
+    detail: "5 заданий · рейтинг дня",
   },
 ];
 function ComparisonDemo() {
@@ -1863,6 +1856,7 @@ export default function DesignSystem() {
                   }) => (
                     <a
                       key={name}
+                      data-preview-on-view={kind === "shade-grid" ? "" : undefined}
                       className={`game-card game-card-live${path.includes("landmarks") ? " landmark-card" : ""}`}
                       href={path}
                     >
