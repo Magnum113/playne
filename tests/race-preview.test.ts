@@ -86,18 +86,16 @@ describe("Гоночные карточки Playne", () => {
   }, 20000);
   it("передаёт браузеру и боту одну страницу и не меняет политику скрипта", async () => {
     const page = racePage(source, token, card);
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(page, {
-          headers: {
-            "Content-Type": "text/html",
-            "Content-Security-Policy":
-              racePagePolicy +
-              ", default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-          },
-        }),
-      );
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(page, {
+        headers: {
+          "Content-Type": "text/html",
+          "Content-Security-Policy":
+            racePagePolicy +
+            ", default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        },
+      }),
+    );
     const res = mock();
     await handle(
       {
@@ -143,6 +141,41 @@ describe("Гоночные карточки Playne", () => {
       );
     },
   );
+  it("переживает таймаут и 503 без переключения на другой заезд", async () => {
+    const fetcher = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(Response.json(card));
+    const res = mock();
+    await handle(
+      { method: "GET", url: path + "/image.png" },
+      res,
+      fetcher,
+      undefined,
+      renderRacePng,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    for (const [request, options] of fetcher.mock.calls) {
+      expect(request).toBe(originPath + "/card");
+      expect(options.redirect).toBe("error");
+    }
+    const outage = vi.fn().mockRejectedValue(new Error("offline"));
+    const failed = mock();
+    await handle({ method: "GET", url: path }, failed, outage);
+    expect(outage).toHaveBeenCalledTimes(3);
+    expect(failed.statusCode).toBe(503);
+  });
+
+  it.each([404, 429])("не повторяет запрос после ответа %s", async (status) => {
+    const fetcher = vi.fn().mockResolvedValue(new Response("", { status }));
+    const res = mock();
+    await handle({ method: "GET", url: path }, res, fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(res.statusCode).toBe(status === 404 ? 404 : 503);
+  });
+
   it("не показывает недоступные, подменённые и просроченные карточки", async () => {
     const renderer = vi.fn();
     for (const upstream of [

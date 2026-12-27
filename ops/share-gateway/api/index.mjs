@@ -26,6 +26,30 @@ export function gatewayHtml(html, shareOrigin = SHARE_ORIGIN) {
     .replace('<script src="/api/challenges/analytics.js" defer>', '<script src="/api/continue.js" defer>');
 }
 
+// A stalled cross-region connection must not consume the whole preview window.
+// Retry only idempotent race reads, including an interrupted response body.
+// Expired, revoked and rate-limited links are final and never served from cache.
+async function readSource(fetcher, sourcePath, race) {
+  const deadlines = race ? [1900, 2500, 3500] : [6000];
+  for (const [i, timeout] of deadlines.entries()) {
+    const last = i === deadlines.length - 1;
+    try {
+      const upstream = await fetcher(ORIGIN + sourcePath, {
+        redirect: 'error', signal: AbortSignal.timeout(timeout),
+        headers: { 'User-Agent': 'Playne-Share-Gateway/1.0' },
+      });
+      if (!upstream.ok) {
+        if (last || upstream.status < 500) return { upstream };
+        await upstream.body?.cancel();
+        continue;
+      }
+      return { upstream, bytes: Buffer.from(await upstream.arrayBuffer()) };
+    } catch (error) {
+      if (last) throw error;
+    }
+  }
+}
+
 export async function handle(request, response, fetcher = fetch, renderPng = productionRenderer, renderRace = productionRaceRenderer) {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -58,10 +82,7 @@ export async function handle(request, response, fetcher = fetch, renderPng = pro
     const sourcePath = race
       ? '/api/race/links/' + path.split('/')[2] + (image ? '/card' : '')
       : image ? path.slice(0, -'/image.png'.length) : path;
-    const upstream = await fetcher(ORIGIN + sourcePath, {
-      redirect: 'error', signal: AbortSignal.timeout(6000),
-      headers: { 'User-Agent': 'Playne-Share-Gateway/1.0' },
-    });
+    const { upstream, bytes } = await readSource(fetcher, sourcePath, race);
     // Do not cache revoked/missing challenges or upstream failures.
     if (!upstream.ok) {
       response.statusCode = upstream.status === 404 ? 404 : 503;
@@ -74,7 +95,6 @@ export async function handle(request, response, fetcher = fetch, renderPng = pro
     }
     const type = image ? 'image/png' : path.endsWith('.js') ? 'application/javascript' : 'text/html';
     if (!(upstream.headers.get('content-type') || '').startsWith(image ? 'application/json' : type)) throw new Error('Unexpected content');
-    const bytes = Buffer.from(await upstream.arrayBuffer());
     if (bytes.length > (image ? 64 * 1024 : 1024 * 1024)) throw new Error('Response too large');
     const shareOrigin = request.headers?.host === 'go.playne.ru' ? 'https://go.playne.ru' : SHARE_ORIGIN;
     let body;

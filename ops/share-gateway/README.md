@@ -39,6 +39,9 @@ The gateway checks `/api/race/links/<code>/card` before rendering
 milliseconds, vehicle number and course flag. The game itself can load the same
 PNG from its own domain. Both renderers use the same car portraits, font and
 artwork. An expired guest challenge returns 404 for both the page and the image.
+Race reads retry timeouts and 5xx responses within an eight-second total
+budget. A 404 or 429 ends the read immediately. Verify that the function runs
+in Frankfurt (`fra1` in the response's `x-vercel-id`) after deployment.
 
 ## Build and verification
 

@@ -1,6 +1,7 @@
 import { continueRace } from "../ops/share-gateway/race-policy.mjs";
 import { vehicles } from "../rally/src/vehicles.js";
 import { challengePublicOrigin } from "./challenge-links";
+import { previewBrand } from "./challenge-art";
 import { xml, renderPreview } from "./challenge-preview";
 import { raceArt, numberFont } from "./race-art";
 
@@ -15,6 +16,9 @@ export type RaceCard = {
 };
 
 const edition = "grid-1";
+const icon = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="84 32 46 48">${previewBrand}</svg>`,
+);
 
 export function raceLink(origin: string, code: string) {
   const local = new URL("/api/race/links/" + code, origin).href;
@@ -57,7 +61,7 @@ export function racePage(origin: string, token: string, card: RaceCard) {
   const alt = xml(`${course}. ${card.nickname} на ${car.name} — ${time}.`);
   return `<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title} · Playne</title><link rel="canonical" href="${xml(url)}">
+<title>${title} · Playne</title><link rel="icon" href="data:image/svg+xml,${icon}"><link rel="canonical" href="${xml(url)}">
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="description" content="${description}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Playne"><meta property="og:locale" content="ru_RU">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${xml(url)}">
@@ -67,7 +71,7 @@ export function racePage(origin: string, token: string, card: RaceCard) {
 <meta name="twitter:image" content="${xml(image)}"><meta name="twitter:image:alt" content="${alt}">
 <style>body{background:#121322;color:#fff;font:700 18px system-ui;margin:0;text-align:center}main{max-width:680px;margin:6vh auto;padding:16px}img{width:100%;height:auto;border-radius:20px}a{display:block;color:#16152a;background:#bfa5fa;border-radius:16px;padding:18px;margin:20px 0;text-decoration:none}small a{display:inline;color:#b9b3cf;background:none;font-weight:400}</style>
 </head><body><main>
-<img width="1200" height="630" src="${xml(image)}" alt="${alt}" loading="lazy">
+<noscript><img width="1200" height="630" src="${xml(image)}" alt="${alt}"></noscript>
 <a id="play" href="${xml(play.href)}">Принять вызов →</a>
 <script>${continueRace}</script><small><a href="${xml(new URL("/race/LICENSES.txt", origin).href)}">Авторы моделей</a></small>
 </main></body></html>`;
