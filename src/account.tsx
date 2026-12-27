@@ -157,6 +157,7 @@ const AuthContext = createContext<{
   trials: Partial<Record<GameId, GuestTrial>>;
   ready: boolean;
   emailSignupAvailable: boolean;
+  acknowledgePublication?: () => void;
   loading: boolean;
   refresh: () => Promise<void>;
 }>({
@@ -299,7 +300,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   return (
     <AuthContext.Provider
-      value={{ user, loading, refresh, trials, ready, emailSignupAvailable }}
+      value={{ user, loading, refresh, trials, ready, emailSignupAvailable,
+        acknowledgePublication: () => setNotice(current => current === "published" ? null : current) }}
     >
       {notice && (
         <div className="login-notice" role="status">

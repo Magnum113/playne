@@ -8,7 +8,6 @@
 .brain-round-details > summary,
 .line-play-details > summary,
 .geo-location-note > summary,
-.pressure-result-explanation > summary,
 .game-result-details > summary {
   cursor: pointer;
   min-height: 44px;
@@ -20,7 +19,6 @@
 .brain-round-details > summary:focus-visible,
 .line-play-details > summary:focus-visible,
 .geo-location-note > summary:focus-visible,
-.pressure-result-explanation > summary:focus-visible,
 .game-result-details > summary:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -34,11 +32,6 @@
 }
 .geo-location-note {
   grid-column: 1 / -1;
-}
-.pressure-result-explanation {
-  text-align: left;
-  margin-top: 12px;
-  border-top: 1px solid var(--line);
 }
 .brain-stage-top {
   align-items: center;

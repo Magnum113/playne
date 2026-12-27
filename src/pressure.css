@@ -460,65 +460,6 @@
   padding: 36px;
   outline: none;
 }
-.pressure-result .eyebrow {
-  font-size: 10px;
-}
-.pressure-result h2 {
-  font-size: 80px;
-  line-height: 1.1;
-  letter-spacing: -3px;
-  margin: 20px 0 12px;
-}
-.pressure-result h2 span {
-  font-size: 32px;
-  color: var(--muted);
-  letter-spacing: -1px;
-}
-.pressure-result-lead {
-  font-size: 20px;
-  margin: 0 0 28px;
-}
-.pressure-explanation {
-  background: var(--hover);
-  border-radius: 18px;
-  padding: 20px;
-  margin-bottom: 25px;
-}
-.pressure-explanation > span {
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 1.5px;
-}
-.pressure-explanation h3 {
-  font-size: 18px;
-  line-height: 1.5;
-  margin: 12px 0;
-}
-.pressure-explanation p {
-  font-size: 14px;
-  color: var(--muted);
-  line-height: 1.6;
-  margin: 10px 0 0;
-}
-.pressure-explanation .pressure-result-display {
-  font-size: 22px;
-  letter-spacing: 2px;
-  color: var(--purple);
-  overflow-wrap: anywhere;
-}
-.pressure-result-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  font-size: 13px;
-  color: var(--muted);
-  margin-bottom: 25px;
-}
-.pressure-result-stats strong {
-  color: var(--text);
-  margin-left: 7px;
-}
-.pressure-new-deck,
 .pressure-offline {
   font-size: 12px;
   color: var(--muted);
@@ -656,18 +597,6 @@
   .pressure-result {
     padding: 24px;
     border-radius: 22px;
-  }
-  .pressure-result h2 {
-    font-size: 65px;
-  }
-  .pressure-result-lead {
-    font-size: 18px;
-  }
-  .pressure-result > .primary {
-    width: 100%;
-  }
-  .pressure-explanation {
-    padding: 17px;
   }
   .pressure-pause-screen {
     min-height: 480px;

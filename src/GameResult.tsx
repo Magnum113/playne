@@ -8,6 +8,7 @@ import "./game-results.css";
 export function SaveResult({
   run,
   game,
+  guestAction,
   hideShare = false,
   hideRecommendation = false,
   compact = false,
@@ -16,6 +17,7 @@ export function SaveResult({
 }: {
   run: RankedRun;
   game: GameId;
+  guestAction?: ReactNode;
   hideShare?: boolean;
   hideRecommendation?: boolean;
   compact?: boolean;
@@ -47,12 +49,18 @@ export function SaveResult({
         <p className="save-result">
           Сравнение сохранено. Результат не меняет рейтинг.
         </p>
+      ) : complete && guestAction ? (
+        guestAction
       ) : (
         <Status run={run} game={game} day={day} compact={compact} />
       )}
       {children}
-      {!hideRecommendation && card && <NextGame game={game} runId={run.state.id} compact={compact} />}
-      {complete && !hideShare && game !== "perception" && <ShareResult runId={run.state.id} />}
+      {!hideRecommendation && card && (
+        <NextGame game={game} runId={run.state.id} compact={compact} />
+      )}
+      {complete && !hideShare && game !== "perception" && (
+        <ShareResult runId={run.state.id} />
+      )}
       {!hideRecommendation && complete && !card && <NextGame game={game} />}
     </>
   );

@@ -2,17 +2,26 @@ import { useGameViewport } from "./useGameViewport";
 import GameResultLayout from "./GameResultLayout";
 import { SaveResult } from "./GameResult";
 import { RulesDialog } from "./RulesDialog";
-import { useGuestTrial } from "./account";
+import { guestLoginReturn, useGuestTrial, useRankedRun } from "./account";
+import { YandexLogin } from "./EmailPreferences";
+import PressureFeedback from "./PressureFeedback";
+import { observeImpression } from "./observeImpression";
+import {
+  consumeReplayIntent,
+  readReplayIntent,
+  replayOrigin,
+  requestReplay,
+  trackReplay,
+  type ReplayOrigin,
+} from "./pressureReplay";
 import { GameIntro, GameStartAction } from "./GameIntro";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useRankedRun } from "./account";
 import { GameHeader } from "./SiteHeader";
 import FooterLinks from "./FooterLinks";
 import PressureAbout from "./PressureAbout";
 import { PRESSURE_GOALS, reachGoal } from "./analytics";
 import {
   appendPressBatch,
-  formatPressScore,
   pressScoreWord,
   PRESSURE_RULES_VERSION,
   judgePress,
@@ -161,6 +170,10 @@ export default function PressureGame() {
   const access = useGuestTrial("pressure");
   const onlineId = useRef<string | null>(null);
   const ranked = useRankedRun("pressure");
+  const [intent] = useState(readReplayIntent);
+  const starting = useRef(false);
+  const replay = useRef<ReplayOrigin | null>(null);
+  const result = useRef<ReplayOrigin | null>(null);
   const [state, setState] = useState<BoardState>(initial),
     live = useRef(state);
   const [stats, setStats] = useState<PressStats>(readPressStats),
@@ -214,6 +227,22 @@ export default function PressureGame() {
   }
   function complete(next: BoardState) {
     input.current = null;
+    if (replay.current) {
+      trackReplay("complete", replay.current, undefined, next.cleared);
+      replay.current = null;
+    }
+    if (
+      onlineId.current &&
+      !new URLSearchParams(location.search).has("challenge")
+    ) {
+      result.current = replayOrigin(
+        onlineId.current,
+        next.cleared,
+        next.deck[next.index].family,
+        next.reason ?? "",
+        !!access.user,
+      );
+    }
     update(next);
     const old = statsRef.current;
     const saved = {
@@ -302,8 +331,9 @@ export default function PressureGame() {
     setPaused(false);
     button.current?.focus({ preventScroll: true });
   }
-  async function begin() {
-    if (loading) return;
+  async function begin(origin?: ReplayOrigin) {
+    if (starting.current) return;
+    starting.current = true;
     const gen = ++generation.current;
     setLoading(true);
     pausedRef.current = false;
@@ -311,7 +341,8 @@ export default function PressureGame() {
     const previous = live.current.phase === "finished";
     const data = await ranked.begin();
     if (gen !== generation.current) return;
-    if (!data) {
+    starting.current = false;
+    if (!data || data.completed) {
       setLoading(false);
       return;
     }
@@ -321,16 +352,13 @@ export default function PressureGame() {
       setLoading(false);
       return;
     }
-    setOnline(!!data && compatible);
-    runSeed.current = compatible
-      ? data.challenge.seed
-      : Math.floor(Math.random() * 4294967296);
-    recentVariants.current = compatible
-      ? data.challenge.recent
-      : statsRef.current.recent;
-    const deck = compatible
-      ? data.challenge.levels
-      : appendPressBatch(runSeed.current, [], recentVariants.current);
+    replay.current = origin ?? null;
+    if (origin?.player === "guest") access.acknowledgePublication?.();
+    result.current = null;
+    setOnline(true);
+    runSeed.current = data.challenge.seed;
+    recentVariants.current = data.challenge.recent;
+    const deck = data.challenge.levels;
     setCountdown(3);
     setResultVisible(false);
     setPressSerial(0);
@@ -359,7 +387,7 @@ export default function PressureGame() {
     }
     update({ ...initial, deck, ...resumed, phase: "countdown" });
     setLoading(false);
-    if (previous) reachGoal(PRESSURE_GOALS.gameRestart);
+    if (previous || origin) reachGoal(PRESSURE_GOALS.gameRestart);
     reachGoal(PRESSURE_GOALS.gameStart, {
       mode: "endless",
       online: !!data && compatible,
@@ -368,23 +396,117 @@ export default function PressureGame() {
   useEffect(
     () => () => {
       generation.current++;
+      starting.current = false;
     },
     [],
   );
+  // Only resume a verified result from this tab. The URL on its own cannot start a game.
+  useEffect(() => {
+    if (!intent || !access.ready || access.loading || state.phase !== "welcome")
+      return;
+    const { origin, trace, success } = intent;
+    const trial = access.trial;
+    if (
+      !trial?.completed ||
+      trial.id !== origin.id ||
+      trial.score !== origin.score
+    )
+      return;
+    const proceed = () => {
+      if (
+        document.hidden ||
+        starting.current ||
+        live.current.phase !== "welcome"
+      )
+        return;
+      if (!consumeReplayIntent(origin.id)) return;
+      if (success && access.user && trial.published) {
+        trackReplay("login", origin);
+        void begin(origin);
+      } else if (!access.user) {
+        const gen = ++generation.current;
+        // A cancelled or failed sign-in must not replay the submit or increment stats.
+        void ranked.resume(origin.id).then((data) => {
+          if (
+            gen !== generation.current ||
+            !data?.completed ||
+            data.score !== origin.score ||
+            data.challenge?.rulesVersion !== PRESSURE_RULES_VERSION
+          )
+            return;
+          const { seed, recent, levels } = data.challenge;
+          const deck: PressLevel[] = [...levels];
+          while (deck.length <= origin.score)
+            deck.push(...appendPressBatch(seed, deck, recent));
+          const verdict = judgePress(
+            deck[origin.score],
+            trace.events,
+            trace.elapsed,
+          );
+          if (
+            verdict.status !== "failure" ||
+            verdict.reason !== data.answers?.[0]?.reason
+          )
+            return;
+          onlineId.current = origin.id;
+          result.current = origin;
+          live.current = {
+            ...initial,
+            phase: "finished",
+            index: origin.score,
+            cleared: origin.score,
+            deck,
+            events: trace.events,
+            elapsed: trace.elapsed,
+            reason: verdict.reason,
+          };
+          setState(live.current);
+          setOnline(true);
+          setResultVisible(true);
+        });
+      }
+    };
+    // Let the initial effects settle before consuming a one-shot intent (including StrictMode).
+    const timer = window.setTimeout(proceed, 0);
+    document.addEventListener("visibilitychange", proceed);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", proceed);
+    };
+  }, [
+    intent,
+    access.ready,
+    access.loading,
+    access.user,
+    access.trial,
+    state.phase,
+  ]);
   useEffect(() => {
     if (state.phase !== "countdown") return;
     setCountdown(3);
     let n = 3;
+    const resetHidden = () => {
+      if (!document.hidden) return;
+      n = 3;
+      setCountdown(n);
+    };
+    document.addEventListener("visibilitychange", resetHidden);
     const t = setInterval(() => {
+      if (document.hidden) return;
       n--;
       setCountdown(n);
       if (!n) {
         clearInterval(t);
         started.current = performance.now();
+        if (replay.current && onlineId.current)
+          trackReplay("start", replay.current, onlineId.current);
         update({ ...live.current, phase: "playing" });
       }
     }, 650);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", resetHidden);
+    };
   }, [state.phase]);
   useEffect(() => {
     if (state.phase !== "between") return;
@@ -462,10 +584,29 @@ export default function PressureGame() {
   useEffect(() => {
     if (resultVisible) outcome.current?.focus({ preventScroll: true });
   }, [resultVisible]);
+  useEffect(() => {
+    const origin = result.current;
+    const heading = outcome.current?.querySelector<HTMLElement>(
+      "#press-outcome-title",
+    );
+    if (
+      !resultVisible ||
+      !heading ||
+      !origin ||
+      ranked.state.id !== origin.id ||
+      !["complete", "saved", "save-error"].includes(ranked.state.status)
+    )
+      return;
+    return observeImpression(heading, () => trackReplay("view", origin));
+  }, [resultVisible, ranked.state.status, ranked.state.id]);
   useGameViewport(
     outcome,
-    resultVisible ? "finished" : null,
-    ".pressure-result > .primary, .save-result, .guest-trial-prompt",
+    resultVisible
+      ? access.user || ranked.state.status === "complete"
+        ? "action"
+        : "finished"
+      : null,
+    ".pressure-actions .primary, .save-result, .guest-trial-prompt",
   );
   const held = state.events.at(-1)?.type === "down",
     heldFrom = held ? state.events.at(-1)!.at : 0;
@@ -524,7 +665,11 @@ export default function PressureGame() {
             title="Жми"
             eyebrow="ВНИМАТЕЛЬНОСТЬ ПОД ДАВЛЕНИЕМ"
             description="Самостоятельная игра по мотивам Pressing Under Pressure на русском."
-            record={{ game: "pressure", value: stats.best, unit: pressScoreWord(stats.best) }}
+            record={{
+              game: "pressure",
+              value: stats.best,
+              unit: pressScoreWord(stats.best),
+            }}
             onRules={() => {
               rules.current?.showModal();
               reachGoal(PRESSURE_GOALS.rulesOpen);
@@ -533,11 +678,17 @@ export default function PressureGame() {
         ) : (
           <div className="pressure-heading">
             <div>
-              <p className="eyebrow">ВНИМАТЕЛЬНОСТЬ ПОД ДАВЛЕНИЕМ</p>
+              {!resultVisible && (
+                <p className="eyebrow">ВНИМАТЕЛЬНОСТЬ ПОД ДАВЛЕНИЕМ</p>
+              )}
               <h1>
                 Жми<span className="brand-dot">.</span>
               </h1>
-              <p>Бесплатная игра на русском. Сначала прочитай. Потом решай.</p>
+              {!resultVisible && (
+                <p>
+                  Бесплатная игра на русском. Сначала прочитай. Потом решай.
+                </p>
+              )}
             </div>
             <button
               className="help-button"
@@ -564,8 +715,8 @@ export default function PressureGame() {
                 <span>А правило разрешает?</span>
               </h2>
               <p>
-                Одна кнопка, новое правило на каждом уровне. Считай,
-                запоминай, нажимай или жди. Первая ошибка завершает попытку.
+                Одна кнопка, новое правило на каждом уровне. Считай, запоминай,
+                нажимай или жди. Первая ошибка завершает попытку.
               </p>
               <GameStartAction
                 game="pressure"
@@ -619,56 +770,90 @@ export default function PressureGame() {
             game="pressure"
             refreshKey={ranked.state.status === "saved" ? ranked.state.id : ""}
           >
-            <section className="pressure-result" ref={outcome} tabIndex={-1}>
-              <p className="eyebrow">ПОПЫТКА ЗАВЕРШЕНА</p>
-              <h2>
-                {state.cleared}
-                <span> {pressScoreWord(state.cleared)}</span>
-              </h2>
-              <p className="pressure-result-lead">{state.reason}</p>
-              <div className="pressure-result-stats">
-                <span>
-                  Лучший результат{" "}
-                  <strong>{formatPressScore(stats.best)}</strong>
-                </span>
-                <span>
-                  Попыток <strong>{stats.played}</strong>
-                </span>
+            <section
+              className="pressure-result"
+              ref={outcome}
+              tabIndex={-1}
+              aria-labelledby="press-outcome-title"
+            >
+              <PressureFeedback
+                review={{
+                  score: state.cleared,
+                  best: stats.best,
+                  level,
+                  events: state.events,
+                  reason: state.reason ?? "Попытка завершена",
+                }}
+              />
+              <div className="pressure-actions">
+                {access.user && (
+                  <button
+                    className="primary"
+                    disabled={loading}
+                    onClick={() => {
+                      if (result.current) trackReplay("click", result.current);
+                      void begin(result.current ?? undefined);
+                    }}
+                  >
+                    {loading ? "Готовим задания…" : "Сыграть ещё"}
+                  </button>
+                )}
+                {loading ? null : ranked.state.status === "error" &&
+                  access.user &&
+                  result.current ? (
+                  <p role="alert">{ranked.state.message}</p>
+                ) : online ? (
+                  <SaveResult
+                    run={ranked}
+                    game="pressure"
+                    guestAction={
+                      !access.user &&
+                      !access.loading &&
+                      result.current &&
+                      ranked.state.id === result.current.id ? (
+                        <div className="press-replay">
+                          <p>
+                            {state.cleared === 0
+                              ? "Возьмёшь первое очко?"
+                              : "Сможешь набрать больше?"}
+                          </p>
+                          <span className="press-benefit">
+                            {state.cleared === 0
+                              ? "Через Яндекс — бесплатно и без лимита попыток"
+                              : "Сохрани результат и играй без лимита попыток"}
+                          </span>
+                          <YandexLogin
+                            game="pressure"
+                            returnPath={guestLoginReturn(
+                              "pressure",
+                              ranked.state.id,
+                            )}
+                            source="guest_party"
+                            signupSurface="game_result"
+                            briefConsent
+                            onNavigate={() => {
+                              if (result.current)
+                                requestReplay(result.current, {
+                                  events: state.events,
+                                  elapsed: state.elapsed,
+                                });
+                            }}
+                          >
+                            <span className="yandex-letter" aria-hidden="true">
+                              Я
+                            </span>
+                            Войти и сыграть ещё
+                          </YandexLogin>
+                        </div>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <p className="pressure-offline">
+                    Рекорд сохранён на этом устройстве.
+                  </p>
+                )}
               </div>
-              {access.user && (
-                <button
-                  className="primary"
-                  disabled={loading}
-                  onClick={() => void begin()}
-                >
-                  {loading ? "Готовим задания…" : "Попробовать ещё"}{" "}
-                  <span aria-hidden="true">↗</span>
-                </button>
-              )}
-              {access.user && (
-                <p className="pressure-new-deck">
-                  Следующая попытка — новые задания и порядок.
-                </p>
-              )}
-              {online ? (
-                <SaveResult run={ranked} game="pressure" />
-              ) : (
-                <p className="pressure-offline">
-                  Рекорд сохранён на этом устройстве. Для общего рейтинга начни
-                  игру при подключении к серверу.
-                </p>
-              )}
-              {state.reason && (
-                <details className="pressure-result-explanation">
-                  <summary>Разбор последнего задания</summary>
-                  <div className="pressure-explanation">
-                    <span>УРОВЕНЬ {state.index + 1}</span>
-                    <h3>{level.prompt}</h3>
-                    {level.display && <p className="pressure-result-display">{level.display}</p>}
-                    <p>{level.explanation}</p>
-                  </div>
-                </details>
-              )}
             </section>
           </GameResultLayout>
         ) : (
@@ -727,7 +912,9 @@ export default function PressureGame() {
                   </p>
                   <h2 key={`rule-${state.phase}-${state.index}`}>
                     {state.phase === "countdown"
-                      ? "Сначала правило. Затем кнопка."
+                      ? replay.current?.player === "guest"
+                        ? "Результат сохранён. Новая попытка!"
+                        : "Сначала правило. Затем кнопка."
                       : failing
                         ? state.reason
                         : succeeding

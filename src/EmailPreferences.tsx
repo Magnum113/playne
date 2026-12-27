@@ -74,6 +74,8 @@ export function YandexLogin({
   children,
   disabled = false,
   showEmailConsent = true,
+  briefConsent = false,
+  onNavigate,
   signupSurface = "account_login",
 }: {
   returnPath: string;
@@ -82,6 +84,8 @@ export function YandexLogin({
   children?: ReactNode;
   disabled?: boolean;
   showEmailConsent?: boolean;
+  briefConsent?: boolean;
+  onNavigate?: () => void;
   signupSurface?: "account_login" | "game_result" | "game_entry";
 }) {
   const { emailSignupAvailable } = useAuth();
@@ -125,9 +129,12 @@ export function YandexLogin({
           consentVersion: EMAIL_CONSENT_VERSION, dataConsent: true, signupOrigin,
         });
         startLogin(surface,game,true);
+        onNavigate?.();
         window.location.assign(result.url);
       } else {
-        window.location.assign(loginHref(returnPath, startLogin(surface,game)));
+        const href = loginHref(returnPath, startLogin(surface,game));
+        onNavigate?.();
+        window.location.assign(href);
       }
     } catch (e) {
       const limited = (e as {status?:number})?.status === 429;
@@ -138,16 +145,18 @@ export function YandexLogin({
       setBusy(false);
     }
   }
+  const consent = showEmailConsent && emailSignupAvailable && (
+    <EmailConsent
+      brief={briefConsent}
+      checked={checked}
+      onChange={value => { setError(""); setChecked(value); }}
+      dataConsent={data}
+      onDataChange={value => { setError(""); setData(value); }}
+    />
+  );
   return (
     <div className="email-login">
-      {showEmailConsent && emailSignupAvailable && (
-        <EmailConsent
-          checked={checked}
-          onChange={value => { setError(""); setChecked(value); }}
-          dataConsent={data}
-          onDataChange={value => { setError(""); setData(value); }}
-        />
-      )}
+      {!briefConsent && consent}
       <button
         type="button"
         className="primary yandex-login"
@@ -166,6 +175,7 @@ export function YandexLogin({
               </>
             ))}
       </button>
+      {briefConsent && consent}
       {error && (
         <p className="error" role="alert">
           {error}

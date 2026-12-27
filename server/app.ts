@@ -14,6 +14,7 @@ import {
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import { registerLoginReport, loginEvents } from "./login-diagnostics";
+import { registerPressureResults } from "./pressure-results";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { GEO_DAILY_LEADERBOARD_SQL, LEADERBOARD_SQL } from "./leaderboard";
@@ -282,6 +283,7 @@ export async function buildApp(
   await registerPlayProgressRoutes(app, pool, browser, user);
   const login = loginEvents(pool);
   registerLoginReport(app, pool, emailConfig.adminId, requireUser);
+  registerPressureResults(app, pool, emailConfig.adminId, {browser, user, requireUser, uuid});
   registerGeoDiagnostics(app, pool, emailConfig.adminId,
     (req, reply, id) => owned(req, reply, id, pool), requireUser);
   await registerChallengeRoutes(app, pool, {
@@ -1937,7 +1939,7 @@ export async function buildApp(
     return {
       user: u,
       ...(await accountRaceBest(pool, u.id)),
-      ...(emailConfig.adminId === u.id ? { geoReportAvailable: true, loginReportAvailable: true } : {}),
+      ...(emailConfig.adminId === u.id ? { geoReportAvailable: true, loginReportAvailable: true, pressureReportAvailable: true } : {}),
       best: best.rows.map((r) => ({ ...r, score: Number(r.score) })),
       history: rows.rows.map((r) => {
         const { answers, score_units, ...rest } = geoProjection(
@@ -1957,6 +1959,7 @@ export async function buildApp(
     return { ok: true };
   });
   async function cleanup() {
+    await pool.query("DELETE FROM playne_pressure_results WHERE created_at<now()-interval '35 days'");
     await pool.query("DELETE FROM playne_login_attempts WHERE created_at<now()-interval '35 days'");
     await pool.query("DELETE FROM playne_login_unmatched WHERE day<CURRENT_DATE-35");
     await pool.query("DELETE FROM playne_geo_steps WHERE created_at<now()-interval '35 days'");

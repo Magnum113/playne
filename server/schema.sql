@@ -126,6 +126,16 @@ CREATE TABLE IF NOT EXISTS playne_geo_steps (
  UNIQUE(run_id, round)
 );
 CREATE INDEX IF NOT EXISTS playne_geo_steps_created ON playne_geo_steps(created_at);
+CREATE TABLE IF NOT EXISTS playne_pressure_results (
+ run_id uuid PRIMARY KEY REFERENCES playne_games(id) ON DELETE CASCADE,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ viewport text NOT NULL CHECK (viewport IN ('compact','wide')),
+ guest boolean NOT NULL,
+ clicked_at timestamptz, confirmed_at timestamptz,
+ next_id uuid REFERENCES playne_games(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS playne_pressure_results_created ON playne_pressure_results(created_at);
+CREATE INDEX IF NOT EXISTS playne_pressure_results_next ON playne_pressure_results(next_id) WHERE next_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS playne_sessions_expiry ON playne_auth_sessions(expires_at);
 CREATE TABLE IF NOT EXISTS playne_color_score_backups (
  game_id uuid PRIMARY KEY REFERENCES playne_games(id) ON DELETE CASCADE,

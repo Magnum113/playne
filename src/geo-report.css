@@ -101,6 +101,13 @@
 }
 #login-diagnostics td { padding-left: 6px; white-space: nowrap; }
 #login-diagnostics tbody th { overflow-wrap: anywhere; }
+#pressure-diagnostics .geo-report-filters { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#pressure-diagnostics td { padding-left: 6px; white-space: nowrap; }
+@media (max-width: 760px) {
+  #pressure-diagnostics .geo-report-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #pressure-diagnostics .geo-report-filters label { grid-column: auto; }
+  #pressure-diagnostics table { font-size: 12px; }
+}
 @media (max-width: 480px) {
   #login-diagnostics table { font-size: 12px; }
 }

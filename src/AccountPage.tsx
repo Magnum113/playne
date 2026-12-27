@@ -3,6 +3,7 @@ import { YandexLogin, EmailAction, EmailPreferences } from "./EmailPreferences";
 import { geoModeName, type GeoMode } from "./geo";
 import { AccountBests } from "./AccountBests";
 import LoginReport from "./LoginReport";
+import PressureReport from "./PressureReport";
 import GeoReport from "./GeoReport";
 import { TextField, FieldFeedback } from "./FormField";
 import { shadeModeName } from "./colorfle";
@@ -240,6 +241,7 @@ export default function AccountPage() {
             <PlayStreak />
             <EmailPreferences key={user.id} />
             {data?.user?.id === user.id && data?.loginReportAvailable && <LoginReport key={user.id} />}
+            {data?.user?.id === user.id && data?.pressureReportAvailable && <PressureReport key={user.id} />}
             {data?.user?.id === user.id && data?.geoReportAvailable && <GeoReport key={user.id} />}
             {pending?.completed && (
               <section className="community-panel">

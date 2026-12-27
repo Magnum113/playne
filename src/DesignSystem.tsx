@@ -48,6 +48,8 @@ import { SizePreview, CirclePreview, ColorPreview } from "./Hub";
 import GeoPreview from "./GeoPreview";
 import LandmarkPreview from "./LandmarkPreview";
 import { PressurePreview, PressureTimer } from "./PressureGame";
+import PressureFeedback from "./PressureFeedback";
+import { makePressLevel } from "./pressure";
 import LinePreview from "./LinePreview";
 import PerceptionPreview from "./PerceptionPreview";
 import { lineRules, lineScoreText } from "./lineContent";
@@ -1959,6 +1961,19 @@ export default function DesignSystem() {
                   <PressureDemo />
                 </Sample>
               </div>
+              <Sample title="Жми · разбор первого уровня" source="PressureFeedback.tsx">
+                <PressureFeedback review={{
+                  score: 0, best: 0,
+                  level: makePressLevel("tap", 0, () => 0.3),
+                  events: [
+                    {type: "down", at: 400}, {type:"up", at:500},
+                    {type: "down", at: 700}, {type:"up", at:800},
+                    {type: "down", at: 950},
+                  ],
+                  reason: "Одно нажатие оказалось лишним.",
+                }} />
+                <p className="ds-note">При нуле главное — показать причину и дать ещё одну попытку. Для нажатий показываем каждое попадание, для ожидания — момент нажатия и цель.</p>
+              </Sample>
               <Sample
                 title="Одной линией: поле, числа и маршрут"
                 source="LinePreview.tsx · lineContent.ts"

@@ -65,6 +65,11 @@ export const PRESSURE_GOALS = {
   levelComplete: "pressure_level_complete",
   gameComplete: "pressure_game_complete",
   gameRestart: "pressure_game_restart",
+  resultView: "pressure_result_view",
+  replayClick: "pressure_replay_click",
+  replayLogin: "pressure_replay_login",
+  replayStart: "pressure_replay_start",
+  replayComplete: "pressure_replay_complete",
 } as const;
 
 export const LINE_GOALS = {

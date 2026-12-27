@@ -1,17 +1,23 @@
 // @vitest-environment happy-dom
-vi.mock("../src/useAccountBest", () => ({ useAccountBest: () => ({ ready: false, value: 0 }) }));
+vi.mock("../src/useAccountBest", () => ({
+  useAccountBest: () => ({ ready: false, value: 0 }),
+}));
 vi.mock("../src/FooterSignup", () => ({ default: () => null }));
 // Navigation streak is verified separately from game mechanics.
 vi.mock("../src/HeaderStreak", () => ({ default: () => null }));
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { makePressLevel, appendPressBatch } from "../src/pressure";
+import { replayOrigin, requestReplay } from "../src/pressureReplay";
 const access = vi.hoisted(() => ({
   user: { id: "test" } as { id: string } | null,
   ready: true,
   loading: false,
   blocked: false,
+  trial: undefined as
+    | { id: string; published: boolean; completed: boolean; score: number }
+    | undefined,
   resume: false,
 }));
 const mocks = vi.hoisted(() => ({ begin: vi.fn(), submit: vi.fn() }));
@@ -40,6 +46,10 @@ beforeEach(() => {
   });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  sessionStorage.clear();
+  access.trial = undefined;
+  history.replaceState(null, "", "/pressure/");
+  mocks.begin.mockReset();
   access.user = { id: "test" };
   access.resume = false;
   mocks.submit.mockReset();
@@ -81,6 +91,84 @@ function key(type: "keydown" | "keyup", repeat = false) {
     );
 }
 describe("Pressure input and completion lifecycle", () => {
+  it("only starts a confirmed return once, and waits for a visible tab before counting the start", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetch);
+    const id = "77777777-1111-4111-8111-111111111111";
+    const nextId = "22222222-1111-4111-8111-111111111111";
+    const marker = replayOrigin(
+      id,
+      0,
+      "restraint",
+      "Здесь нажимать не нужно.",
+      false,
+    );
+    requestReplay(marker, {
+      elapsed: 100,
+      events: [{ type: "down", at: 100 }],
+    });
+    history.replaceState(null, "", "/pressure/?auth=success&saved=" + id);
+    access.trial = { id, completed: true, published: true, score: 0 };
+    mocks.begin.mockResolvedValue({
+      id: nextId,
+      challenge: {
+        rulesVersion: 2,
+        seed: 17,
+        recent: [],
+        levels: [makePressLevel("restraint", 0, () => 0)],
+      },
+    });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <PressureGame />
+        </StrictMode>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(mocks.begin).not.toHaveBeenCalled();
+    function show(value: boolean) {
+      hidden.mockReturnValue(!value);
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+    await act(async () => {
+      show(true);
+      show(true);
+    });
+    expect(mocks.begin).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTime(1300));
+    await act(async () => show(false));
+    await act(async () => vi.advanceTimersByTime(9000));
+    const steps = () =>
+      fetch.mock.calls
+        .filter(([url]) => String(url).endsWith("pressure-result"))
+        .map(([, options]) => JSON.parse(options.body).step);
+    expect(steps()).toEqual(["click", "login"]);
+    await act(async () => show(true));
+    await act(async () => vi.advanceTimersByTime(1950));
+    expect(steps()).toEqual(["click", "login", "start"]);
+    expect(mocks.begin).toHaveBeenCalledTimes(1);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("does not start via an unrelated or unpublished return", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 204 })),
+    );
+    const id = "88888888-1111-4111-8111-111111111111";
+    history.replaceState(null, "", "/pressure/?auth=success&saved=" + id);
+    requestReplay(replayOrigin(id, 0, "tap", "Время вышло.", false), {
+      events: [],
+      elapsed: 8000,
+    });
+    access.trial = { id, completed: true, published: false, score: 0 };
+    await act(async () => root.render(<PressureGame />));
+    await act(async () => vi.advanceTimersByTime(2100));
+    expect(mocks.begin).not.toHaveBeenCalled();
+  });
   it("continues after level 30, improves an old record and saves immediately on the first later mistake", async () => {
     localStorage.setItem(
       "playne:pressure:v1",
@@ -125,7 +213,9 @@ describe("Pressure input and completion lifecycle", () => {
       );
     expect(mocks.submit).toHaveBeenCalledTimes(1);
     await act(async () => vi.advanceTimersByTime(600));
-    expect(container.textContent).toContain("ПОПЫТКА ЗАВЕРШЕНА");
+    expect(container.querySelector("#press-outcome-title")?.textContent).toBe(
+      "31 очко",
+    );
     expect(mocks.submit).toHaveBeenCalledTimes(1);
     expect(mocks.submit.mock.calls[0][1].rounds).toHaveLength(32);
     expect(JSON.parse(localStorage.getItem("playne:pressure:v1")!).best).toBe(
