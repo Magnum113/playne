@@ -83,6 +83,7 @@ export function createGhost(scene, parts, camera) {
     side = -1;
   const tag = document.getElementById('ghostTag');
   const label = tag.querySelector('span');
+  const mobile = matchMedia('(pointer: coarse), (max-width: 760px)');
   const projected = new THREE.Vector3();
   const rivals = drivers.slice(1).map((driver) => {
     const item = document.createElement('span');
@@ -95,10 +96,9 @@ export function createGhost(scene, parts, camera) {
   const used = [];
   const order = [0, 1, 2],
     depth = [0, 0, 0];
-  function ghost(race) {
+  function ghost(race, small) {
     const p = race?.ghostPose;
     if (model) model.car.root.visible = false;
-    tag.hidden = true;
     if (!p) return;
     if (!race.time) side = -1;
     const player = race.cars[0],
@@ -136,21 +136,22 @@ export function createGhost(scene, parts, camera) {
     )
       return;
     if (label.textContent !== race.ghost.nickname) label.textContent = race.ghost.nickname;
-    const left = clamp(
-      ((projected.x + 1) * innerWidth) / 2,
-      Math.min(104, innerWidth * 0.16 + 6),
-      innerWidth - Math.min(104, innerWidth * 0.16 + 6),
-    );
+    // Учитываем одну и ту же ширину при выводе имени, у края и рядом с другими
+    // машинами. Это обходится без чтения размеров DOM на каждом кадре.
+    const width = Math.min(Math.floor(innerWidth * 0.32), small ? 124 : 232);
+    if (tag.style.maxWidth !== width + 'px') tag.style.maxWidth = width + 'px';
+    const inset = width / 2 + 6;
+    const left = clamp(((projected.x + 1) * innerWidth) / 2, inset, innerWidth - inset);
     const top = ((1 - projected.y) * innerHeight) / 2;
     tag.style.transform = 'translate(' + left + 'px,' + top + 'px) translate(-50%, -100%)';
-    tag.hidden = false;
-    used.push({ x: left, y: top, width: 124 });
+    used.push({ x: left, y: top, width });
   }
   return (race) => {
     used.length = 0;
-    ghost(race);
-    const small = camera.aspect < 1.08 || innerHeight < 560;
-    const width = small ? 82 : 106;
+    const small = mobile.matches || camera.aspect < 1.08 || innerHeight < 560;
+    ghost(race, small);
+    if (tag.hidden !== !used.length) tag.hidden = !used.length;
+    const width = mobile.matches ? 82 : 106;
     // В узком окне оставляем в кадре до двух подписей вместе с призраком.
     // Бонус видимой подписи не даёт именам мигать, когда машины идут рядом.
     for (const k of order) {

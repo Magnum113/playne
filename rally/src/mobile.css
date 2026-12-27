@@ -184,7 +184,7 @@
     background: #200f1c66;
   }
   #ghostTag {
-    font-size: clamp(10px, 2.7vw, 13px);
+    font-size: clamp(10px, 2.7vw, 11px);
     padding: 0.28em 0.53em;
     border-radius: 6px;
     background: #101d2cbf;

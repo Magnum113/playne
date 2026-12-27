@@ -403,7 +403,6 @@ body:is([data-state='racing'], [data-state='countdown']) {
   background: #101d2ceb;
   font-weight: 680;
   font-size: var(--small-number);
-  max-width: min(36vw, 232px);
   padding: 0.3em 0.65em;
   border-bottom: 2px solid;
 }
