@@ -8,6 +8,6 @@ export const raceAssets = JSON.stringify(
       .map((name) => [name, readFileSync(dir + name).toString('base64')]),
   ),
 );
-export const raceCredits = ['unbounded', 'garage']
+export const raceCredits = ['unbounded', 'garage', 'gp-cars']
   .map((name) => readFileSync(`rally/src/assets/${name}-LICENSE.txt`, 'utf8'))
   .join('\n');

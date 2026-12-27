@@ -16,7 +16,9 @@ const suggestion = city ? 'Выберите машину для заезда' : 
 let chosen = choices[0];
 try {
   const saved = localStorage.getItem(preference);
-  chosen = choices.find((v) => v.key === saved) ?? chosen;
+  const requested = city ? new URLSearchParams(location.search).get('gt') : null;
+  chosen = choices.find((v) => v.key === (requested || saved)) ?? chosen;
+  if (requested === chosen.key) localStorage.setItem(preference, requested);
 } catch {}
 export const vehicle = () => chosen.id;
 const transmission = $('gearbox');
@@ -45,6 +47,23 @@ transmission.onclick = () => {
 export function createGarage(swap) {
   $(city ? 'asphalt' : 'snow').setAttribute('aria-current', 'page');
   $('asphalt').href = location.pathname;
+  if (city) {
+    $('circuits').hidden = false;
+    $('distance').parentElement.hidden = true;
+    $('circuits').onclick = async () => {
+      const { trackPicker, navigate } = await import('./gp/pickers.js');
+      trackPicker('asphalt', 'port', track=>navigate({mode:'asphalt',track,vehicle:chosen.id}));
+    };
+    const bolids = document.createElement('button');
+    bolids.id = 'bolids';
+    bolids.textContent = 'Болиды 2026';
+    bolids.onclick = async () => {
+      const { carPicker, navigate } = await import('./gp/pickers.js');
+      dialog.close();
+      carPicker('asphalt',11,vehicle=>navigate({mode:'asphalt',track:'port',vehicle}));
+    };
+    $('closeGarage').before(bolids);
+  }
   if (!city) {
     $('titleFirst').textContent = 'Северный';
     $('titleLast').textContent = 'Перевал';

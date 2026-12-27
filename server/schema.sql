@@ -69,6 +69,34 @@ CREATE INDEX IF NOT EXISTS playne_race_history
  WHERE owner_id IS NOT NULL AND completed_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS playne_race_expiry
  ON playne_race_runs(started_at) WHERE owner_id IS NULL OR completed_at IS NULL;
+-- Гран-при и кольцевые гонки. Положение на трассе, время и шины
+-- восстанавливает сервер из ввода игрока с фиксированным шагом 60 Гц.
+CREATE TABLE IF NOT EXISTS playne_gp_runs (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ version integer NOT NULL,
+ board varchar(80) NOT NULL,
+ setup jsonb NOT NULL,
+ vehicle smallint NOT NULL CHECK (vehicle BETWEEN 1 AND 21),
+ owner_id uuid REFERENCES playne_users(id) ON DELETE CASCADE,
+ browser_hash char(64) NOT NULL,
+ rival_ids uuid[] NOT NULL DEFAULT '{}' CHECK (cardinality(rival_ids) <= 10),
+ started_at timestamptz NOT NULL DEFAULT now(),
+ completed_at timestamptz,
+ elapsed_ms integer CHECK (elapsed_ms BETWEEN 30000 AND 10800000),
+ best_lap integer CHECK (best_lap BETWEEN 30000 AND 10800000),
+ place smallint CHECK (place BETWEEN 1 AND 11),
+ peak_kmh smallint CHECK (peak_kmh BETWEEN 0 AND 500),
+ stops smallint CHECK (stops BETWEEN 0 AND 78),
+ frames bytea,
+ challenge_id uuid UNIQUE,
+ challenge_code varchar(12) UNIQUE,
+ CHECK (num_nonnulls(completed_at,elapsed_ms,best_lap,place,peak_kmh,stops,frames) IN (0,7))
+);
+CREATE INDEX IF NOT EXISTS playne_gp_best
+ ON playne_gp_runs(board,owner_id,elapsed_ms,completed_at,id)
+ WHERE owner_id IS NOT NULL AND completed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS playne_gp_expiry ON playne_gp_runs(started_at)
+ WHERE owner_id IS NULL OR completed_at IS NULL;
 CREATE TABLE IF NOT EXISTS playne_games (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), browser_hash char(64) NOT NULL,
  owner_id uuid REFERENCES playne_users(id) ON DELETE CASCADE,

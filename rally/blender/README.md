@@ -1,6 +1,6 @@
 # Модели для гонок Playne
 
-Для игры уже собраны десять моделей и библиотека города. В локальной папке `scenes/` лежат редактируемые проекты. `port-aurora.blend` содержит полную расстановку, отдельные здания и коллекцию Catalog с объектами. В репозитории хранятся скрипты, оптимизированные ресурсы и данные об источниках. Файлы .blend можно получить повторной сборкой.
+Кроме городских машин и зданий здесь собираются 11 болидов, 23 автодрома и механики. В локальной папке `scenes/` лежат редактируемые проекты. `port-aurora.blend` содержит полную расстановку, отдельные здания и коллекцию Catalog с объектами. В репозитории хранятся скрипты, оптимизированные ресурсы и данные об источниках. Файлы .blend можно получить повторной сборкой.
 
 ## Подготовка
 
@@ -40,6 +40,31 @@ npm run build
 Скрипт `route.py` задаёт профиль кольца. Скрипт `harbor.py` строит геометрию в Blender и одновременно записывает данные для игры. В `harbor.glb` каждая сетка хранится в одном экземпляре. Игровая расстановка берётся из `city-layout.json`, положения разрушаемых витрин — из `shop-sites.json`. В `loop.json` хранятся точки оси с шагом 2 м, векторы поперечного направления и кривизна. Дорожная разметка, отражения, вода, деформация кузова и движение осколков рассчитываются в браузере.
 
 В «Порту Аврора» вдоль стартовой прямой стоят низкие террасы. На участке с 220 до 420 м у дороги посажены два ряда деревьев. В каталоге есть облегчённые кроны `TreeLow` и `PalmLow`, их браузер подставляет в отдалении. Для кустов используется уменьшенная `TreeLow`. При сборке `harbor.py` берёт из рабочей папки панораму `belfast.hdr` и записывает в ресурсы `lagoon.hdr` размером 1280 × 640. Исходная панорама [Belfast Sunset](https://polyhaven.com/a/belfast_sunset_puresky) хранится локально после загрузки через `fetch_assets.py`. В браузере не нужен доступ к Poly Haven.
+
+## Формула 1
+
+Для этой части нужны установленные зависимости игры, Blender, Python с NumPy и SciPy, Node и Chrome. Достаточно задать переменные из раздела «Подготовка». Загружать модели городских машин для автодромов не нужно.
+
+```sh
+cd "$WORK"
+npm install --ignore-scripts gltfpack@1.3.0 playwright sharp@0.34.5
+python3 -m venv .venv
+.venv/bin/python -m pip install numpy scipy
+.venv/bin/python "$TOOLS/gp_tracks_routes.py"
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/gp_tracks.py"
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/gp_pit.py"
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/formula26.py"
+if test -f "$TOOLS/../../server/gp.ts"; then
+  export PLAYNE_GP_PORTRAITS="$TOOLS/../../server/assets/race"
+fi
+CHROME_CHANNEL=chrome node "$TOOLS/formula26_atlas.mjs" \
+  "$WORK/node_modules/playwright/index.mjs" "$WORK/node_modules/sharp/lib/index.js"
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/formula26.py"
+```
+
+- `gp_tracks_routes.py` сверяет контрольную сумму [геоданных](../src/assets/gp-tracks-LICENSE.txt) и рассчитывает точки осевой линии. Ему можно передать путь к локальному файлу GeoJSON первым аргументом. В `gp-tracks.blend` есть библиотека объектов и по сцене на каждую трассу. В браузере по тем же данным строится полотно. Координаты зданий и ориентиров задаются в `src/gp/landmarks.json` и `src/gp/venues.js`.
+- `gp-pit.blend` содержит механиков, колёса, домкраты, гайковёрты и маячки машины безопасности. Анимация пит-стопа привязана к игровому времени в `src/gp/paddock.js`.
+- Первый запуск `formula26.py` создаёт геометрию и развёртки. Скрипт `formula26_atlas.mjs` строит атласы ливрей, изображения для гаража и, если задана `PLAYNE_GP_PORTRAITS`, для карточек вызова. Второй запуск встраивает текстуры в `gp26.blend`. В браузере ливреи собираются из тех же цветов и рисунков. Идентификаторы 11–21 закреплены за командами в порядке из `src/gp/teams.js` и используются в записях заездов.
 
 ## Детали кузова
 

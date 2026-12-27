@@ -9,6 +9,7 @@ import {
   renderRacePng,
 } from "./race-preview";
 import { entrySeen, entryFinish } from "./retention";
+import { registerGrandPrix, publicGrandPrix } from "./gp";
 import { homeVisit } from "./home-card";
 import { bindHomeRace, verifiedHomeRace } from "./race-home";
 import {
@@ -41,6 +42,17 @@ export async function claimRace(
   browserHash: string,
   path: string,
 ) {
+  const claim = /^\/race\/\?mode=(formula|asphalt)&circuit=([a-z]+)&car=(\d{1,2})&gpclaim=([\da-f-]+)$/.exec(path);
+  if (claim && uuid.test(claim[4])) {
+    await client.query(
+      `UPDATE playne_gp_runs SET owner_id=$1
+       WHERE id=$2 AND browser_hash=$3 AND owner_id IS NULL AND completed_at IS NOT NULL
+       AND setup->>'mode'=$4 AND setup->>'track'=$5 AND vehicle=$6
+       AND started_at>now()-interval '24 hours'`,
+      [userId,claim[4],browserHash,claim[1],claim[2],Number(claim[3])],
+    );
+    return;
+  }
   const match = /^\/race\/\?(mode=snow&)?claim=([\da-f-]+)$/i.exec(path);
   if (!match || !uuid.test(match[2])) return;
   // Для старых ссылок без mode допустим также зимний заезд.
@@ -181,6 +193,7 @@ export function registerRaceRoutes(
   origin: string,
   admin?: string,
 ) {
+  registerGrandPrix(app,pool,browser,user,failure,origin,admin);
   // Не держим клиента БД или блокировку строки в течение проверки физики.
   const checking = new Set<string>();
   const missing = () => failure("Заезд не найден", 404);
@@ -471,7 +484,7 @@ export function registerRaceRoutes(
          AND (r.owner_id IS NOT NULL OR r.started_at > now() - interval '24 hours')`,
       [code, versions],
     );
-    if (!rows[0]) return missing();
+    if (!rows[0]) return (await publicGrandPrix(pool, code)) ?? missing();
     const { token, nickname, ms, version, vehicle } = rows[0];
     const card = {
       code,

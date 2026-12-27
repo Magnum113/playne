@@ -51,9 +51,24 @@ const mountains = `
   </g>
   <path fill="#deedff" d="M503 305 1200 249v81H503Z"/>`;
 
+const autodrome = `
+  <path fill="url(#sunset)" d="M470 0h730v346H470z"/>
+  <circle cx="978" cy="170" r="115" fill="#fff5bf"/>
+  <path d="M620 255L756 199 824 212 900 184 947 191 1032 146 1172 57 1200 75V327H620Z" fill="#b56675"/>
+  <path d="M575 279L1200 123V315H575Z" fill="#403254"/>
+  <path d="M588 270L1200 91V108L588 280Z" fill="#282343"/>
+  <path d="M625 281L1200 173M652 287L1200 211M698 286L1200 233" fill="none" stroke="#fd9c88" stroke-width="7"/>
+  <path d="M650 271L650 252M780 257L780 221M911 242L911 183M1043 227L1043 143M1174 214L1174 105" stroke="#231f3c" stroke-width="7"/>
+  <path d="M665 292L1200 213V282L670 318Z" fill="#282343"/>
+  <g transform="translate(785 25) rotate(-5)">
+    <path d="M0 191V7H184V191M0 83L185 53M0 52L183 84" fill="none" stroke="#322a4d" stroke-width="10"/>
+    <rect x="-9" y="12" width="202" height="46" rx="8" fill="#151528"/>
+    ${[0,1,2,3,4].map(i=>`<circle cx="${14+39*i}" cy="35" r="13" fill="#ff315e" stroke="#541c41" stroke-width="4"/>`).join("")}
+  </g>`;
+
 export function raceArt(
   card: RaceCard,
-  details: { car: Vehicle; course: string; time: string },
+  details: { car: Pick<Vehicle,"key"|"name">; course: string; time: string },
 ) {
   const { city, nickname } = card;
   const { car, time, course } = details;
@@ -64,7 +79,7 @@ export function raceArt(
     37,
     Math.floor(385 / Math.max(1, Array.from(name).length)),
   );
-  const accent = city ? "#ffac74" : "#8addee";
+  const accent = card.gp ? "#ff677a" : city ? "#ffac74" : "#8addee";
   return `<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
   <defs>
     <linearGradient id="sunset" x2="0" y2="1"><stop stop-color="#8872bb"/><stop offset=".46" stop-color="#fa968c"/><stop offset="1" stop-color="#ffc783"/></linearGradient>
@@ -76,7 +91,7 @@ export function raceArt(
     <pattern id="dots" width="23" height="23" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2" fill="#bea5f7"/></pattern>
   </defs>
   <rect width="1200" height="630" fill="#151528"/>
-  ${city ? harbour : mountains}
+  ${card.gp ? autodrome : city ? harbour : mountains}
   <path d="M433 315 1200 251V630H433Z" fill="url(#tarmac)"/>
   <path d="m454 332 746-72v7zm0 68 746-103v4zm186 85 560-107v7zM440 577l760-145v4zm123 51 637-137v4Z" fill="#fff" opacity=".55"/>
   <path d="m407 489 793-153v37zm39 134 754-173v15z" fill="${accent}"/>
@@ -89,16 +104,17 @@ export function raceArt(
   <g transform="translate(556 0) skewX(-25)"><path fill="url(#grid)" d="M0 0h114v95H0z" opacity=".32"/></g>
   <g transform="translate(407 630) skewX(-25)"><path fill="url(#grid)" d="M0-76h300V0H0Z" opacity=".22"/></g>
   <ellipse cx="895" cy="419" rx="327" ry="67" fill="url(#tyres)" transform="rotate(-11 895 419)"/>
-  <image x="565" y="168" width="639" height="319.5" xlink:href="data:image/png;base64,${asset(car.key + ".png")}"/>
+  <image x="565" y="${card.gp && card.vehicle>=11?197:168}" width="639" height="319.5" xlink:href="data:image/png;base64,${asset(car.key + ".png")}"/>
   <path d="M699 630l49-91h452v91Z" fill="#141527" opacity=".94"/>
   <g font-family="Noto Sans" font-weight="700" fill="#fffefa">
     <g transform="translate(-28 14)">${previewBrand}</g>
     <text x="114" y="85" font-size="44" letter-spacing="-2.2">playne<tspan fill="#61d7c1">.</tspan></text>
     <path d="M289 53h10l-17 32h-10z" fill="#bea5f7"/><path d="M304 53h10l-17 32h-10z" fill="#61d7c1"/><path d="M319 53h10l-17 32h-10z" fill="#f4b77e"/>
-    <text x="341" y="84" font-size="33" letter-spacing="3">ГОНКИ</text>
-    <text x="64" y="203" font-size="${city ? 43 : 36}" fill="${accent}" letter-spacing="1.1">${course.toUpperCase()}</text>
+    <text x="341" y="84" font-size="${card.gp?.mode==='formula'?28:33}" letter-spacing="3">${card.gp?.mode==='formula'?'ФОРМУЛА 1':'ГОНКИ'}</text>
+    ${card.gp?`<text x="64" y="147" font-size="22" fill="#fffefa" letter-spacing="2">${xml(card.gp.distance.toUpperCase())}</text>`:''}
+    <text x="64" y="203" font-size="${city ? 43 : 36}" fill="${accent}" letter-spacing="1.1">${xml(course.toUpperCase())}</text>
     <path fill="#19182e" d="M398 234h206l-48 103H398Z"/>
-    <g transform="translate(49 324) skewX(-10) scale(.896 1)" font-family="Unbounded" font-weight="900" font-size="90" letter-spacing="-4">
+    <g transform="translate(49 324) skewX(-10) scale(${time.length>9?".79":".896"} 1)" font-family="Unbounded" font-weight="900" font-size="90" letter-spacing="-4">
       <text x="0" y="7" fill="#151528" stroke="#151528" stroke-width="14">${time}</text>
       <text x="0" y="0" fill="#69eed3">${time}</text>
     </g>
@@ -112,6 +128,6 @@ export function raceArt(
       <text x="23" y="53" font-size="32" letter-spacing="-.95" fill="#19132c">Побьёшь моё время?</text>
       <path d="m383 23 14 18-14 18m19-36 14 18-14 18" stroke="#19132c" stroke-width="7" fill="none"/>
     </g>
-    <text x="1151" y="593" text-anchor="end" font-size="32" letter-spacing="-.5">${xml(car.name)}</text>
+    <text x="1151" y="593" text-anchor="end" font-size="${car.name.length>=21?26:32}" letter-spacing="-.5">${xml(car.name)}</text>
   </g></svg>`;
 }

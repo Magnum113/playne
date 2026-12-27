@@ -13,6 +13,13 @@ export type RaceCard = {
   city: boolean;
   vehicle: number;
   nickname: string;
+  gp?: {
+    mode: "formula" | "asphalt";
+    track: string;
+    course: string;
+    car: string;
+    distance: string;
+  };
 };
 
 const edition = "grid-1";
@@ -36,14 +43,14 @@ function details(card: RaceCard) {
       .join(":") +
     "." +
     String(ms % 1000).padStart(3, "0");
-  const course = card.city ? "Порт Аврора" : "Северный перевал";
-  const car = vehicles[card.vehicle];
+  const course = card.gp?.course ?? (card.city ? "Порт Аврора" : "Северный перевал");
+  const car = card.gp && card.vehicle>=11 ? {name:card.gp.car,key:"gp"+(card.vehicle-11)} : vehicles[card.vehicle];
   return { time, course, car };
 }
 
 export function renderRacePng(card: RaceCard) {
   const { ms, nickname, vehicle, city } = card;
-  const key = JSON.stringify(["race", edition, ms, nickname, vehicle, city]);
+  const key = JSON.stringify(["race", edition, ms, nickname, vehicle, city, card.gp]);
   return renderPreview(key, () => raceArt(card, details(card)), numberFont());
 }
 
@@ -52,11 +59,18 @@ export function racePage(origin: string, token: string, card: RaceCard) {
   const { url } = raceLink(origin, card.code);
   const image = `${url}/image.png?v=${edition}`;
   const play = new URL("/race/", origin);
-  if (!card.city) play.searchParams.set("mode", "snow");
-  play.searchParams.set("challenge", token);
+  if (card.gp) {
+    play.searchParams.set("mode",card.gp.mode);
+    play.searchParams.set("circuit",card.gp.track);
+    play.searchParams.set("car",String(card.vehicle));
+    play.searchParams.set("duel",token);
+  } else {
+    if (!card.city) play.searchParams.set("mode", "snow");
+    play.searchParams.set("challenge", token);
+  }
   const title = xml(`${card.nickname} · ${time} — Побьёшь моё время?`);
   const description = xml(
-    `${course} · ${car.name}. Выходи на старт против призрака в гонках Playne.`,
+    `${course}${card.gp ? " · " + card.gp.distance : ""} · ${car.name}. Выходи на старт против призрака в гонках Playne.`,
   );
   const alt = xml(`${course}. ${card.nickname} на ${car.name} — ${time}.`);
   return `<!doctype html><html lang="ru"><head>

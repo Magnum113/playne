@@ -144,7 +144,7 @@ export function place(c, p) {
   c.root.matrixWorldNeedsUpdate = true;
 }
 // ---------------------------------------------------------------- snow from the wheels
-export function spray(scene, moisture) {
+export function spray(scene, moisture, capacity = 4) {
   const N = moisture ? 12000 : 16000,
     g = new THREE.InstancedBufferGeometry(),
     q = new THREE.PlaneGeometry(1, 1);
@@ -224,7 +224,8 @@ export function spray(scene, moisture) {
         [1, 1150, 0.6],
         [2, 120, 0.62],
       ];
-  const clouds = Array.from({ length: 4 }, () => []);
+  const clouds = Array.from({ length: capacity }, () => []);
+  const singleSeater = [1.7,1.7,.804,.765];
   const spare = [];
   let previousRace,
     previousTime = -1;
@@ -265,7 +266,7 @@ export function spray(scene, moisture) {
       };
       for (let ci = 0; ci < cars; ci++) {
         const now = race(ci, t);
-        const [front, back, ft, rt] = axles[grid[ci]];
+        const [front, back, ft, rt] = grid[ci] >= 11 ? singleSeater : axles[grid[ci]];
         if (!now || (moisture ? (now.x - cam.x) ** 2 + (now.z - cam.z) ** 2 > 65 ** 2 : now.z > cam.z + 6))
           continue;
         const far = Math.max(1, Math.hypot(now.x - cam.x, now.z - cam.z) / 14),

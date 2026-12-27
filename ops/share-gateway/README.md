@@ -36,8 +36,10 @@ landing. The main host adds a second, API-only deny-all policy to `/api/`.
 
 The gateway checks `/api/race/links/<code>/card` before rendering
 `/r/<code>/image.png`. The response contains only code, nickname, elapsed
-milliseconds, vehicle number and course flag. The game itself can load the same
-PNG from its own domain. Both renderers use the same car portraits, font and
+milliseconds, vehicle number and course flag. For current single-seaters and
+GP circuits it includes a public `gp` field with the mode, circuit ID, course
+name, car label and lap count. The gateway receives no inputs or telemetry.
+The game itself can load the same PNG from its own domain. Both renderers use the same car portraits, font and
 artwork. An expired guest challenge returns 404 for both the page and the image.
 Race reads retry timeouts and 5xx responses within an eight-second total
 budget. A 404 or 429 ends the read immediately. Verify that the function runs

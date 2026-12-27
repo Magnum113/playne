@@ -1,0 +1,39 @@
+Звуки болидов и пит-стопа · Playne
+
+В sound/gp/field.json содержатся адаптированные фрагменты четырёх записей
+с Wikimedia Commons. Оригиналы и адаптированные звуковые фрагменты
+распространяются на условиях Creative Commons Attribution-ShareAlike 4.0
+International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Гайковёрты · тренировка Red Bull перед Гран-при Мексики 2015
+ProtoplasmaKid / Wikimedia Commons / CC-BY-SA 4.0
+Red_Bull_Racing_Pit_Stop_Practice.webm
+https://commons.wikimedia.org/wiki/File:Red_Bull_Racing_Pit_Stop_Practice.webm
+
+Проезды машин · Гран-при Турции 2021
+SAİT71 / Wikimedia Commons / CC-BY-SA 4.0
+Formula_1_Turkish_GP_2021.ogg
+https://commons.wikimedia.org/wiki/File:Formula_1_Turkish_GP_2021.ogg
+Formula_1_Turkish_GP_2021_-_2.ogg
+https://commons.wikimedia.org/wiki/File:Formula_1_Turkish_GP_2021_-_2.ogg
+
+Старт прогревочного круга · Гран-при России 2021
+rubin16 / Wikimedia Commons / CC-BY-SA 4.0
+2021_Russian_Grand_Prix_-_start_for_warm-up.webm
+https://commons.wikimedia.org/wiki/File:2021_Russian_Grand_Prix_-_start_for_warm-up.webm
+
+В игре для всех пяти силовых установок сезона 2026 используются звуковые
+профили на основе записей гибридных V6 сезона 2021. Для Ferrari, Mercedes
+и Honda выбраны фрагменты проезда машин с двигателями этих производителей.
+Для Red Bull Ford использованы в том числе проезды Red Bull и AlphaTauri
+с моторами Honda, для Audi — проезды Alfa Romeo с моторами Ferrari.
+На записях с трибуны слышны несколько машин одновременно. Все профили
+представляют собой приближения. Прямых записей моторов 2026 года в этом
+банке нет.
+
+Обработка в sound/gp/prepare.py и sound/bake.py включает выделение звука,
+обрезку, фильтрацию, частичную коррекцию эффекта Доплера, изменение высоты
+тона, зацикливание, выравнивание громкости и кодирование μ-law 32 кГц.
+Во время игры записи смешиваются в зависимости от оборотов и нагрузки.
+Шум воздуха, шин, электрического привода и столкновений создаётся в Web Audio.

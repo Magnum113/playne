@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="referrer" content="origin" />
     <meta name="theme-color" content="#151719" />
-    <title>Гонки — Порт Аврора и Снежное ралли | Playne</title>
+    <title>Гонки — Формула 1, асфальт и снежное ралли | Playne</title>
     <meta
       name="description"
-      content="Гонки в браузере. Два круга по улицам Порта Аврора или ралли на Северном перевале. Выберите машину и соревнуйтесь с призраками лучших пилотов Playne."
+      content="Гонки в браузере. Выберите болид Формулы 1, городскую гонку по асфальту или снежное ралли. Семь автодромов, пит-стопы и заезды с соперниками Playne."
     />
     <link
       rel="icon"
@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="./finish.css" />
     <link rel="stylesheet" href="./online.css" />
     <link rel="stylesheet" href="./garage.css" />
+    <link rel="stylesheet" href="./gp/game.css" />
   </head>
   <body data-state="loading">
     <svg
@@ -99,6 +100,10 @@
         <circle cx="9" cy="7" r="3.6" />
         <path d="M2 20v-1a7 5 0 0 1 14 0v1M16 4a3.5 3.5 0 0 1 0 7m2 3a5 5 0 0 1 4 5v1" />
       </symbol>
+      <symbol id="gpIcon" viewBox="0 0 32 22">
+        <path stroke="none" fill="currentColor" d="M1 4h27l-4 4H11L1 18l6-10H1zm10 6h11l-4 4h-5l-4 4H4zm13 0h5l-6 8h-6z"/>
+      </symbol>
+      <symbol id="energy" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></symbol>
       <symbol id="flake" viewBox="0 0 24 24">
         <path
           d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 3l3 3 3-3M9 21l3-3 3 3M3 10l4-1-1-4m15 9-4 1 1 4M6 19l1-4-4-1M18 5l-1 4 4 1"
@@ -179,8 +184,9 @@
         <a id="asphalt" href="?"
           ><svg><use href="#trackIcon" /></svg>Асфальт</a
         >
-        <a id="snow" href="?mode=snow"
-          ><svg><use href="#flake" /></svg>Снежное ралли</a
+        <a id="formula" href="?mode=formula"><svg><use href="#gpIcon" /></svg>Формула 1</a>
+        <a id="snow" href="?mode=snow" aria-label="Снежное ралли"
+          ><svg><use href="#flake" /></svg><span>Снежное <em>ралли</em></span></a
         >
       </nav>
       <div class="intro">
@@ -192,6 +198,7 @@
         </div>
         <div class="setup">
           <div class="facts">
+            <button type="button" id="circuits" hidden aria-haspopup="dialog"><svg><use href="#route" /></svg>Трассы <svg><use href="#turn" /></svg></button>
             <span
               ><svg><use href="#route" /></svg><b id="distance">4 км</b></span
             >
@@ -486,7 +493,15 @@
       </button>
       <pre id="creditsText"></pre>
     </dialog>
-    <script type="module" src="./play.js"></script>
+    <dialog id="selection" aria-labelledby="selectionTitle">
+      <div class="boardHead">
+        <div><div class="label" id="selectionCategory"></div>
+        <h2 id="selectionTitle"></h2></div>
+        <button id="closeSelection" aria-label="Закрыть" autofocus><svg><use href="#cross" /></svg></button>
+      </div>
+      <div id="selectionBody"></div>
+    </dialog>
+    <script type="module" src="./start.js"></script>
     <!-- LICENSES -->
   </body>
 </html>

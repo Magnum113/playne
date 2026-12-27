@@ -2034,6 +2034,7 @@ export async function buildApp(
         `WITH hashes AS (
            SELECT browser_hash FROM playne_games WHERE owner_id=$1
            UNION SELECT browser_hash FROM playne_race_runs WHERE owner_id=$1
+           UNION SELECT browser_hash FROM playne_gp_runs WHERE owner_id=$1
            UNION SELECT browser_hash FROM playne_race_home WHERE owner_id=$1
            UNION SELECT $2::char(64)
          ), cleared AS (DELETE FROM playne_entries WHERE browser_hash IN (SELECT browser_hash FROM hashes)),
@@ -2063,6 +2064,9 @@ export async function buildApp(
     await pool.query("DELETE FROM playne_geo_steps WHERE created_at<now()-interval '35 days'");
     await pool.query(
       "DELETE FROM playne_race_runs WHERE (owner_id IS NULL OR completed_at IS NULL) AND started_at < now() - interval '24 hours'",
+    );
+    await pool.query(
+      "DELETE FROM playne_gp_runs WHERE (owner_id IS NULL OR completed_at IS NULL) AND started_at < now() - interval '24 hours'",
     );
     await pool.query("DELETE FROM playne_auth_sessions WHERE expires_at<now()");
     await pool.query("DELETE FROM playne_oauth_states WHERE expires_at<now()");

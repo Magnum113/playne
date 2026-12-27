@@ -62,6 +62,10 @@ class StreetAO extends GTAOPass {
 }
 export function chain(renderer, W, H, scene, camera, city) {
   const mobile = matchMedia('(pointer:coarse)').matches;
+  // Один проход размытия для всего поля. Последнее место зарезервировано для SC.
+  const circuit = city === 'circuit';
+  const count = circuit ? 12 : 4;
+  const transforms = circuit ? {value:Array.from({length:count},()=>new THREE.Matrix4())} : U.cars;
   const T = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: HF, depthBuffer: false, ...o });
   let hw = Math.ceil(W / 2),
     hh = Math.ceil(H / 2);
@@ -177,18 +181,20 @@ export function chain(renderer, W, H, scene, camera, city) {
     s += T * li * den * dz; T *= exp(-den * dz * 0.85); } gl_FragColor = vec4(s, T); }`,
   );
   if (city) VO.m.defines.FOG_STEPS = mobile ? 16 : 30;
+  if (circuit) VO.m.defines.CIRCUIT = 1;
   const MX = pass(
     {
       ...cam,
-      cars: U.cars,
+      cars: transforms,
       me: { value: new THREE.Vector3() },
       sunD: U.sunD,
-      bounds: { value: Array.from({ length: 4 }, () => new THREE.Vector2(1, 2.12)) },
+      sunPower: U.sunC,
+      bounds: { value: Array.from({ length: count }, () => new THREE.Vector2(1, 2.12)) },
       t: { value: sc.texture },
       a: { value: gtao?.pdRenderTarget.texture ?? ao.texture },
       v: { value: vo.texture },
     },
-    `${POS} uniform sampler2D t, a, v;  uniform vec3 me,sunD; uniform vec2 bounds[4]; uniform mat4 cars[4]; void main() { vec3 c = texture2D(t, uv_).rgb; float z = texture2D(tD, uv_).x; vec3 wp = wpos(uv_); float far = z > 0.999995 ? 6000.0 + 9000.0 * max(normalize(wp - eye).y, 0.0) : length((wp - me).xz) + 0.6 * max(wp.y - me.y - 3.0, 0.0); if (z < 0.999995) { float pk = max(0.0, min(c.r, c.b * 1.05) - c.g); c.r -= 0.85 * pk; c.b -= 0.30 * pk; c.g += 0.10 * pk; float lu = dot(c, vec3(0.25, 0.65, 0.10)), vi = smoothstep(0.05, 0.42, (c.b - c.r) / max(c.b, 1e-4)); c = mix(c, lu * vec3(0.80, 0.985, 1.20), 0.50 * vi); } float oc = clamp(1.0 - texture2D(a, uv_).r, 0.0, 1.0);
+    `${POS} uniform sampler2D t, a, v;  uniform vec3 me,sunD,sunPower; uniform vec2 bounds[${count}]; uniform mat4 cars[${count}]; void main() { vec3 c = texture2D(t, uv_).rgb; float z = texture2D(tD, uv_).x; vec3 wp = wpos(uv_); float far = z > 0.999995 ? 6000.0 + 9000.0 * max(normalize(wp - eye).y, 0.0) : length((wp - me).xz) + 0.6 * max(wp.y - me.y - 3.0, 0.0); if (z < 0.999995 && ${circuit ? "false" : "true"}) { float pk = max(0.0, min(c.r, c.b * 1.05) - c.g); c.r -= 0.85 * pk; c.b -= 0.30 * pk; c.g += 0.10 * pk; float lu = dot(c, vec3(0.25, 0.65, 0.10)), vi = smoothstep(0.05, 0.42, (c.b - c.r) / max(c.b, 1e-4)); c = mix(c, lu * vec3(0.80, 0.985, 1.20), 0.50 * vi); } float oc = clamp(1.0 - texture2D(a, uv_).r, 0.0, 1.0);
     #ifdef PORT
       float distanceToEye=length(wp-eye);
       oc*=1.-smoothstep(54.,80.,distanceToEye);
@@ -196,34 +202,34 @@ export function chain(renderer, W, H, scene, camera, city) {
       else{
         float look=max(0.,dot(normalize(wp-eye),sunD));
         float haze=pow(look,7.)*smoothstep(9.,255.,distanceToEye);
-        c=mix(c,vec3(2.1,1.08,.54),.68*haze);
+        c=mix(c,vec3(2.1,1.08,.54),.68*haze*${circuit ? 'smoothstep(.65,9.25,sunPower.r)' : '1.'});
       }
     #endif
-    oc = oc * oc / (oc + 0.18) * 1.18; float o = 1.0 - oc; c *= mix(vec3(o), vec3(1.0), 0.0) * mix(vec3(1.0), mix(vec3(0.90, 0.95, 1.06), vec3(1.0), o), 1.0); vec4 f = texture2D(v, uv_); c = c * f.a + f.rgb; float isCar = 0.0; if (far < 120.0) for (int i = 0; i < 4; i++) { vec3 l = (cars[i] * vec4(wp, 1.0)).xyz; if (abs(l.x) < bounds[i].x && l.y > 0.05 && l.y < 1.95 && abs(l.z) < bounds[i].y) isCar = float(i + 1); } if (texture2D(t, uv_).a < .001) isCar = 5.0; gl_FragColor = vec4(min(c, vec3(60.0)), log2(far + 1.0) + 100.0 * isCar); }`,
+    oc = oc * oc / (oc + 0.18) * 1.18; float o = 1.0 - oc; c *= mix(vec3(o), vec3(1.0), 0.0) * mix(vec3(1.0), mix(vec3(0.90, 0.95, 1.06), vec3(1.0), o), 1.0); vec4 f = texture2D(v, uv_); c = c * f.a + f.rgb; float isCar = 0.0; if (far < 120.0) for (int i = 0; i < ${count}; i++) { vec3 l = (cars[i] * vec4(wp, 1.0)).xyz; if (abs(l.x) < bounds[i].x && l.y > 0.05 && l.y < 1.95 && abs(l.z) < bounds[i].y) isCar = float(i + 1); } if (texture2D(t, uv_).a < .001) isCar = ${count+1}.0; gl_FragColor = vec4(min(c, vec3(60.0)), log2(far + 1.0) + 100.0 * isCar); }`,
   );
   const MB = pass(
     {
       t: { value: mx.texture },
       ...cam,
       fr,
-      cars: U.cars,
-      cwp: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) },
+      cars: transforms,
+      cwp: { value: Array.from({length:count},() => new THREE.Matrix4()) },
       // По четыре колеса у каждой машины. xyz — центр, w — квадрат радиуса.
-      hubs: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
-      spin: { value: Array.from({ length: 16 }, () => new THREE.Vector3()) },
+      hubs: { value: Array.from({ length: count * 4 }, () => new THREE.Vector4()) },
+      spin: { value: Array.from({ length: count * 4 }, () => new THREE.Vector3()) },
       amt: { value: 0.45 },
     },
     `${NOISE} ${POS}
     uniform sampler2D t;
     uniform float fr, amt;
-    uniform mat4 cars[4], cwp[4];
-    uniform vec4 hubs[16];
-    uniform vec3 spin[16];
+    uniform mat4 cars[${count}], cwp[${count}];
+    uniform vec4 hubs[${count*4}];
+    uniform vec3 spin[${count*4}];
     void main() {
       vec3 p = wpos(uv_), q = p;
       vec4 c0 = texture2D(t, uv_);
       float me = floor(c0.a / 100.0);
-      if (me > 4.5) { gl_FragColor = vec4(c0.rgb, mod(c0.a, 100.0)); return; }
+      if (me > ${count}.5) { gl_FragColor = vec4(c0.rgb, mod(c0.a, 100.0)); return; }
       vec4 radial = vec4(0.), tangent = vec4(0.);
       float arc = 0.;
       if (me > 0.5) {

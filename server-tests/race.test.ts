@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { settings as gpSettings } from "../rally/src/gp/spec.js";
+import { boardKey, GP_VERSION } from "../rally/src/gp/replay.js";
 import { buildApp } from "../server/app";
 import { safeReturn } from "../server/scoring";
 import {
@@ -162,6 +165,142 @@ it("ограничивает адрес возврата на трассу по�
         new URL("../rally/test/input/" + file + ".txt", import.meta.url),
         "utf8",
       ).replace(/\s/g, "");
+
+    it("сверяет запись Гран-при, привязывает её после входа и отдаёт ровно одного соперника команды", async () => {
+      const browser = await guest(),
+        stranger = await guest();
+      const setup = gpSettings({ vehicle: 11, track: "monza", laps: 1 });
+      const version = GP_VERSION;
+      const board = "/api/race/gp/leaders?key=" + boardKey(setup);
+      const begin = "/api/race/gp/start";
+      expect(
+        (await post(browser, begin, { version, setup: { ...setup, vehicle: 1 } }))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (
+          await post(browser, begin, {
+            version,
+            setup: { ...setup, track: "port" },
+          })
+        ).statusCode,
+      ).toBe(400);
+      const start = await post(browser, begin, { setup, version });
+      expect(start.statusCode).toBe(200);
+      const { id, rivals } = start.json();
+      expect(rivals).toEqual([]);
+      const path = "/api/race/gp/" + id;
+      const input = { version, recording: readRace("gp-monza"), ms: 8, place: 1 };
+      expect((await post(browser, path + "/finish", input)).statusCode).toBe(422);
+      await pool.query(
+        "UPDATE playne_gp_runs SET started_at=now()-interval '3 minutes' WHERE id=$1",
+        [id],
+      );
+      expect((await post(stranger, path + "/finish", input)).statusCode).toBe(404);
+      expect(
+        (await post(browser, path + "/finish", { ...input, recording: "AQ==" }))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (await post(browser, path + "/finish", { ...input, encoding: "deflate" }))
+          .statusCode,
+      ).toBe(400);
+      const packed = deflateSync(Buffer.from(input.recording, "base64")).toString(
+        "base64",
+      );
+      const complete = await post(browser, path + "/finish", {
+        version,
+        recording: packed,
+        encoding: "deflate",
+      });
+      expect(complete.statusCode).toBe(200);
+      const result = complete.json();
+      expect(result).toMatchObject({
+        signedIn: false,
+        ms: 101785,
+        place: 2,
+        stops: 0,
+        peak: 312,
+      });
+      expect((await post(browser, path + "/finish", input)).json()).toEqual(result);
+      expect((await get(browser, board)).json().rows).toEqual([]);
+      expect((await get(browser, "/api/race/gp/replay/" + id)).statusCode).toBe(
+        404,
+      );
+      expect((await post(stranger, path + "/challenge")).statusCode).toBe(404);
+      const invite = await post(browser, path + "/challenge");
+      expect(invite.statusCode).toBe(200);
+      const { url, token, expiresAt, imageUrl } = invite.json();
+      expect(expiresAt).toBeTruthy();
+      const u = new URL(url);
+      const page = await get(stranger, u.pathname);
+      expect(page.body).toContain(
+        "?mode=formula&amp;circuit=monza&amp;car=11&amp;duel=" + token,
+      );
+      expect(page.body).toContain("Ferrari SF-26");
+      const image = await get(stranger, new URL(imageUrl).pathname);
+      expect(image.headers["content-type"]).toContain("image/png");
+      expect(image.rawPayload.readUInt32BE(16)).toBe(1200);
+      const card = (await get("", u.pathname + "/card")).json();
+      expect(card.gp).toMatchObject({
+        course: "Монца",
+        mode: "formula",
+        distance: "1 круг",
+      });
+      expect(card.frames).toBeUndefined();
+      const playback = (await get(stranger, "/api/race/gp/duel/" + token)).json();
+      expect(playback).toMatchObject({ id, name: "Гость", setup, ms: result.ms });
+      expect(playback.frames.length).toBeGreaterThan(1000);
+      const claim = "/race/?mode=formula&circuit=monza&car=11&gpclaim=" + id;
+      expect(safeReturn(claim)).toBe(claim);
+      expect(safeReturn(claim + "&extra=1")).toBe("/account/");
+      const sign = async (b: string, who: string) => {
+        const flow = await get(
+          b,
+          "/api/auth/yandex/start?surface=race&return=" + encodeURIComponent(claim),
+        );
+        const state = new URL(flow.headers.location!).searchParams.get("state");
+        const cb = await get(
+          b,
+          "/api/auth/yandex/callback?state=" + state + "&code=" + who,
+        );
+        expect(cb.headers.location).toBe(claim + "&auth=success");
+        return cookie(cb);
+      };
+      const other = await sign(stranger, "Other");
+      expect((await get(other, board)).json().rows).toEqual([]);
+      const owner = await sign(browser, "Racer");
+      const leaders = (await get(owner, board)).json();
+      expect(leaders.best).toBe(result.ms);
+      expect(leaders.rows).toHaveLength(1);
+      expect(leaders.rows[0]).toMatchObject({ id, rank: 1, vehicle: 11 });
+      expect(
+        (await get(other, board.replace("monza", "spa"))).json().rows,
+      ).toHaveLength(0);
+      expect(
+        (await get(other, board.replace("dry", "mixed"))).json().rows,
+      ).toHaveLength(0);
+      expect((await get(other, "/api/race/gp/replay/" + id)).json().frames).toBe(
+        playback.frames,
+      );
+      const join = async (b: string, vehicle: number, ghost?: string) =>
+        (
+          await post(b, begin, { version, setup: { ...setup, vehicle }, ghost })
+        ).json().rivals;
+      expect(await join(owner, 12)).toHaveLength(0);
+      expect(await join(other, 11)).toHaveLength(0);
+      expect(await join(other, 13, id)).toHaveLength(0);
+      const grid = await join(other, 12);
+      expect(grid).toHaveLength(1);
+      expect(grid[0]).toMatchObject({ id, vehicle: 11, ms: result.ms });
+      expect(Object.keys(grid[0]).sort()).toEqual([
+        "frames",
+        "id",
+        "ms",
+        "name",
+        "vehicle",
+      ]);
+    });
 
     it("набирает с конца по одному заезду на игрока и убирает себя и выбранного призрака", async () => {
       const version = SNOW_CONTACT;

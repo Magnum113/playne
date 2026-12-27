@@ -1,0 +1,42 @@
+Playne Race • Болиды сезона 2026
+
+Геометрия gp26.glb построена в Blender 4.5.9 скриптом blender/formula26.py.
+В gp26-cars.webp собраны рендеры этих же моделей для гаража. Раскраски,
+протектор, надписи и материалы генерируются кодом из src/gp/coats.js и
+src/gp/finish.js. Фотографии и модели из других игр в ресурсы не входят.
+Названия, товарные знаки и обозначения принадлежат их правообладателям.
+Это независимая игровая интерпретация болидов с упрощёнными расцветками,
+изменяемыми деталями общей параметрической модели и визуальной оценкой
+пропорций по фотографиям. Официальные чертежи команд не использованы.
+
+Модели шасси и поставщики силовых установок
+https://www.formula1.com/en/teams
+https://www.formula1.com/en/teams/ferrari
+https://www.formula1.com/en/teams/mclaren
+https://www.formula1.com/en/teams/mercedes
+https://www.formula1.com/en/teams/red-bull-racing
+https://www.formula1.com/en/teams/aston-martin
+https://www.formula1.com/en/teams/alpine
+https://www.formula1.com/en/teams/williams
+https://www.formula1.com/en/teams/audi
+https://www.formula1.com/en/teams/haas
+https://www.formula1.com/en/teams/racing-bulls
+https://www.formula1.com/en/teams/cadillac
+
+Номера пилотов по заявочному листу Гран-при Абу-Даби 2026.
+У каждой команды на старт выходит один болид с выбранным номером.
+https://api.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_entry_list.pdf#page=2
+https://www.formula1.com/en/latest/article/haas-confirm-camara-will-drive-for-team-in-final-races-of-2026.2wYY9ymhyqr7rXcuK6S7bj
+
+Справочные фотографии ливрей, формы понтонов и антикрыльев
+https://www.theguardian.com/sport/gallery/2026/feb/10/f1-2026-formula-one-new-season-cars-in-pictures
+https://www.formula1.com/en/latest/article/the-fascinating-tech-secrets-of-the-2026-regulations-revealed-by-ferrari-and.3cMuqQXJ7RTqHvGkyV1H8t
+https://www.formula1.com/en/latest/article/tech-analysis-have-mercedes-pioneered-a-left-field-solution-with-their-new.6fpytwTL29cap2mrQuAEdc
+
+Габариты и маркировка шин
+https://press.pirelli.com/pirelli-reveals-2026-f1-tyres-a-fresh-logo-design-and-new-compounds
+https://www.pirelli.com/global/en-ww/race/racingspot/formula-1/new-2026-f1-rules-187730/
+
+Для освещения при рендеринге миниатюр использована существующая панорама
+проекта lagoon.hdr, Belfast Sunset Puresky, Poly Haven, CC0.
+https://polyhaven.com/a/belfast_sunset_puresky

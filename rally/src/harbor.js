@@ -8,8 +8,9 @@ import layout from './city-layout.json' with { type: 'json' };
 
 // Belfast Sunset. В исходной панораме центр солнца лежит на u=0.609375.
 // У неба и отражений одинаковый азимут, включая локальный зонд для машин.
-async function evening(scene, renderer) {
+export async function evening(scene, renderer, circuit = false) {
   const hdr = await new HDRLoader().loadAsync(A('lagoon.hdr'));
+  if(typeof circuit==='function')circuit(hdr);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   const sun = U.sunD.value;
   const rotation = 0.109375 * 2 * Math.PI - Math.atan2(sun.z, sun.x);
@@ -22,6 +23,7 @@ async function evening(scene, renderer) {
   scene.environmentRotation.y = rotation;
   scene.environmentIntensity = 0.89;
   scene.fog = new THREE.FogExp2(new THREE.Color(0.79, 0.81, 1.08), 0.0042);
+  if (circuit) return;
   const sea = new THREE.Mesh(
     new THREE.PlaneGeometry(3800, 3800).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({

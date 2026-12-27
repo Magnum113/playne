@@ -44,10 +44,15 @@ export const eveningFog = `
       vec3 q=eye+dir*z;
       float height=max(q.y-gy,0.);
       if(height>20.) break;
+      #ifdef CIRCUIT
+      float tunnel=0.;
+      float dark=.32*vn(q.xz*.0143);
+      #else
       float boulevard=smoothstep(29.,64.,q.x)*(1.-smoothstep(215.,246.,q.x))
         *(1.-smoothstep(26.,49.,abs(q.z+214.)));
       float tunnel=smoothstep(363.,399.,q.x)*smoothstep(-271.,-223.,q.z)*(1.-smoothstep(-143.,-112.,q.z));
       float dark=max(.72*boulevard,tunnel);
+      #endif
       float low=exp(-height*.285);
       float patches=vn(q.xz*.19+q.y*.23);
       float density=(.006+dark*.011)*low*(.42+1.18*patches);
