@@ -1,7 +1,8 @@
-import { recordingTicks, reader, MAX_TICKS } from './recording.js';
+import { recordingTicks, reader, MAX_TICKS, recordedKit } from './recording.js';
 export { MAX_TICKS, MAX_RECORDING, recordingTicks, validRecording, encodeInput } from './recording.js';
 import { HZ, Race } from './race.js';
 import { CityRace } from './city-race.js';
+import { BattleRace } from './battle.js';
 import { ManualRace } from './manual.js';
 import { vehicles } from './vehicles.js';
 import { panels } from './panels.js';
@@ -16,6 +17,10 @@ export const SNOW_SUSPENSION = 5;
 export const CITY_SUSPENSION = 6;
 export const SNOW_CONTACT = 7;
 export const CITY_CONTACT = 8;
+// Независимая ветка физики боя. 9 и следующие свободны для обычных гонок.
+export const SNOW_BATTLE = 101;
+export const CITY_BATTLE = 102;
+export const isBattle = (v) => v === SNOW_BATTLE || v === CITY_BATTLE;
 export const versions = [
   VERSION,
   CITY_VERSION,
@@ -25,8 +30,11 @@ export const versions = [
   CITY_SUSPENSION,
   SNOW_CONTACT,
   CITY_CONTACT,
+  SNOW_BATTLE,
+  CITY_BATTLE,
 ];
-export const editions = (version) => versions.filter((v) => v <= version && v % 2 === version % 2);
+export const editions = (version) =>
+  versions.filter((v) => v <= version && isBattle(v) === isBattle(version) && v % 2 === version % 2);
 export const legacy = (version) =>
   versions.includes(version) ? (version % 2 ? VERSION : CITY_VERSION) : version;
 export { HZ };
@@ -59,9 +67,14 @@ export async function verifyRun(recording, yieldThread, version = VERSION, vehic
   const ticks = recordingTicks(recording);
   if (!ticks || !validSetup(version, vehicle)) return null;
   if (version < SNOW_CONTACT && (recording[0] === '!' || rivals.length)) return null;
+  if (recording.startsWith('!B') !== isBattle(version) || (isBattle(version) && rivals.length)) return null;
   const read = reader(recording);
-  const race =
-    version === VERSION
+  const race = isBattle(version)
+    ? new BattleRace(version === CITY_BATTLE, vehicle, {
+        manual: recording[2] === 'M',
+        kit: recordedKit(recording),
+      })
+    : version === VERSION
       ? new Race(vehicle)
       : version === CITY_VERSION
         ? new CityRace(vehicle)

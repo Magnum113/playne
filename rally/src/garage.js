@@ -1,4 +1,4 @@
-import { city, courseName, preference } from './mode.js';
+import { city, courseName, preference, modePath, battle } from './mode.js';
 import { vehicles } from './vehicles.js';
 import { motors } from './motors.js';
 import { previewEngine, stopPreview } from './audio.js';
@@ -46,8 +46,15 @@ transmission.onclick = () => {
 
 export function createGarage(swap) {
   $(city ? 'asphalt' : 'snow').setAttribute('aria-current', 'page');
-  $('asphalt').href = location.pathname;
-  if (city) {
+  $('asphalt').href = location.pathname + modePath('', true);
+  $('snow').href = location.pathname + modePath('', false);
+  $('battleSwitch').href = location.pathname + modePath('', city, !battle);
+  $('battleSwitch').setAttribute(
+    'aria-label',
+    battle ? 'Вернуться в обычную гонку' : 'Включить боевую гонку',
+  );
+  $('battleSwitch').title = $('battleSwitch').getAttribute('aria-label');
+  if (city && !battle) {
     $('circuits').hidden = false;
     $('distance').parentElement.hidden = true;
     $('circuits').onclick = async () => {
@@ -78,6 +85,14 @@ export function createGarage(swap) {
   $('stage').setAttribute('aria-label', 'Гонка · ' + courseName);
   $('garageCourse').textContent = courseName;
   for (const label of document.querySelectorAll('.raceCourse')) label.textContent = courseName;
+  if (battle) {
+    document.body.dataset.battle = 'on';
+    $('discipline').textContent = 'Боевая гонка';
+    $('start').querySelector('span').textContent = 'Начать бой';
+    $('courseName').textContent = 'Бой · ' + courseName;
+    for (const label of document.querySelectorAll('.raceCourse')) label.textContent = 'Бой · ' + courseName;
+    document.title = 'Боевая гонка · ' + courseName + ' | Playne';
+  }
   note.textContent = suggestion;
   const tiles = [];
   function reflect() {

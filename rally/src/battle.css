@@ -1,0 +1,970 @@
+/* «Бой» меняет правила заезда на выбранной трассе. */
+body:not([data-battle]) .battleOnly,
+[data-battle] .facts {
+  display: none !important;
+}
+#battleSwitch {
+  color: #ffd39f;
+  gap: 0.44em;
+}
+#battleSwitch i {
+  background: #fff3;
+  box-shadow: inset 0 0 0 1px #fff3;
+  border-radius: 20px;
+  display: block;
+  padding: 3px;
+  width: 2em;
+}
+#battleSwitch i::before {
+  content: '';
+  display: block;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  background: #ebe9ea;
+}
+[data-battle] #battleSwitch {
+  background: #ffbb69;
+  color: var(--ink);
+}
+[data-battle] #battleSwitch i {
+  background: #242038;
+}
+[data-battle] #battleSwitch i::before {
+  margin-left: auto;
+  background: #ffca81;
+}
+[data-battle] #titleLast {
+  color: #ffb756;
+}
+[data-battle] #start {
+  background-color: #ffb55d;
+  box-shadow:
+    0 4px #aa5a37,
+    inset 0 1px 0 #fff6;
+}
+[data-battle] .picked {
+  margin: 8px 0;
+}
+[data-battle] #menu {
+  touch-action: none;
+  cursor: grab;
+}
+[data-battle] #menu.rotating {
+  cursor: grabbing;
+}
+[data-battle] .help {
+  gap: clamp(10px, 1.3vw, 34px);
+}
+#inspect {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  top: calc(var(--top) + var(--safe-t) + clamp(58px, 10.7vh, 96px));
+  right: calc(var(--gutter) + var(--safe-r));
+  border-radius: 99px;
+  background: var(--glass);
+  box-shadow: var(--elevated);
+  border: 1px solid #ffffff3b;
+  height: 44px;
+  padding: 0 12px;
+  color: var(--white);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+#inspect svg {
+  width: 27px;
+  height: 20px;
+  stroke: var(--peach);
+  stroke-width: 2;
+}
+@media (hover: hover) {
+  #inspect:hover {
+    border-color: var(--peach);
+    background: #222436;
+  }
+}
+@media (max-width: 1200px) {
+  [data-battle] .help {
+    gap: 10px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 1070px) {
+  [data-battle] .help {
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  [data-battle] .help span {
+    gap: 0.36em;
+  }
+  #inspect {
+    gap: 4px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  #inspect svg {
+    width: 21px;
+  }
+}
+@media (max-width: 1010px) {
+  [data-battle] .help span:last-child {
+    display: none;
+  }
+}
+@media (max-width: 912px) {
+  [data-battle] .help kbd {
+    padding-inline: 0.4em;
+    min-width: 1.75em;
+  }
+}
+@media (aspect-ratio<108/100) {
+  #inspect {
+    top: calc(var(--top) + var(--safe-t) + 157px + min(31vw, 12.9vh));
+  }
+}
+@media (aspect-ratio<108/100) and (max-height: 715px) {
+  #inspect {
+    top: calc(var(--top) + var(--safe-t) + 128px + min(31vw, 12vh));
+  }
+}
+@media (max-height: 520px), (max-width: 375px) {
+  #inspect {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0;
+    line-height: 1;
+    font-size: 11px;
+    width: 44px;
+    padding: 0;
+  }
+}
+#openArmory {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  overflow: hidden;
+  width: 100%;
+  border-radius: clamp(14px, 3.5cqw, 24px);
+  gap: 2cqw;
+  border: 1px solid #ffc47699;
+  background: linear-gradient(110deg, #ff9e3833 23%, transparent 23.2%), var(--glass);
+  box-shadow: var(--elevated);
+  padding: 0 3cqw 0 1.4cqw;
+  height: clamp(60px, 8.7vh, 94px);
+  margin: clamp(18px, 4.7vh, 48px) 0 clamp(8px, 1.35vh, 18px);
+}
+.picked:not([hidden]) + #openArmory {
+  margin-top: 0;
+}
+#openArmory small {
+  color: #ffc076;
+  font-size: clamp(10px, 2.24cqw, 16px);
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-weight: 750;
+}
+#kitNames {
+  display: block;
+  font-size: clamp(14px, 3.5cqw, 24px);
+  font-weight: 730;
+  letter-spacing: -0.03em;
+}
+#openArmory .swap {
+  margin-left: auto;
+  color: #ffd9ad;
+}
+.kitPair {
+  flex: none;
+  position: relative;
+  width: 19.2%;
+  height: 100%;
+}
+.kitPair i,
+.gunPhoto {
+  display: block;
+  aspect-ratio: 512/236;
+  background: url('./assets/armory.webp') no-repeat;
+  background-size: 300% 200%;
+  filter: drop-shadow(0 3px 4px #100f236b);
+  pointer-events: none;
+}
+.kitPair i {
+  position: absolute;
+  width: 75%;
+  transform: rotate(-18deg);
+  top: 9%;
+  left: 0;
+}
+.kitPair i + i {
+  top: 37%;
+  left: 26%;
+}
+[data-gun='0'] {
+  background-position: 0 0;
+}
+[data-gun='1'] {
+  background-position: 50% 0;
+}
+[data-gun='2'] {
+  background-position: 100% 0;
+}
+[data-gun='3'] {
+  background-position: 0 100%;
+}
+[data-gun='4'] {
+  background-position: 50% 100%;
+}
+[data-gun='5'] {
+  background-position: 100% 100%;
+}
+#arsenal {
+  width: min(770px, 96vw);
+  --inset: clamp(14px, min(2.4vw, 3vh), 32px);
+  --sep: clamp(8px, 1.65vh, 20px);
+}
+#arsenal[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sep);
+  overflow: hidden;
+}
+#leaveArmory {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--base);
+}
+.arsenalContent {
+  overflow: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: -5px;
+  padding: 5px;
+}
+#primaries,
+#specials {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(6px, 1.4vw, 14px);
+}
+.gunLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: clamp(14px, 1.85vw, 18px);
+  margin-bottom: 8px;
+}
+.gunLabel span {
+  color: var(--muted);
+  font-size: 0.8em;
+}
+.gunLabel kbd {
+  display: inline-flex;
+  min-width: 1.55em;
+  background: var(--base);
+  border: 1px solid var(--line);
+  font-size: 0.96em;
+  margin-left: 0.25em;
+  padding: 1px 4px;
+  height: auto;
+  color: var(--text);
+  box-shadow: none;
+}
+#primaries + .gunLabel {
+  margin-top: var(--sep);
+}
+.weapon {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: clamp(12px, 1.45vw, 18px);
+  overflow: hidden;
+  padding: clamp(22px, 3vh, 29px) 3% clamp(8px, 1.25vh, 14px);
+  background:
+    linear-gradient(
+      115deg,
+      transparent 58%,
+      #8481900b 58% 64%,
+      transparent 64% 68%,
+      #84819010 68% 80%,
+      transparent 80%
+    ),
+    var(--base);
+}
+.gunPhoto {
+  width: min(95%, 19vh);
+  margin: 0 auto;
+  transition: transform 0.23s var(--ease);
+}
+.weapon b {
+  font-weight: 760;
+  letter-spacing: -0.034em;
+  font-size: clamp(12px, 2.46vw, 20px);
+  margin-top: 6px;
+  line-height: 1.18;
+}
+.weapon span {
+  font-size: clamp(11px, 1.72vw, 14px);
+  color: var(--muted);
+  margin: 4px 0 auto;
+  line-height: 1.24;
+  text-wrap: balance;
+}
+.weapon small {
+  position: absolute;
+  font-size: clamp(11px, 1.59vw, 14px);
+  font-weight: 750;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  top: 7px;
+  left: 8px;
+}
+.weapon small svg {
+  width: 1.18em;
+  height: 1.18em;
+  color: var(--orange);
+}
+.weapon[aria-pressed='true'] {
+  border-color: var(--orange);
+  background-color: var(--orange-tint);
+  box-shadow: inset 0 0 0 1.33px var(--orange);
+}
+.weapon .selectedMark {
+  background: var(--orange);
+  top: 7px;
+  right: 7px;
+  height: 21px;
+  width: 21px;
+}
+.weapon .selectedMark svg {
+  width: 14px;
+}
+.weapon[aria-pressed='false'] .selectedMark {
+  display: none;
+}
+.boxGuide,
+.boxGuide span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.boxGuide {
+  margin: var(--sep) 0 6px;
+  gap: 1.2em;
+  font-size: clamp(13px, 1.8vw, 15px);
+  font-weight: 720;
+}
+.boxGuide svg {
+  width: 25px;
+  height: 25px;
+  padding: 4px;
+  border-radius: 7px;
+  color: #332724;
+  background: #ffb44d;
+}
+.boxGuide span + span svg {
+  background: var(--mint);
+  color: #06241c;
+}
+.arsenalContent p {
+  color: var(--muted);
+  font-size: clamp(12px, 1.74vw, 15px);
+  line-height: 1.43;
+  text-wrap: pretty;
+}
+#arsenal #equip {
+  flex: none;
+  min-height: clamp(46px, 6.45vh, 58px);
+  width: 100%;
+  font-size: clamp(16px, 2.2vw, 20px);
+  background: #ffb75c;
+  box-shadow: 0 3px #bc762c;
+  color: #24192f;
+}
+@media (hover: hover) {
+  #openArmory:hover {
+    border-color: #ffbb65;
+    background-color: #342933;
+  }
+  #arsenal .weapon:hover .gunPhoto {
+    transform: translateY(-3%) rotate(-6deg);
+  }
+  #arsenal .weapon:hover {
+    border-color: var(--orange);
+  }
+  [data-battle] #start:hover,
+  #arsenal #equip:hover {
+    background-color: #ffd191;
+  }
+}
+@media (max-width: 1240px) and (aspect-ratio>=108/100) {
+  .modes a {
+    padding-inline: clamp(8px, 1vw, 12px);
+    gap: 5px;
+  }
+  .raceLogo {
+    display: none;
+  }
+}
+@media (max-width: 965px) and (aspect-ratio>=108/100) {
+  .modes {
+    font-size: 13px;
+  }
+  .modes a {
+    padding-inline: 8px;
+  }
+  #battleSwitch i {
+    display: none;
+  }
+  .modes a:not(#battleSwitch) svg {
+    display: none;
+  }
+}
+@media (max-width: 794px) and (aspect-ratio>=108/100) {
+  .modes a {
+    padding-inline: 6px;
+  }
+  .modes a:not(#battleSwitch) svg {
+    display: none;
+  }
+  #battleSwitch svg {
+    width: 16px;
+  }
+}
+@media (max-height: 720px) and (aspect-ratio>=108/100) {
+  #openArmory {
+    margin: 2.5vh 0 1.5vh;
+    height: clamp(45px, 9vh, 60px);
+  }
+  .kitPair i {
+    max-width: 8vh;
+  }
+}
+@media (max-height: 520px) and (aspect-ratio>=108/100) {
+  #openArmory {
+    margin: 1.55vh 0 1.1vh;
+    height: 44px;
+  }
+  #openArmory small {
+    display: none;
+  }
+  .kitPair i {
+    max-width: 48px;
+  }
+  [data-battle] #openGarage {
+    height: 48px;
+  }
+  [data-battle] .launch {
+    margin-top: 1.55vh;
+  }
+  [data-battle] h1 {
+    font-size: min(14.8cqw, 10.8vh);
+  }
+  [data-battle][data-mode='snow'] h1 {
+    font-size: min(12.5cqw, 10.3vh);
+  }
+  #arsenal[open] {
+    --inset: 12px;
+  }
+  #arsenal .boardHead h2 {
+    font-size: 24px;
+    margin-top: 0;
+  }
+  #arsenal .boardHead .label {
+    display: none;
+  }
+}
+@media (aspect-ratio<108/100) {
+  .modes {
+    gap: 2px;
+  }
+  .modes a {
+    font-size: clamp(12px, 3.35vw, 15px);
+    gap: 5px;
+    padding: 0 4px;
+  }
+  #openArmory {
+    margin: 0 0 1.2vh;
+    height: clamp(49px, 6.8vh, 76px);
+  }
+  #kitNames {
+    font-size: clamp(14px, 3.9cqw, 21px);
+  }
+  [data-battle] h1 {
+    font-size: min(18cqw, 7.2vh);
+  }
+  [data-battle][data-mode='snow'] h1 {
+    font-size: min(14cqw, 6.5vh);
+  }
+  [data-battle] #openGarage {
+    height: clamp(50px, 7.2vh, 86px);
+  }
+}
+/* Leave room for all four modes when profile names and track controls share a row. */
+@media (min-width: 1101px) {
+  #actions .signed span {
+    max-width: clamp(54px, 16vw - 125px, 180px);
+  }
+}
+@media (aspect-ratio < 108/100) and (min-width: 876px) and (max-width: 1050px) {
+  .modes,
+  .online .modes {
+    left: 47%;
+    width: 44vw;
+  }
+  .modes a,
+  .modes #snow > span::after {
+    font-size: 14px;
+  }
+  .modes a svg {
+    display: none;
+  }
+}
+@media (max-width: 485px) {
+  .modes a svg {
+    display: none;
+  }
+}
+@media (max-width: 390px) {
+  #openArmory .swap span {
+    display: none;
+  }
+  .weapon .selectedMark {
+    width: 17px;
+    height: 17px;
+  }
+  .weapon b {
+    font-size: clamp(10.8px, 3.2vw, 12px);
+  }
+}
+@media (max-width: 550px) {
+  #arsenal {
+    --inset: 13px;
+    --space-x: calc(var(--safe-l) + var(--safe-r) + 18px);
+    --space-y: calc(var(--safe-t) + var(--safe-b) + 22px);
+  }
+  .gunLabel kbd {
+    display: none;
+  }
+  .gunPhoto {
+    margin-top: 6px;
+  }
+}
+@media (pointer: coarse) {
+  .gunLabel kbd {
+    display: none;
+  }
+}
+
+/* Надписи прибора не перекрывают область наведения. */
+[data-battle] #condition,
+[data-battle] #drift,
+[data-battle] #hint {
+  display: none !important;
+}
+#combatHud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --amber: #ffbd61;
+  --gun-w: clamp(99px, 9vw, 138px);
+  --gun-h: clamp(51px, 6.6vh, 76px);
+  --gap: 12px;
+  --defense-w: clamp(165px, 14vw, 224px);
+}
+#armor,
+#triggers,
+#battleStatus,
+#battleAlert,
+#reboot {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#armor,
+#triggers button,
+#battleStatus,
+#battleAlert,
+#reboot {
+  background: #101421df;
+  box-shadow:
+    inset 0 1px 0 #fff1,
+    0 3px 14px #0002;
+  border: 1px solid #ffffff47;
+  font-weight: 745;
+}
+#armor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32em;
+  --shield: #78ebc4;
+  width: var(--defense-w);
+  bottom: var(--race-b);
+  border-radius: 16px;
+  height: var(--gun-h);
+  color: var(--shield);
+  padding: 0 0.7em;
+  font-size: clamp(15px, 1.3vw, 23px);
+}
+#armor.low {
+  --shield: #ff8162;
+}
+#armor.protected {
+  --shield: #80d6ff;
+  box-shadow: 0 0 12px #63cdff7d;
+}
+#armor span {
+  flex: auto;
+  height: 0.56em;
+  color: inherit;
+  overflow: hidden;
+  background: #ffffff30;
+  transform: skewX(-11deg);
+}
+#armor i,
+#triggers i {
+  display: block;
+  transform-origin: left center;
+  background: currentColor;
+}
+#armor i {
+  height: 100%;
+  transform: scaleX(var(--health));
+}
+#armor svg {
+  width: 1.13em;
+}
+#armor .killIcon {
+  margin-left: 0.22em;
+}
+#armor .killIcon,
+#kills {
+  color: var(--amber);
+}
+#triggers {
+  display: flex;
+  gap: calc(var(--defense-w) + 2 * var(--gap));
+  bottom: var(--race-b);
+}
+#triggers button {
+  --accent: var(--amber);
+  height: var(--gun-h);
+  width: var(--gun-w);
+  font-size: clamp(15px, 1.27vw, 24px);
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: auto auto;
+  align-content: center;
+  align-items: center;
+  justify-items: center;
+  gap: 0 0.32em;
+  touch-action: none;
+  position: relative;
+  border-radius: 16px;
+  pointer-events: auto;
+  padding: 0.25em 0.6em 0.38em;
+  border-color: color-mix(in srgb, var(--accent), transparent 30%);
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#triggers #heavy {
+  --accent: #ff9471;
+}
+#triggers kbd {
+  color: #fff;
+  font-size: 0.69em;
+  padding: 0.1em;
+  min-width: 1.6em;
+  height: 1.68em;
+}
+#triggers small {
+  grid-column: span 3;
+  font-weight: 600;
+  line-height: 1.25;
+  font-size: 0.68em;
+}
+#triggers svg {
+  width: 1.32em;
+  color: var(--accent);
+}
+#triggers i {
+  position: absolute;
+  bottom: 0;
+  left: 13%;
+  width: 74%;
+  height: 3px;
+  color: var(--accent);
+  box-shadow: 0 0 7px currentColor;
+  transform: scaleX(var(--ready));
+}
+#triggers .empty {
+  opacity: 0.68;
+}
+#triggers .waiting svg {
+  opacity: 0.58;
+}
+#triggers button.firing {
+  scale: 0.96;
+  background-color: #5a3624;
+}
+#battleStatus,
+#battleAlert {
+  text-align: center;
+  line-height: 1.23;
+  font-size: clamp(13px, 1.05vw, 19px);
+  padding: 0.52em 1em;
+  text-wrap: balance;
+  max-width: 60vw;
+  white-space: pre-wrap;
+  border-radius: 12px;
+  letter-spacing: -0.012em;
+}
+#battleStatus {
+  top: calc(var(--race-t) + clamp(90px, 11vh, 146px));
+}
+#combatHud:has(#battleAlert:not(:empty)) #battleStatus {
+  display: none;
+}
+#battleStatus:empty,
+#battleAlert:empty {
+  display: none;
+}
+#battleAlert {
+  top: calc(var(--race-t) + 87px);
+  color: var(--amber);
+}
+#battleAlert.danger {
+  background-color: #8c2014ec;
+  color: #fff4db;
+}
+#reboot {
+  top: 24%;
+  font-size: clamp(16px, 2.4vw, 27px);
+  padding: 0.52em 1em;
+  display: grid;
+  gap: 3px;
+  color: #ffe7c2;
+  border-radius: 17px;
+  text-align: center;
+  white-space: nowrap;
+}
+#reboot b {
+  font-weight: 550;
+  font-size: 0.77em;
+  color: #fff;
+}
+#hurtFrame {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 6vh #ff4d00a8;
+  opacity: 0;
+}
+.enemyTag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  --accent: #ffb895;
+  transform-origin: top left;
+  pointer-events: none;
+  will-change: transform;
+}
+.enemyTag i {
+  display: block;
+  position: absolute;
+  bottom: 0;
+  left: -24px;
+  width: 48px;
+  height: 7px;
+  overflow: hidden;
+  padding: 1.5px;
+  border-radius: 5px;
+  background: #100e18df;
+  box-shadow: 0 1px 4px #0006;
+}
+.enemyTag i::before {
+  content: '';
+  display: block;
+  border-radius: 3px;
+  height: 100%;
+  transform: scaleX(var(--hp));
+  transform-origin: left;
+  background: var(--accent);
+}
+.enemyTag.safe {
+  --accent: #77e7ff;
+}
+.enemyTag.struck::before {
+  content: '';
+  display: block;
+  position: absolute;
+  top: 4px;
+  left: -7px;
+  width: 14px;
+  height: 14px;
+  background: #fff2b5;
+  clip-path: polygon(0 0, 50% 34%, 100% 0, 66% 50%, 100% 100%, 50% 66%, 0 100%, 34% 50%);
+  filter: drop-shadow(0 1px 2px #000);
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #combatHud {
+    --gap: var(--pedal-gap);
+    --gun-w: var(--pedal-w);
+    --gun-h: clamp(52px, calc(var(--stick) * 0.55), 82px);
+    --foot: calc((var(--stick) - var(--pedal-h)) * 0.2 + var(--pedal-h));
+    --defense-w: clamp(132px, 39vw, 184px);
+  }
+  [data-manual] #combatHud {
+    --foot: calc(max(50px, var(--stick) * 0.5) + var(--pedal-gap) + max(44px, var(--stick) * 0.36));
+  }
+  #triggers {
+    right: var(--race-r);
+    left: auto;
+    transform: none;
+    gap: var(--gap);
+    bottom: calc(var(--race-b) + var(--foot) + var(--gap));
+  }
+  #triggers button {
+    grid-template-columns: auto auto;
+    grid-template-rows: auto;
+    justify-content: center;
+    gap: 0.2em;
+    padding: 0 0 2px;
+    font-size: clamp(16px, 4.1vw, 22px);
+    background: #241626d9;
+    color: #fff2dd;
+    border-width: 1.5px;
+  }
+  #triggers svg {
+    width: 1.36em;
+  }
+  #triggers kbd,
+  #triggers small {
+    display: none;
+  }
+  #triggers button.firing {
+    background: var(--accent);
+    color: #160e29;
+  }
+  #triggers button.firing svg {
+    color: inherit;
+  }
+  #armor {
+    top: calc(var(--race-t) + 83px + 4.65 * var(--small-number));
+    left: var(--race-l);
+    transform: none;
+    bottom: auto;
+    height: 30px;
+    font-size: clamp(12px, 3vw, 15px);
+    border-radius: 10px;
+  }
+  #battleStatus {
+    font-size: clamp(11px, 3.01vw, 14px);
+    bottom: auto;
+    top: calc(var(--race-t) + 140px + 4.65 * var(--small-number));
+    width: max-content;
+    max-width: 85vw;
+  }
+  #battleAlert {
+    top: 31%;
+    font-size: 12px;
+  }
+  #reboot {
+    top: 32%;
+  }
+  .enemyTag i {
+    width: 35px;
+    left: -17px;
+    height: 6px;
+  }
+}
+@media (orientation: landscape) and (pointer: coarse), (orientation: landscape) and (max-width: 760px) {
+  #combatHud {
+    --gun-h: clamp(44px, 14.4vh, 74px);
+  }
+  #armor {
+    top: auto;
+    bottom: var(--race-b);
+    left: 50%;
+    transform: translateX(-50%);
+    width: clamp(118px, 20vw, 194px);
+    font-size: clamp(11px, 1.55vw, 16px);
+  }
+  #battleStatus {
+    top: calc(var(--race-t) + 48px);
+    bottom: auto;
+    width: max-content;
+    max-width: 42vw;
+    font-size: clamp(10px, 1.38vw, 14px);
+    padding: 0.34em 0.68em;
+  }
+  #battleAlert {
+    top: calc(var(--race-t) + 51px);
+    font-size: 11px;
+    padding: 0.34em 0.78em;
+  }
+  #reboot {
+    top: 25%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #hurtFrame {
+    display: none;
+  }
+  #triggers button,
+  .gunPhoto {
+    transition: none;
+  }
+}
+#gunsight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  color: white;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #160912) drop-shadow(0 0 1px #08080b);
+}
+#gunsight::before,
+#gunsight::after {
+  position: absolute;
+  content: '';
+  width: 7px;
+  height: 7px;
+  top: -5px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  border-radius: 1px;
+}
+#gunsight::before {
+  left: -16px;
+  rotate: 45deg;
+}
+#gunsight::after {
+  left: 6px;
+  rotate: 225deg;
+}
+#gunsight.confirm {
+  color: #ffb94e;
+}
+#gunsight.confirm::before {
+  left: -11px;
+}
+#gunsight.confirm::after {
+  left: 1px;
+}

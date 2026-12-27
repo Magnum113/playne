@@ -1,4 +1,5 @@
-import { courseName, modePath } from './mode.js';
+import { courseName as trackName, modePath, battle } from './mode.js';
+const courseName = battle ? 'Бой · ' + trackName : trackName;
 import { vehicles } from './vehicles.js';
 import { timeText } from './race.js';
 

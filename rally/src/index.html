@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="./online.css" />
     <link rel="stylesheet" href="./garage.css" />
     <link rel="stylesheet" href="./gp/game.css" />
+    <link rel="stylesheet" href="./battle.css" />
   </head>
   <body data-state="loading">
     <svg
@@ -32,6 +33,18 @@
       style="position: absolute"
     >
       <!-- Знак Playne из SiteHeader. Встроен для автономной версии. -->
+      <symbol id="aim" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8" /><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+      </symbol>
+      <symbol id="shield" viewBox="0 0 24 24">
+        <path d="m12 2 9 3v6q0 7-9 11-9-4-9-11V5z"/><path d="M12 7v9m-4.5-4.5h9"/>
+      </symbol>
+      <symbol id="rounds" viewBox="0 0 24 24">
+        <path d="M2 17V9l2-4 2 4v8zm8 0V7l2-4 2 4v10zm8 0V9l2-4 2 4v8zM2 20h4m4 0h4m4 0h4" />
+      </symbol>
+      <symbol id="missile" viewBox="0 0 24 24">
+        <path d="m7 13 8-9 6-1-1 6-9 8zm0 0-5-1 4-4 5 .4M11 17l1 5 4-4-.4-5M7 17l-3 3m11-15 4 4"/>
+      </symbol>
       <symbol id="playneMark" viewBox="0 0 1254 1254">
         <defs>
           <linearGradient id="playne-violet" x1="0" y1="0" x2="1" y2="1">
@@ -188,7 +201,11 @@
         <a id="snow" href="?mode=snow" aria-label="Снежное ралли"
           ><svg><use href="#flake" /></svg><span>Снежное <em>ралли</em></span></a
         >
+        <a id="battleSwitch" href="?battle=1" aria-label="Боевая гонка в Порту Аврора"><svg><use href="#aim" /></svg>Бой<i aria-hidden="true"></i></a>
       </nav>
+      <button type="button" class="battleOnly" id="inspect" aria-label="Повернуть машину" title="Поверните машину мышью или пальцем">
+        <svg viewBox="0 0 32 22" aria-hidden="true"><path d="M22 18c5-1.1 8-3.3 8-6 0-3.8-6-7-14-7S2 8.2 2 12c0 3.3 5.3 6.4 12.5 6.8m-3.8-4.1 4.5 4-5.3 2.5"/></svg>360°
+      </button>
       <div class="intro">
         <div class="headline">
           <div class="eyebrow">
@@ -218,6 +235,11 @@
               <svg><use href="#cross" /></svg>
             </button>
           </div>
+          <button type="button" class="battleOnly" id="openArmory" aria-haspopup="dialog">
+            <span class="kitPair" aria-hidden="true"><i></i><i></i></span>
+            <span><small id="kitStyle">Оружие</small><b id="kitNames"></b></span>
+            <span class="swap"><span>Сменить</span><svg><use href="#turn"/></svg></span>
+          </button>
           <div class="raceSetup">
             <button id="openGarage" aria-haspopup="dialog">
               <img id="carPreview" alt="" />
@@ -251,7 +273,7 @@
     <div class="help">
       <span><kbd>W</kbd> Газ</span><span><kbd>S</kbd> Тормоз</span> <span><kbd>A</kbd><kbd>D</kbd> Руль</span
       ><span><kbd>Пробел</kbd> Дрифт</span><span class="shiftHelp"><kbd>Q</kbd><kbd>E</kbd> Передачи</span>
-      <span><kbd>R</kbd> На трассу</span><span><kbd>Esc</kbd> Пауза</span>
+      <span class="battleOnly"><kbd>J</kbd><kbd>K</kbd> Огонь</span><span><kbd>R</kbd> На трассу</span><span><kbd>Esc</kbd> Пауза</span>
     </div>
     <section id="hud" aria-label="Приборы">
       <div class="cluster">
@@ -315,6 +337,26 @@
       <div id="signal" role="status"></div>
       <div id="drift" hidden><b>Дрифт</b><strong></strong><span></span></div>
       <div id="hint"></div>
+      <div class="battleOnly" id="combatHud">
+        <div id="targetTags" aria-hidden="true"></div><i id="gunsight" aria-hidden="true"></i>
+        <div id="armor" aria-label="Броня">
+          <svg><use href="#shield"/></svg><b id="armorValue">100</b>
+          <span><i></i></span>
+          <svg class="killIcon"><use href="#aim"/></svg><b id="kills">0</b>
+        </div>
+        <div id="triggers">
+          <button type="button" id="fire" aria-label="Основное оружие" aria-keyshortcuts="J">
+            <kbd>J</kbd><svg><use href="#rounds"/></svg><b></b><small></small><i></i>
+          </button>
+          <button type="button" id="heavy" aria-label="Тяжёлое оружие" aria-keyshortcuts="K">
+            <kbd>K</kbd><svg><use href="#missile"/></svg><b></b><small></small><i></i>
+          </button>
+        </div>
+        <div id="battleStatus" role="status"></div>
+        <div id="battleAlert" class="danger"></div>
+        <div id="reboot" hidden><span>Машина разбита</span><b></b></div>
+        <div id="hurtFrame"></div>
+      </div>
       <div class="touch">
         <div id="joystick" role="group" aria-label="Джойстик. Вверх — газ, влево и вправо — руль">
           <span class="powerLabel" aria-hidden="true"
@@ -381,6 +423,11 @@
         </div>
       </div>
       <ol id="results"></ol>
+      <div class="stats" id="battleStats" hidden>
+        <span>Уничтожено <b id="killsTotal"></b></span>
+        <span>Потерь <b id="lossTotal"></b></span>
+        <span>Ящиков <b id="boxesTotal"></b></span>
+      </div>
       <div class="stats" id="laps" hidden>
         <span>Круг 1 <b id="lapOne"></b></span><span>Круг 2 <b id="lapTwo"></b></span>
       </div>
@@ -470,6 +517,27 @@
       </div>
       <div id="shareStatus" role="status"></div>
       <button id="repeatShare" hidden>Повторить</button>
+    </dialog>
+    <dialog id="arsenal" aria-labelledby="armoryTitle">
+      <div class="boardHead">
+        <div>
+          <div class="label">Боевая гонка</div>
+          <h2 id="armoryTitle">Оружие<i class="checks"></i></h2>
+        </div>
+        <button id="leaveArmory" aria-label="Закрыть без изменений" autofocus><svg><use href="#cross"/></svg></button>
+      </div>
+      <div class="arsenalContent">
+        <div class="gunLabel"><b>Основное</b><span><kbd>J</kbd></span></div>
+        <div id="primaries" role="group" aria-label="Основное оружие"></div>
+        <div class="gunLabel"><b>Тяжёлое</b><span><kbd>K</kbd></span></div>
+        <div id="specials" role="group" aria-label="Тяжёлое оружие"></div>
+        <div class="boxGuide">
+          <span><svg><use href="#rounds"/></svg> Боезапас</span>
+          <span><svg><use href="#shield"/></svg> Ремонт</span>
+        </div>
+        <p>Куда смотрит машина, туда и летит снаряд. Зажмите кнопку для очереди. После взрыва вернётесь через 2,5 с. Победит первый на финише.</p>
+      </div>
+      <button class="primary" id="equip">Установить<svg><use href="#check"/></svg></button>
     </dialog>
     <dialog id="garage" aria-labelledby="garageTitle">
       <div class="boardHead">

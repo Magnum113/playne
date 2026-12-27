@@ -3,13 +3,15 @@ import { timeText } from './race.js';
 import {
   SNOW_CONTACT,
   CITY_CONTACT,
+  SNOW_BATTLE,
+  CITY_BATTLE,
   editions,
   MAX_TICKS,
   rivalTrack,
   ghostTrack,
   validSetup,
 } from './replay.js';
-import { city, modePath } from './mode.js';
+import { city, modePath, battle } from './mode.js';
 import { vehicles } from './vehicles.js';
 import { getModel } from './models.js';
 import { setAccountRecord } from './hud.js';
@@ -30,7 +32,7 @@ const [raceHome] = Object.values(
 );
 const home = enabled ? raceHome?.(city) : null;
 const clock = (ms) => timeText(ms / 1000);
-const version = city ? CITY_CONTACT : SNOW_CONTACT;
+const version = battle ? (city ? CITY_BATTLE : SNOW_BATTLE) : city ? CITY_CONTACT : SNOW_CONTACT;
 const ranking = 'leaderboard?version=' + version;
 const login = (query = '') =>
   '/api/auth/yandex/start?surface=race&viewport=' +
@@ -160,7 +162,11 @@ export function createOnline(menu) {
     if (!ghost?.challenge && new URL(location.href).searchParams.has('challenge'))
       history.replaceState(null, '', location.pathname + modePath());
     selected = ghost;
-    $('start').querySelector('span').textContent = ghost?.challenge ? 'Принять вызов' : 'Начать гонку';
+    $('start').querySelector('span').textContent = ghost?.challenge
+      ? 'Принять вызов'
+      : battle
+        ? 'Начать бой'
+        : 'Начать гонку';
     $('removeOpponent').setAttribute('aria-label', 'Убрать призрака');
     $('inviteError').hidden = true;
     accountLinks();
@@ -386,10 +392,14 @@ export function createOnline(menu) {
     }
   }
 
-  async function start(vehicle, manual) {
+  async function start(vehicle, manual, kit) {
     challenge.hidden = true;
     challenge.onclick = null;
-    const run = { log: recorder(manual), attempt: null, home: selected?.challenge ? null : home?.attempt() };
+    const run = {
+      log: recorder(manual, kit),
+      attempt: null,
+      home: selected?.challenge ? null : home?.attempt(),
+    };
     lastRun = run;
     const ghost = selected;
     try {

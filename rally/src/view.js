@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { battle } from './mode.js';
+import { battleView, frameGarage } from './battle-view.js';
 import * as W from './world.js';
 import { loadCar, makeCar, place, spray } from './car.js';
 import { createGhost } from './ghost.js';
@@ -79,14 +81,15 @@ export async function createView(stage, progress) {
   const original = [...CARS];
   const dust = spray(scene);
   const ghost = createGhost(scene, parts, cam);
+  const combat = battle ? battleView(effects, cam) : null;
 
   await document.fonts.load('900 32px Rally', 'СТАРТ ФИНИШ');
   gates(scene);
   await progress(90, 'Освещение');
   const NC = CARS.length;
-  const BACK = 8.2,
-    UP = 2.7,
-    AIM = 0.25;
+  const BACK = battle ? 8.94 : 8.2,
+    UP = battle ? 4.06 : 2.7,
+    AIM = battle ? 0.61 : 0.25;
   const path = { h: 0, sl: 0, forward: 0, gy: 0 };
   function camera(who, t) {
     const n = 12;
@@ -137,9 +140,13 @@ export async function createView(stage, progress) {
   function portrait(car) {
     const narrow = cam.aspect < 1.08;
     const angle = car.h + 0.71;
-    const distance = narrow ? 5.2 : 5.45;
-    const e = V(car.x - Math.sin(angle) * distance, car.y + 1.24, car.z + Math.cos(angle) * distance);
-    const l = V(car.x, car.y + 0.82, car.z);
+    const distance = battle ? (CARS[0]?.vehicle === 10 ? 7.56 : 6.65) : narrow ? 5.2 : 5.45;
+    const e = V(
+      car.x - Math.sin(angle) * distance,
+      car.y + (battle ? 1.94 : 1.24),
+      car.z + Math.cos(angle) * distance,
+    );
+    const l = V(car.x, car.y + (battle ? 1.15 : 0.82), car.z);
     const fov = THREE.MathUtils.radToDeg(
       2 *
         Math.atan(
@@ -163,6 +170,7 @@ export async function createView(stage, progress) {
         const p = who(i, tt);
         CARS[i].root.visible = (!i || (!menu && race.times[i] === null)) && Math.abs(p.z - playerZ) < 390;
         place(CARS[i], p);
+        combat?.pose(CARS[i], i, race, tt);
       }
       if (film) {
         finishCamera(cam, who(0, tt), race, previous);
@@ -174,12 +182,17 @@ export async function createView(stage, progress) {
         ? c.fov
         : cam.aspect < 1
           ? Math.max(50, THREE.MathUtils.radToDeg(2 * Math.atan(0.272 / cam.aspect)))
-          : c.fov * 0.86;
+          : c.fov * (battle ? 0.956 : 0.86);
       cam.position.copy(c.e);
       cam.up.set(Math.sin(c.roll), Math.cos(c.roll), 0);
       cam.lookAt(c.l);
       cam.updateProjectionMatrix();
-      if (menu) {
+      if (battle && !menu && cam.aspect > 1) {
+        cam.projectionMatrix.elements[9] = -0.092;
+        cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+      }
+      if (menu && battle) frameGarage(cam, CARS[0]?.vehicle || 0, hero, 1.15);
+      else if (menu) {
         cam.projectionMatrix.elements[8] = cam.aspect < 1.08 ? 0.1 : -0.34;
         cam.projectionMatrix.elements[9] = cam.aspect < 1.08 ? 0.04 : 0.11;
         cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
@@ -195,6 +208,7 @@ export async function createView(stage, progress) {
       fill.position.copy(cam.position).lerp(race.cars[0], 0.36);
       fill.position.y += 1.45;
     }
+    combat?.frame(race, CARS, fill, t);
     FX.wheelMotion(CARS, dt);
     ghost(race);
     FX.MB.u.amt.value = (0.5 * (1 / 60)) / Math.max(0.001, dt);

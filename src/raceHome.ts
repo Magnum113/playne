@@ -56,20 +56,23 @@ export function raceHome(city: boolean) {
   try { visit = capture(); } catch { return; }
   if (!visit) return;
   const { id, at, viewport } = visit;
-  const params = { source: "home_card", viewport, track: city ? "city" : "snow" };
+  const params = {
+    source: "home_card", viewport, track: city ? "city" : "snow",
+    race_mode: new URL(location.href).searchParams.get("battle") === "1" ? "battle" : "classic",
+  };
   try { initMetrika("race"); } catch { /* The server can count without the tag. */ }
   reachGoalOnce(RACE_HOME_GOALS.open, id, params);
   const active = () => validVisit(visit);
   const handoff = (e: MouseEvent) => {
     if (e.defaultPrevented || (e.type === "auxclick" ? e.button !== 1 : e.button !== 0) || !active()) return;
     const link = e.currentTarget as HTMLAnchorElement;
-    if (link.id === "asphalt" || link.id === "snow") {
+    if (link.id === "asphalt" || link.id === "snow" || link.id === "battleSwitch") {
       markLink(link, SWITCH + id + "." + at + "." + viewport);
     } else if (link.pathname === "/api/auth/yandex/start") {
       try { sessionStorage.setItem(RETURN, JSON.stringify(visit)); } catch { /* Optional. */ }
     }
   };
-  for (const name of ["asphalt", "snow", "profile", "boardAccount"]) {
+  for (const name of ["asphalt", "snow", "battleSwitch", "profile", "boardAccount"]) {
     const link = document.getElementById(name);
     link?.addEventListener("click", handoff);
     link?.addEventListener("auxclick", handoff);

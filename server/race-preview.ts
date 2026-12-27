@@ -11,6 +11,7 @@ export type RaceCard = {
   code: string;
   ms: number;
   city: boolean;
+  battle?: boolean;
   vehicle: number;
   nickname: string;
   gp?: {
@@ -43,14 +44,14 @@ function details(card: RaceCard) {
       .join(":") +
     "." +
     String(ms % 1000).padStart(3, "0");
-  const course = card.gp?.course ?? (card.city ? "Порт Аврора" : "Северный перевал");
+  const course = card.gp?.course ?? (card.battle ? "Бой · " : "") + (card.city ? "Порт Аврора" : "Северный перевал");
   const car = card.gp && card.vehicle>=11 ? {name:card.gp.car,key:"gp"+(card.vehicle-11)} : vehicles[card.vehicle];
   return { time, course, car };
 }
 
 export function renderRacePng(card: RaceCard) {
   const { ms, nickname, vehicle, city } = card;
-  const key = JSON.stringify(["race", edition, ms, nickname, vehicle, city, card.gp]);
+  const key = JSON.stringify(["race", edition, ms, nickname, vehicle, city, card.gp, !!card.battle]);
   return renderPreview(key, () => raceArt(card, details(card)), numberFont());
 }
 
@@ -66,6 +67,7 @@ export function racePage(origin: string, token: string, card: RaceCard) {
     play.searchParams.set("duel",token);
   } else {
     if (!card.city) play.searchParams.set("mode", "snow");
+    if (card.battle) play.searchParams.set("battle", "1");
     play.searchParams.set("challenge", token);
   }
   const title = xml(`${card.nickname} · ${time} — Побьёшь моё время?`);

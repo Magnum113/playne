@@ -1,6 +1,7 @@
 import { HZ } from './race.js';
+import { kitCode, kitFromCode, validKit } from './armory.js';
 export const MAX_TICKS = HZ * 300;
-export const MAX_RECORDING = 2 + MAX_TICKS * 4;
+export const MAX_RECORDING = 4 + MAX_TICKS * 4;
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 // Старые версии записывают один символ на шаг. Те же пять младших битов
@@ -21,13 +22,19 @@ export function encodeInput(input, recover = false) {
 
 // Вариант записи !A (автомат) или !M (ручная). Четыре символа на серию
 // одинаковых команд: длительность, руль, газ, тормоза/возврат/переключение.
-export function recorder(manual) {
-  let text = manual ? '!M' : '!A',
+// !B + коробка + комплект. Те же 4 символа на блок, но длительность
+// от 1 до 16 тактов, два старших бита хранят независимые гашетки.
+export const recordedKit = (text) => kitFromCode(alphabet.indexOf(text[3]));
+export function recorder(manual, kit) {
+  if (kit && !validKit(kit)) throw Error('Неверный комплект оружия');
+  const box = manual ? 'M' : 'A';
+  let text = kit ? '!B' + box + alphabet[kitCode(kit)] : '!' + box,
+    triggers = 0,
     size = 0,
     last = '',
     count = 0;
   function tail() {
-    return count ? alphabet[count - 1] + last : '';
+    return count ? alphabet[count - 1 + triggers] + last : '';
   }
   return {
     add(input, recover = false) {
@@ -40,10 +47,12 @@ export function recorder(manual) {
         (manual && input.shift ? (input.shift === 1 ? 8 : 16) : 0);
       const code =
         alphabet[31 + Math.round(31 * turn)] + alphabet[Math.round(63 * (input.gas || 0))] + alphabet[flags];
-      if (code !== last || count === 64) {
+      const mask = kit ? (input.fire ? 16 : 0) | (input.heavy ? 32 : 0) : 0;
+      if (code !== last || mask !== triggers || count === (kit ? 16 : 64)) {
         text += tail();
         count = 0;
         last = code;
+        triggers = mask;
       }
       count++;
     },
@@ -60,10 +69,14 @@ export function recordingTicks(text) {
   if (typeof text !== 'string' || text.length > MAX_RECORDING) return 0;
   let ticks = 0;
   if (text.startsWith('!')) {
-    if ((text.length - 2) % 4 || !/^![AM][a-zA-Z0-9_-]+$/.test(text)) return 0;
-    for (let i = 2; i < text.length; i += 4) {
-      if (text[i + 1] === '_' || alphabet.indexOf(text[i + 3]) >= (text[1] === 'M' ? 24 : 8)) return 0;
-      ticks += alphabet.indexOf(text[i]) + 1;
+    const battle = text[1] === 'B';
+    const offset = battle ? 4 : 2;
+    const pattern = battle ? /^!B[AM][A-I][a-zA-Z0-9_-]+$/ : /^![AM][a-zA-Z0-9_-]+$/;
+    if ((text.length - offset) % 4 || !pattern.test(text)) return 0;
+    for (let i = offset; i < text.length; i += 4) {
+      if (text[i + 1] === '_' || alphabet.indexOf(text[i + 3]) >= (text[battle ? 2 : 1] === 'M' ? 24 : 8))
+        return 0;
+      ticks += (alphabet.indexOf(text[i]) & (battle ? 15 : 63)) + 1;
     }
   } else {
     if (!/^[a-zA-Z0-9_-]+$/.test(text)) return 0;
@@ -74,7 +87,8 @@ export function recordingTicks(text) {
 
 export const validRecording = (text) => recordingTicks(text) > 0;
 export function reader(text) {
-  let at = 2,
+  const battle = text.startsWith('!B');
+  let at = battle ? 4 : 2,
     remaining = 0,
     input;
   return (i) => {
@@ -91,7 +105,8 @@ export function reader(text) {
       };
     }
     if (remaining === 0) {
-      remaining = alphabet.indexOf(text[at++]) + 1;
+      const run = alphabet.indexOf(text[at++]);
+      remaining = (run & (battle ? 15 : 63)) + 1;
       const steer = (alphabet.indexOf(text[at++]) - 31) / 31;
       const gas = alphabet.indexOf(text[at++]) / 63;
       const flags = alphabet.indexOf(text[at++]);
@@ -103,6 +118,10 @@ export function reader(text) {
         recover: !!(flags & 4),
         shift: flags & 8 ? 1 : flags & 16 ? -1 : 0,
       };
+      if (battle) {
+        input.fire = !!(run & 16);
+        input.heavy = !!(run & 32);
+      }
       input.bits = buttons(input);
     }
     remaining--;

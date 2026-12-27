@@ -322,7 +322,7 @@ function voice(id, index, recordings) {
 
 let hitIndex = 0;
 export function crash(force, at, kind, me) {
-  if (!ctx || !enabled) return;
+  if (!ctx || !enabled || kind === 'Blast') return;
   const channel = crashBus[hitIndex++ % crashBus.length];
   const dest = at && me ? channel.input : out;
   if (at && me) channel.move(me, at.x, at.y + 0.44, at.z);
@@ -336,6 +336,57 @@ export function crash(force, at, kind, me) {
     burst(dest, 'bandpass', 2860, 470, 3, level * 0.8, 0.32, 0.034);
     note(dest, 330, 128, level * 0.18, 0.185, 0.021);
   }
+}
+
+// Небольшой лимит одновременных звуков защищает микс от длинной очереди
+// при просевшей частоте кадров. Звук столкновений и выстрелов пространственный.
+let lastBattle,
+  heard = 0;
+function battleSounds(race, me) {
+  const b = race.battle;
+  if (b !== lastBattle) {
+    lastBattle = b;
+    heard = race.shot ? b.seq : 0;
+  }
+  let fired = 0,
+    impact = 0;
+  for (let i = b.events.length - 1; i >= 0; i--) {
+    const e = b.events[i];
+    if (e.seed <= heard || race.frame - e.at > 26) break;
+    if (e.type === 'trail' || e.type === 'respawn') continue;
+    if (e.type === 'box') {
+      note(out, 460, 980, 0.128, 0.129);
+      note(out, 780, 1440, 0.084, 0.162, 0.061);
+      continue;
+    }
+    const distance = Math.hypot(me.x - e.x, me.z - e.z);
+    const own = !e.i && e.type === 'fire';
+    if (distance > 75) continue;
+    if (e.type === 'fire' && !own && ++fired > 2) continue;
+    if (e.type === 'spark' && (!e.hit || ++impact > 1)) continue;
+    const channel = crashBus[hitIndex++ % crashBus.length];
+    if (!own) channel.move(me, e.x, e.y, e.z);
+    const input = own ? out : channel.input;
+    if (e.type === 'wreck' || e.type === 'boom') {
+      const size = e.type === 'wreck' ? 1 : 0.71;
+      burst(input, 'lowpass', 5300, 72, 0.72, 1.3 * size, 0.84);
+      burst(input, 'bandpass', 1180, 151, 1.3, 1.1 * size, 1.04, 0.037);
+      note(input, 144, 31, 0.74 * size, 0.61, 0.009);
+    } else if (e.type === 'fire' && e.id > 2) {
+      burst(input, 'bandpass', 230, 3600, 0.88, 0.57, 0.53);
+      burst(input, 'lowpass', 3150, 149, 0.8, 0.82, 0.29);
+      note(input, e.id === 5 ? 194 : 114, 47, 0.45, 0.29);
+    } else if (e.type === 'fire') {
+      const gain = e.id === 1 ? 0.37 : e.id === 2 ? 0.32 : 0.53;
+      burst(input, 'highpass', 640, 2760, 0.71, gain, 0.109);
+      burst(input, 'bandpass', e.id === 1 ? 950 : 1610, 320, 1.56, gain, 0.164);
+      note(input, e.id === 0 ? 215 : 169, 52, 0.51 * gain, 0.129);
+    } else if (e.type === 'spark') {
+      burst(input, 'bandpass', 6630, 1720, 2, 0.29, 0.12);
+      note(input, 1730 + (e.seed % 7) * 150, 632, 0.034, 0.15);
+    }
+  }
+  heard = b.seq;
 }
 
 // Двигатель идёт без разрыва при переходе от живой гонки к фронтальной камере.
@@ -362,10 +413,11 @@ export function rev(race, waiting) {
       });
     });
   }
+  if (race.battle && !waiting) battleSounds(race, me);
   const fade = race.shot ? 1 - sm(race.shot.phase, 0.36, 0.99) : 1;
   set(out.gain, 0.72 * fade, t, 0.028);
   for (let i = 0; i < engines.length; i++)
-    engines[i]?.adjust(race.cars[i], me, waiting, race.times[i] !== null);
+    engines[i]?.adjust(race.cars[i], me, waiting, race.times[i] !== null || !!race.battle?.units[i].down);
   if (!race.city && !waiting) {
     for (const [at, i, force, landing] of race.hits) {
       if (!landing || i !== 0 || at <= lastLanding || race.time - at > 0.21) continue;

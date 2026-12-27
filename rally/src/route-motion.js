@@ -1,6 +1,6 @@
 import { clamp, roadX, surf, sm, LAKE } from './course.js';
 import { heading } from './drive.js';
-import { curve, road, wrap, LAP, EDGE } from './circuit.js';
+import { curve, road, wrap, LAP, EDGE, DISTANCE } from './circuit.js';
 import { START, FINISH } from './plan.js';
 import { DT } from './race.js';
 import { axles, steerLimit } from './tyres.js';
@@ -17,10 +17,7 @@ const cityRails = [-1, 1].map((side) =>
     return { x: p.x, y: p.z };
   }),
 );
-const snowBanks = Array.from(
-  { length: Math.ceil((FINISH - START + 68) / 5) },
-  (_, j) => START - 28 + j * 5,
-);
+const snowBanks = Array.from({ length: Math.ceil((FINISH - START + 68) / 5) }, (_, j) => START - 28 + j * 5);
 const snowRails = [
   [-1, 1].flatMap((side) =>
     snowBanks.map((s, i) => {
@@ -113,6 +110,7 @@ const snowLanes = [1.28, -1.28, 1.28, -1.28];
 export const startLane = (city, i) => (city ? cityLanes : snowLanes)[i];
 
 const pace = [0, 0.79, 0.87, 0.954];
+const combatPace = [0, 0.909, 0.945, 0.984];
 // Только соперники анализируют маршрут. Их руль и педали работают через
 // ту же пару осей и тот же расчёт сил, что и у машины игрока.
 export function computer(race, i) {
@@ -120,8 +118,17 @@ export function computer(race, i) {
     city = race.city;
   const v = c.v,
     s = c.s;
-  const factor = pace[i];
-  let cap = (city ? 58 : 45) * factor;
+  // В бою пилоты держатся группой. Корректируется только их желаемый темп,
+  // не скорость машины игрока и не пройденное расстояние.
+  const gap = c.s - race.cars[0].s;
+  // На финишном участке прекращают форсировать погоню. Отрыв, заработанный
+  // попаданием перед финишем, можно довезти до черты.
+  const remaining = (city ? DISTANCE : FINISH) - s;
+  const pursuit = race.battle ? sm(-gap, -1, 36) * sm(remaining, 118, 380) : 0;
+  const factor = !race.battle
+    ? pace[i]
+    : combatPace[i] + (1.044 - combatPace[i]) * pursuit - 0.32 * sm(gap, 33, 134);
+  let cap = (city ? 58 : 45) * factor + pursuit * (city ? 9 : 7);
   for (const ds of outlook) {
     const spot = s + ds;
     const k = city ? curve(spot) : (heading(spot + 2) - heading(spot - 2)) * 0.25;
@@ -135,7 +142,7 @@ export function computer(race, i) {
   let lane = startLane(city, i) + (city ? 0.34 : 0.105) * Math.sin(0.034 * s + i);
   if (city) lane = lane * 0.78 + clamp(curve(s + ahead) * 68, -1, 1);
   for (let j = 0; j < 4; j++) {
-    if (j === i || race.times[j] !== null) continue;
+    if (j === i || race.times[j] !== null || race.battle?.units[j].down) continue;
     const b = race.cars[j],
       gap = separation(b.s - c.s, city);
     if (gap < -0.6 || gap > 23 || Math.abs(b.d - lane) > 2.35 || (gap > 8 && b.v > v + 1)) continue;

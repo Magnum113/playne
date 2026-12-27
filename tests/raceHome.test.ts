@@ -17,7 +17,7 @@ function activate(button = 0, defaultPrevented = false) {
 
 function enter(path: string) {
   history.replaceState(null, "", path);
-  document.body.innerHTML = '<a id="snow" href="?mode=snow"></a><a id="profile" href="/api/auth/yandex/start"></a>';
+  document.body.innerHTML = '<a id="snow" href="?mode=snow"></a><a id="battleSwitch" href="?battle=1"></a><a id="profile" href="/api/auth/yandex/start"></a>';
   return raceHome(!path.includes("mode=snow"));
 }
 
@@ -98,6 +98,25 @@ describe("race card attribution", () => {
     expect(enter("/race/?mode=snow&auth=success")).toBeUndefined();
     expect(enter("/race/")).toBeUndefined();
     await Promise.resolve();
+  });
+
+  it("keeps the home activation through the battle switch and reports the mode actually played", () => {
+    const first = enter(activate().href)!;
+    const battle = document.querySelector<HTMLAnchorElement>("#battleSwitch")!;
+    battle.addEventListener("click", e => e.preventDefault());
+    battle.click();
+    expect(battle.hash).toContain("#race-track-");
+    const switched = enter(battle.href)!;
+    expect(switched.headers).toEqual(first.headers);
+    expect(location.href).toBe("https://playne.ru/race/?battle=1");
+    const run = { home: true, id: crypto.randomUUID() };
+    const attempt = switched.attempt()!;
+    attempt.start(run);
+    attempt.finish(run);
+    expect(goals()).toEqual(["race_home_click", "race_home_open", "race_home_start", "race_home_finish"]);
+    for (const goal of ["race_home_start", "race_home_finish"]) {
+      expect(ym.mock.calls.find(c => c[2] === goal)?.[3]).toMatchObject({ race_mode: "battle", track: "city" });
+    }
   });
 
   it("allows an ongoing race to finish after the window, but no new attempt", () => {

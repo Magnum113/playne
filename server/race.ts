@@ -16,6 +16,9 @@ import {
   VERSION,
   SNOW_CONTACT,
   CITY_CONTACT,
+  CITY_BATTLE,
+  SNOW_BATTLE,
+  isBattle,
   versions,
   editions,
   validSetup,
@@ -53,15 +56,16 @@ export async function claimRace(
     );
     return;
   }
-  const match = /^\/race\/\?(mode=snow&)?claim=([\da-f-]+)$/i.exec(path);
-  if (!match || !uuid.test(match[2])) return;
-  // Для старых ссылок без mode допустим также зимний заезд.
-  const allowed = match[1] ? editions(SNOW_CONTACT) : versions;
+  const match = /^\/race\/\?(mode=snow&)?(battle=1&)?claim=([\da-f-]+)$/i.exec(path);
+  if (!match || !uuid.test(match[3])) return;
+  // Для старых ссылок без mode допустим также обычный зимний заезд.
+  const allowed = match[2] ? [match[1] ? SNOW_BATTLE : CITY_BATTLE]
+    : match[1] ? editions(SNOW_CONTACT) : versions.filter(v => !isBattle(v));
   await client.query(
     `UPDATE playne_race_runs SET owner_id=$1
       WHERE id=$2 AND version=ANY($3::int[]) AND browser_hash=$4 AND owner_id IS NULL
         AND completed_at IS NOT NULL AND started_at > now() - interval '24 hours'`,
-    [userId, match[2], allowed, browserHash],
+    [userId, match[3], allowed, browserHash],
   );
 }
 
@@ -73,8 +77,10 @@ export async function accountRaceBest(pool: Pool, owner: string) {
         ORDER BY version DESC,elapsed_ms LIMIT 1) AS "raceBestMs",
        (SELECT elapsed_ms FROM playne_race_runs
         WHERE owner_id=$1 AND version=ANY($3::int[]) AND completed_at IS NOT NULL
-        ORDER BY version DESC,elapsed_ms LIMIT 1) AS "cityBestMs"`,
-    [owner, editions(SNOW_CONTACT), editions(CITY_CONTACT)],
+        ORDER BY version DESC,elapsed_ms LIMIT 1) AS "cityBestMs",
+       (SELECT min(elapsed_ms) FROM playne_race_runs WHERE owner_id=$1 AND version=$4 AND completed_at IS NOT NULL) AS "snowBattleMs",
+       (SELECT min(elapsed_ms) FROM playne_race_runs WHERE owner_id=$1 AND version=$5 AND completed_at IS NOT NULL) AS "cityBattleMs"`,
+    [owner, editions(SNOW_CONTACT), editions(CITY_CONTACT), SNOW_BATTLE, CITY_BATTLE],
   );
   return rows[0];
 }
@@ -286,7 +292,10 @@ export function registerRaceRoutes(
     )
       return failure("Проверьте ссылку на гонку");
     const player = await user(req);
-    const field = grid
+    // Соперники в бою управляются симуляцией: запись чужого заезда
+    // не умеет реагировать на выстрелы, уклоняться или возрождаться.
+    if (isBattle(version) && !grid) return oldVersion();
+    const field = grid && !isBattle(version)
       ? await opponents(
           pool,
           version,
@@ -307,7 +316,7 @@ export function registerRaceRoutes(
     );
     reply.header("Cache-Control", "private, no-store");
     const home = !invite && typeof visit === "string" && uuid.test(visit) && (!player || player.id !== admin)
-      && await bindHomeRace(pool, visit, rows[0].id, editions(CITY_CONTACT).includes(version) ? "city" : "snow");
+      && await bindHomeRace(pool, visit, rows[0].id, (version === CITY_BATTLE || editions(CITY_CONTACT).includes(version)) ? "city" : "snow");
     return {
       id: rows[0].id,
       ...(home ? { home: true } : {}),
@@ -338,7 +347,7 @@ export function registerRaceRoutes(
       if (!versions.includes(version)) return oldVersion();
       const { recording } = req.body;
       const ticks = recordingTicks(recording);
-      if (!ticks) return failure("Некорректная запись заезда");
+      if (!ticks || recording.startsWith("!B") !== isBattle(version)) return failure("Некорректная запись заезда");
       const player = await user(req);
       const owner = player?.id ?? null;
       const hash = browser(req, reply);
@@ -491,7 +500,8 @@ export function registerRaceRoutes(
       nickname,
       ms,
       vehicle,
-      city: editions(CITY_CONTACT).includes(version),
+      city: version === CITY_BATTLE || editions(CITY_CONTACT).includes(version),
+      ...(isBattle(version) ? { battle: true } : {}),
     };
     return { token, card };
   }

@@ -83,7 +83,12 @@ function driver(input) {
 }
 
 export class ManualRace extends Race {
-  constructor(city, vehicle = city ? 1 : 0, profile = 'contact', { manual = false, rivals = [] } = {}) {
+  constructor(
+    city,
+    vehicle = city ? 1 : 0,
+    profile = 'contact',
+    { manual = false, rivals = [], lineup } = {},
+  ) {
     super(
       vehicle,
       Array.from({ length: 4 }, (_, i) => spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i))),
@@ -92,7 +97,7 @@ export class ManualRace extends Race {
     this.profile = profile;
     this.manual = manual;
     this.rivals = rivals;
-    this.grid = city ? grid(vehicle) : [vehicle, 0, 0, 0];
+    this.grid = lineup ?? (city ? grid(vehicle) : [vehicle, 0, 0, 0]);
     for (let i = 0; i < rivals.length; i++) this.grid[i + 1] = rivals[i].vehicle;
     this.broken = new Set();
     this.lapTime = null;
@@ -257,7 +262,7 @@ export class ManualRace extends Race {
   advance(input, afterFinish = false) {
     const { world, bodies } = this.physics;
     for (let i = 0; i < 4; i++) {
-      if (this.times[i] !== null) continue;
+      if (this.times[i] !== null || !bodies[i].isActive()) continue;
       const c = this.cars[i];
       c.cooldown = Math.max(0, c.cooldown - DT);
       if (i && this.rivals[i - 1]) {
@@ -279,7 +284,7 @@ export class ManualRace extends Race {
     }
     world.step(DT, 6, 3);
     for (let i = 0; i < 4; i++) {
-      if (this.times[i] !== null) continue;
+      if (this.times[i] !== null || !bodies[i].isActive()) continue;
       const c = this.cars[i],
         before = c.s;
       motion(bodies[i], c, this.grid[i], !i && this.manual);
@@ -320,11 +325,14 @@ export class ManualRace extends Race {
     this.cars.forEach((c, i) => Object.assign(this.hist[i][this.frame % HISTORY], c));
   }
   // Соперники доезжают для протокола независимо от съёмки после черты.
-  fork() {
-    const sim = new ManualRace(this.city, this.vehicle, this.profile, {
+  sibling() {
+    return new ManualRace(this.city, this.vehicle, this.profile, {
       manual: this.manual,
       rivals: this.rivals,
     });
+  }
+  fork() {
+    const sim = this.sibling();
     sim.cars.forEach((c, i) => Object.assign(c, this.cars[i]));
     Object.assign(sim, { times: [...this.times], frame: this.frame, broken: new Set(this.broken) });
     for (let i = 0; i < 4; i++) sim.sync(i);

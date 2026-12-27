@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { battle } from './mode.js';
+import { battleView, frameGarage } from './battle-view.js';
 import { graphics } from './graphics.js';
 import { finishCamera } from './finish-shot.js';
 import { V, U, sm, clamp, noise } from './world.js';
@@ -31,13 +33,18 @@ const hero = {
   v: 0,
   damage: 0,
 };
-function portrait(camera) {
+function portrait(camera, vehicle) {
   const ratio = camera.aspect;
   const narrow = ratio < 1.08;
   const angle = hero.h - 0.82;
-  const radius = 5.77;
-  camera.position.set(hero.x + Math.sin(angle) * radius, hero.y + 1.23, hero.z - Math.cos(angle) * radius);
-  camera.lookAt(hero.x, hero.y + 0.66, hero.z);
+  const radius = battle ? (vehicle === 10 ? 7.08 : 6.37) : 5.77;
+  camera.position.set(
+    hero.x + Math.sin(angle) * radius,
+    hero.y + (battle ? 1.91 : 1.23),
+    hero.z - Math.cos(angle) * radius,
+  );
+  camera.lookAt(hero.x, hero.y + (battle ? 1.1 : 0.66), hero.z);
+  if (battle) return frameGarage(camera, vehicle || 0, hero, 1.1);
   const halfWidth = narrow ? Math.max(0.543, ratio * 0.62) : Math.max(0.816, ratio * 0.37);
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfWidth / ratio));
   camera.updateProjectionMatrix();
@@ -49,7 +56,7 @@ function portrait(camera) {
 const direction = { h: 0, sl: 0, forward: 0 };
 function chase(cam, me, t, shake, race) {
   const fast = sm(me.v, 110 * 0.44704, 65);
-  const behind = 8.05 + fast * 0.58;
+  const behind = (battle ? 8.8 : 8.05) + fast * 0.58;
   // Камера следует движению, оставляя кузов видимым боком в заносе.
   // К геометрии трассы обращаемся только для высоты и границ ограждения.
   let dx = 0,
@@ -76,11 +83,22 @@ function chase(cam, me, t, shake, race) {
   const jitter = shake + 0.011 * fast;
   const fx = (noise(t * 53, 84) - 0.5) * jitter;
   const fy = (noise(31, t * 48) - 0.5) * jitter;
-  cam.position.set(ex + fx, back.y + 2.86 + fast * 0.24 + fy + Math.abs(correction) * 0.36, ez);
-  cam.lookAt(me.x + dx * 9 + fx, me.y * 0.38 + front.y * 0.62 + 0.24 + fy, me.z + dz * 9);
+  cam.position.set(
+    ex + fx,
+    back.y + (battle ? 4.28 : 2.86) + fast * 0.24 + fy + Math.abs(correction) * 0.36,
+    ez,
+  );
+  cam.lookAt(me.x + dx * 9 + fx, me.y * 0.38 + front.y * 0.62 + (battle ? 0.58 : 0.24) + fy, me.z + dz * 9);
   cam.rotateZ(-me.q * 0.51 - me.st * 0.09 + fx * 0.09);
-  cam.fov = Math.max(50 + fast * 5, THREE.MathUtils.radToDeg(2 * Math.atan(0.373 / cam.aspect)));
+  cam.fov = Math.max(
+    (battle ? 53 : 50) + fast * 5,
+    THREE.MathUtils.radToDeg(2 * Math.atan(0.373 / cam.aspect)),
+  );
   cam.updateProjectionMatrix();
+  if (battle && cam.aspect > 1) {
+    cam.projectionMatrix.elements[9] = -0.092;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+  }
 }
 
 export async function cityView(stage, progress) {
@@ -156,6 +174,7 @@ export async function cityView(stage, progress) {
   const collision = impacts(effects, world);
   const damage = await damageEffects(effects, false);
   const ghost = createGhost(scene, null, cam);
+  const combat = battle ? battleView(effects, cam, reflection) : null;
   const trail = spray(effects, moisture),
     noLandings = [];
   let cars = [];
@@ -222,8 +241,9 @@ export async function cityView(stage, progress) {
         car.root.visible =
           !i ||
           (!!race && race.times[i] === null && temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
+        combat?.pose(car, i, race, when);
       }
-      if (!race) portrait(cam);
+      if (!race) portrait(cam, cars[0].vehicle);
       else if (film) finishCamera(cam, current, race, previous);
       else chase(cam, current, when, shake, race);
       cam.updateMatrixWorld();
@@ -251,6 +271,7 @@ export async function cityView(stage, progress) {
       fill.position.copy(cam.position).lerp(me, 0.4);
       fill.position.y += 1.68;
     } else fill.position.set(me.x + (race ? 0 : 1.75), me.y + 2.72, me.z - 2.55);
+    combat?.frame(race, cars, fill, t);
     const target = road(me.s + (race ? 23 : 0), me.d);
     sun.target.position.set(target.x, target.y + 4, target.z);
     // Сдвиг камеры тени на целое число текселей в координатах солнца.

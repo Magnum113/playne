@@ -1,6 +1,8 @@
 import { DT } from './race.js';
 import { ManualRace } from './manual.js';
-import { city } from './mode.js';
+import { city, battle } from './mode.js';
+import { BattleRace } from './battle.js';
+import { battleControls, selectedKit, updateBattle, battleStats } from './battle-hud.js';
 import { createGarage, vehicle, manual } from './garage.js';
 import { cityView } from './city-view.js';
 import { touchControls } from './controller.js';
@@ -40,6 +42,11 @@ function shift(step) {
   if (state === 'racing' && race.manual) gearStep = step;
 }
 const pad = touchControls(active, shift);
+const weapons = battle ? battleControls(active, () => view.menu()) : null;
+function instruments() {
+  updateHud(race, countdown, touch());
+  if (battle) updateBattle(race, countdown, touch());
+}
 let pending = false;
 function scheduleFrame() {
   if (pending || (!active() && state !== 'flag')) return;
@@ -60,6 +67,7 @@ function clearInput() {
   keys.clear();
   gearStep = 0;
   pad.clear();
+  weapons?.clear();
 }
 function controls() {
   const { gas, steer, brake, hand } = pad.input;
@@ -82,9 +90,12 @@ async function go() {
   const id = vehicle(),
     useManual = manual();
   audio.prepare([id]);
-  const { rivals, ghost } = await online.start(id, useManual);
+  const kit = battle ? selectedKit() : undefined;
+  const { rivals, ghost } = await online.start(id, useManual, kit);
   if (state !== 'staging') return;
-  race = new ManualRace(city, id, 'contact', { manual: useManual, rivals });
+  race = battle
+    ? new BattleRace(city, id, { manual: useManual, kit })
+    : new ManualRace(city, id, 'contact', { manual: useManual, rivals });
   audio.prepare(race.grid);
   race.ghost = ghost;
   race.ghostPose = ghost?.at(0);
@@ -103,7 +114,7 @@ async function go() {
   countdown = 3;
   view.render(race, DT, quality.pixels);
   transition('countdown');
-  updateHud(race, countdown, touch());
+  instruments();
   audio.rev(race, true);
   audio.beep();
   if (document.hidden) pause();
@@ -126,6 +137,7 @@ function menu() {
 function finish(input) {
   // Дальше кнопки и часы фильма не попадают в запись для проверки на Playne.
   finishHud(race);
+  battleStats(race);
   online.finish(race);
   ending = createFinishShot(race, input, matchMedia('(prefers-reduced-motion: reduce)').matches);
   transition('flag');
@@ -247,13 +259,14 @@ addEventListener('resize', () => {
   cancelAnimationFrame(resizing);
   resizing = requestAnimationFrame(() => {
     pad.clear();
+    weapons?.clear();
     nativePixels = displayPixels();
     quality.reset();
     if (!view || state === 'loading' || state === 'staging') return;
     if (state === 'menu') view.menu();
     else {
       view.render(ending?.film ?? race, DT, quality.pixels);
-      if (active()) updateHud(race, countdown, touch());
+      if (active()) instruments();
     }
   });
 });
@@ -282,6 +295,7 @@ function frame(now) {
       acc += dt;
       const input = controls();
       while (acc >= DT && !race.done) {
+        weapons?.read(input);
         online.record(input, recover);
         if (recover) race.recover();
         recover = false;
@@ -292,14 +306,14 @@ function frame(now) {
       race.ghostPose = race.ghost?.at(race.time);
       quality.sample(dt, nativePixels);
       if (race.done) {
-        updateHud(race, 0, touch());
+        instruments();
         finish(input);
         return;
       }
       view.render(race, dt, quality.pixels);
     }
     audio.rev(race, !!countdown);
-    updateHud(race, countdown, touch());
+    instruments();
   }
   scheduleFrame();
 }

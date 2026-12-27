@@ -16,6 +16,8 @@ import {
   CITY_SUSPENSION,
   SNOW_CONTACT,
   CITY_CONTACT,
+  CITY_BATTLE,
+  SNOW_BATTLE,
   ghostTrack,
   verifyRun,
 } from "../rally/src/replay.js";
@@ -33,12 +35,19 @@ it("ограничивает адрес возврата на трассу по�
   for (const path of [
     "/race/?mode=snow",
     "/race/?mode=snow&view=history",
+    "/race/?mode=snow&battle=1",
+    "/race/?battle=1&view=history",
+    ghost.replace("?", "?battle=1&"),
+    ghost.replace("?", "?mode=snow&battle=1&"),
     ghost.replace("?", "?mode=snow&"),
     ghost.replace("ghost", "challenge"),
     ghost.replace("ghost", "mode=snow&challenge"),
   ])
     expect(safeReturn(path)).toBe(path);
   expect(safeReturn("/race/?mode=snow&view=//example.org")).toBe("/account/");
+  expect(safeReturn("/race/?battle=1&mode=snow")).toBe("/account/");
+  expect(safeReturn("/race/?battle=1&battle=1")).toBe("/account/");
+  expect(safeReturn("/race/?battle=1&next=//example.org")).toBe("/account/");
   expect(safeReturn("/race/?mode=snow&mode=snow")).toBe("/account/");
   expect(safeReturn(ghost + "&view=history")).toBe("/account/");
   expect(safeReturn("/race/?view=//example.org")).toBe("/account/");
@@ -74,9 +83,11 @@ it("ограничивает адрес возврата на трассу по�
       name: string,
       claim?: string,
       snow = false,
+      battle = false,
     ) => {
       const params = new URLSearchParams();
       if (snow) params.set("mode", "snow");
+      if (battle) params.set("battle", "1");
       if (claim) params.set("claim", claim);
       const target = "/race/" + (params.size ? "?" + params : "");
       const flow = await get(
@@ -846,6 +857,53 @@ it("ограничивает адрес возврата на трассу по�
           expect(at(ms / 1000).sideR).toBeGreaterThan(0.1);
         }
       },
+    );
+
+    it.each([
+      ["port", CITY_BATTLE, CITY_CONTACT, 1, 100736],
+      ["snow", SNOW_BATTLE, SNOW_CONTACT, 0, 63310],
+    ] as const)(
+      "проверяет бой %s, разделяет рейтинги, сохраняет результат после входа и передаёт режим в вызове",
+      async (name, version, classic, vehicle, ms) => {
+        const browser = await guest();
+        const snow = name === "snow";
+        const path = "/api/race/leaderboard?version=";
+        const setup = { version, vehicle, grid: true };
+        const id = await start(browser, true, setup);
+        const fixture = readFileSync(new URL("../rally/test/input/" + name + "-battle.txt", import.meta.url), "utf8").trim();
+        const endpoint = "/api/race/" + id + "/finish";
+        const old = await start(browser, true, { ...setup, version: classic });
+        expect((await post(browser, "/api/race/" + old + "/finish", {
+          version: classic, recording: fixture,
+        })).statusCode).toBe(400);
+        expect((await post(browser, endpoint, {
+          version, recording: "B".repeat(6800),
+        })).statusCode).toBe(400);
+        const result = await post(browser, endpoint, {
+          version, recording: fixture, place: 1, vehicle: 10, ms: 31000,
+        });
+        expect(result.json()).toMatchObject({ version, vehicle, ms, place: 3, saved: false });
+        expect((await get("",path+version)).json().total).toBe(0);
+        const signed=await login(browser,"CombatPilot"+version,id,snow,true);
+        const board = (await get(signed,path+version)).json();
+        expect(board.best).toMatchObject({id,vehicle,ms,mine:true,rank:1});
+        expect((await get(signed,path+classic)).json().total).toBe(0);
+        expect((await get(signed,path+classic+"&mine=1")).json().total).toBe(0);
+        expect((await get(signed,path+version+"&mine=1")).json().items).toHaveLength(1);
+        const account=(await get(signed,"/api/account")).json();
+        expect(account[snow?"snowBattleMs":"cityBattleMs"]).toBe(ms);
+        expect(account[snow?"raceBestMs":"cityBestMs"]).toBeNull();
+        const share=await post(signed,"/api/race/"+id+"/challenge");
+        const {token,url}=share.json();
+        const short=new URL(url).pathname;
+        const landing=await get("",short);
+        expect(landing.body).toContain("/race/?"+(snow?"mode=snow&amp;":"")+"battle=1&amp;challenge="+token);
+        expect((await get("",short+"/card")).json()).toMatchObject({city:!snow,battle:true,vehicle,ms});
+        expect((await get("","/api/race/challenges/"+token)).json()).toMatchObject({version,ms,vehicle});
+        const other=await guest();
+        const retry=await post(other,"/api/race/start",setup);
+        expect(retry.json().rivals).toEqual([]);
+      }
     );
 
     it("проверяет модель на старте и разделяет лучшие времена и повторы двух трасс", async () => {

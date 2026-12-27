@@ -70,7 +70,7 @@ dialog :is(button, a),
 #paused .label {
   letter-spacing: 0.13em;
 }
-:is(#closeBoard, #closeGarage, #closeCredits, #closeShare) {
+:is(#closeBoard, #closeGarage, #closeCredits, #closeShare, #leaveArmory) {
   display: grid;
   place-items: center;
   flex: none;
@@ -80,7 +80,7 @@ dialog :is(button, a),
   border: 1px solid var(--line);
   background: var(--base);
 }
-:is(#closeBoard, #closeGarage, #closeCredits, #closeShare) svg {
+:is(#closeBoard, #closeGarage, #closeCredits, #closeShare, #leaveArmory) svg {
   width: 22px;
 }
 :is(.panel, dialog) .secondary {

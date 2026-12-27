@@ -3,7 +3,7 @@ import { drivers, START, LENGTH, FINISH } from './plan.js';
 import { roadX, clamp } from './course.js';
 import { timeText } from './race.js';
 import { DISTANCE, LAP, LAPS, progress, road } from './circuit.js';
-import { city } from './mode.js';
+import { city, battle } from './mode.js';
 import { motors, motorRPM } from './motors.js';
 import { vehicles } from './vehicles.js';
 
@@ -26,7 +26,11 @@ const label = (id, text) => {
   const node = $(id);
   if (node.textContent !== String(text)) node.textContent = text;
 };
-const storageKey = city ? 'playne.aurora.4000.v8' : 'rally.severny.2400.v7';
+const storageKey = battle
+  ? 'playne.battle.' + (city ? 'city.v102' : 'snow.v101')
+  : city
+    ? 'playne.aurora.4000.v8'
+    : 'rally.severny.2400.v7';
 let best = 0;
 try {
   const stored = Number(localStorage.getItem(storageKey));
@@ -306,7 +310,11 @@ export function updateHud(race, countdown, touch) {
     label('ghostAction', countdown || g.finished ? '' : turn + pedal);
   }
   const signal =
-    countdown > 0 ? String(Math.ceil(countdown)) : race.time < (touch ? 0.7 : 0.95) ? 'Старт!' : '';
+    countdown > 0
+      ? String(Math.ceil(countdown))
+      : race.time < (race.battle ? 0.35 : touch ? 0.7 : 0.95)
+        ? 'Старт!'
+        : '';
   if (signal !== lastSignal) {
     lastSignal = signal;
     label('signal', signal);
