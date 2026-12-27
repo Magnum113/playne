@@ -18,6 +18,28 @@ CREATE TABLE IF NOT EXISTS playne_oauth_states (
  state_hash char(64) PRIMARY KEY, browser_hash char(64) NOT NULL, verifier text NOT NULL,
  return_path text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Ралли измеряется в миллисекундах и не участвует в общем зачёте по очкам.
+CREATE TABLE IF NOT EXISTS playne_race_runs (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ version integer NOT NULL,
+ owner_id uuid REFERENCES playne_users(id) ON DELETE CASCADE,
+ browser_hash char(64) NOT NULL,
+ started_at timestamptz NOT NULL DEFAULT now(),
+ completed_at timestamptz,
+ elapsed_ms integer CHECK (elapsed_ms BETWEEN 30000 AND 300000),
+ place smallint CHECK (place BETWEEN 1 AND 4),
+ peak_kmh smallint CHECK (peak_kmh BETWEEN 0 AND 500),
+ frames bytea,
+ CHECK (num_nonnulls(completed_at,elapsed_ms,place,peak_kmh,frames) IN (0,5))
+);
+CREATE INDEX IF NOT EXISTS playne_race_best
+ ON playne_race_runs(version,owner_id,elapsed_ms,completed_at,id)
+ WHERE owner_id IS NOT NULL AND completed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS playne_race_history
+ ON playne_race_runs(owner_id,version,completed_at DESC,id)
+ WHERE owner_id IS NOT NULL AND completed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS playne_race_expiry
+ ON playne_race_runs(started_at) WHERE owner_id IS NULL OR completed_at IS NULL;
 CREATE TABLE IF NOT EXISTS playne_games (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), browser_hash char(64) NOT NULL,
  owner_id uuid REFERENCES playne_users(id) ON DELETE CASCADE,

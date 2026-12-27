@@ -1,0 +1,65 @@
+import { build } from 'vite';
+import { resolve } from 'node:path';
+import { readFile, writeFile, readdir } from 'node:fs/promises';
+
+const licenses = (await readdir('src/assets')).filter((n) => n.endsWith('LICENSE.txt'));
+const credits = (
+  await Promise.all(
+    licenses.map(async (name) => name + '\n' + (await readFile('src/assets/' + name, 'utf8'))),
+  )
+).join('\n');
+if (!process.argv.includes('--offline')) {
+  const playne = process.argv.includes('--playne');
+  if (playne) process.env.VITE_PLAYNE_RACE = '1';
+  const outDir = resolve(import.meta.dirname, playne ? '../dist/race' : 'site');
+  await build({ build: { outDir } });
+  await writeFile(resolve(outDir, 'LICENSES.txt'), credits);
+  if (playne) {
+    const entry = resolve(outDir, 'index.html');
+    const page = await readFile(entry, 'utf8');
+    await writeFile(
+      entry,
+      page.replace(
+        '</head>',
+        `<link rel="canonical" href="https://playne.ru/race/" />
+    <meta property="og:url" content="https://playne.ru/race/" />
+    <meta property="og:title" content="Снежное ралли — Северный перевал | Playne" />
+    <meta property="og:description" content="Соревнуйтесь с призраками лучших пилотов на заснеженной трассе длиной 2,4 км." />
+    <meta property="og:site_name" content="Playne" />
+  </head>`,
+      ),
+    );
+  }
+}
+if (!process.argv.includes('--site')) {
+  // С теми же исходниками собираем автономную копию для file://.
+  const result = await build({
+    configFile: false,
+    root: 'src',
+    base: './',
+    logLevel: 'warn',
+    build: {
+      target: 'es2022',
+      write: false,
+      assetsInlineLimit: () => true,
+      modulePreload: false,
+      cssCodeSplit: false,
+      chunkSizeWarningLimit: 20000,
+      rolldownOptions: { output: { codeSplitting: false } },
+    },
+  });
+  const files = result.output;
+  const js = files.find((f) => f.type === 'chunk').code;
+  const css = files.find((f) => f.fileName.endsWith('.css')).source;
+  const page = files.find((f) => f.fileName === 'index.html').source;
+  const html = page
+    .replace(
+      /<script type="module"[^>]+><\/script>/,
+      () => '<script type="module">' + js.replace(/<\/script/gi, '<\\/script') + '</script>',
+    )
+    .replace(/<link rel="stylesheet"[^>]+>/, () => '<style>' + css + '</style>')
+    .replace('</body>', () => '<!--\n' + credits + '\n--></body>');
+  if (files.length !== 3 || !html.includes('<style>') || !html.includes('<script type="module">'))
+    throw Error('Проверьте состав автономной сборки');
+  await writeFile('index.html', html);
+}

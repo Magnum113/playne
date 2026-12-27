@@ -1,5 +1,6 @@
 import { registerMaloktoRoutes, maloktoDailyChallenge, findMaloktoRun } from "./malokto";
 import { registerPerceptionRoutes, perceptionDailyChallenge, findPerceptionRun, canClaimDailyPuzzle } from "./perception";
+import { registerRaceRoutes, claimRace, accountRaceBest } from "./race";
 import { registerFlowRoutes } from "./flow";
 import { FLOW_VERSION } from "../src/flow";
 import Fastify, { type FastifyRequest } from "fastify";
@@ -262,6 +263,7 @@ export async function buildApp(
       );
     }
   }
+  registerRaceRoutes(app, pool, browser, user, failure);
   await registerFlowRoutes(app, pool, browser, user, failure, config.origin);
   await registerEmailRoutes(app, pool, emailConfig, requireUser);
   await registerBrainRoutes(app, pool, owned, failure, browser, user);
@@ -507,6 +509,7 @@ export async function buildApp(
             "DELETE FROM playne_auth_sessions WHERE token_hash=$1",
             [hash(req.cookies.playne_session)],
           );
+        await claimRace(client, userId, flow.browser_hash, flow.return_path);
         const sid = token();
         await client.query(
           "INSERT INTO playne_auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '30 days')",
@@ -1889,6 +1892,7 @@ export async function buildApp(
     );
     return {
       user: u,
+      raceBestMs: await accountRaceBest(pool, u.id),
       best: best.rows.map((r) => ({ ...r, score: Number(r.score) })),
       history: rows.rows.map((r) => {
         const { answers, score_units, ...rest } = geoProjection(
@@ -1908,6 +1912,9 @@ export async function buildApp(
     return { ok: true };
   });
   async function cleanup() {
+    await pool.query(
+      "DELETE FROM playne_race_runs WHERE (owner_id IS NULL OR completed_at IS NULL) AND started_at < now() - interval '24 hours'",
+    );
     await pool.query("DELETE FROM playne_auth_sessions WHERE expires_at<now()");
     await pool.query("DELETE FROM playne_oauth_states WHERE expires_at<now()");
     await pool.query(

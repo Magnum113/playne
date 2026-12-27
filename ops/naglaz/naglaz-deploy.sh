@@ -262,6 +262,7 @@ validate_archive() {
     "$MAX_ARCHIVE_MEMBERS" <<'PY'
 import os
 import pathlib
+import re
 import resource
 import stat
 import sys
@@ -310,7 +311,7 @@ with tarfile.open(archive, mode="r:") as bundle:
             raise SystemExit("archive contains platform metadata")
         if member.isdir() and member.type != tarfile.DIRTYPE:
             raise SystemExit("archive contains a non-standard directory")
-        if member.isdir() and normalized not in {"api", "naglaz/account", "naglaz/leaderboard", "naglaz/privacy", "naglaz/terms", "naglaz", "naglaz/assets", "naglaz/art", "naglaz/art/flow", "naglaz/art/malokto", "naglaz/malokto", "naglaz/swarm", "naglaz/naglaz", "naglaz/circle", "naglaz/colorfle", "naglaz/geo", "naglaz/pressure", "naglaz/one-line", "naglaz/perception", "naglaz/brain", "naglaz/brain/flash", "naglaz/brain/rotate", "naglaz/brain/slide", "naglaz/brain/dispatch", "naglaz/guides/brain", "naglaz/design-system", "naglaz/guides", "naglaz/guides/naglaz", "naglaz/guides/perfect-circle", "naglaz/guides/colorfle", "naglaz/guides/geoguessr", "naglaz/guides/one-line"}:
+        if member.isdir() and normalized not in {"naglaz/race", "naglaz/race/assets", "api", "naglaz/account", "naglaz/leaderboard", "naglaz/privacy", "naglaz/terms", "naglaz", "naglaz/assets", "naglaz/art", "naglaz/art/flow", "naglaz/art/malokto", "naglaz/malokto", "naglaz/swarm", "naglaz/naglaz", "naglaz/circle", "naglaz/colorfle", "naglaz/geo", "naglaz/pressure", "naglaz/one-line", "naglaz/perception", "naglaz/brain", "naglaz/brain/flash", "naglaz/brain/rotate", "naglaz/brain/slide", "naglaz/brain/dispatch", "naglaz/guides/brain", "naglaz/design-system", "naglaz/guides", "naglaz/guides/naglaz", "naglaz/guides/perfect-circle", "naglaz/guides/colorfle", "naglaz/guides/geoguessr", "naglaz/guides/one-line"}:
             raise SystemExit("archive contains an unexpected directory")
         if member.isfile() and member.type not in {tarfile.REGTYPE, tarfile.AREGTYPE}:
             raise SystemExit("archive contains a sparse or non-standard regular file")
@@ -343,6 +344,18 @@ with tarfile.open(archive, mode="r:") as bundle:
     malokto_artwork = {
         "naglaz/art/malokto/cavern.webp", "naglaz/art/malokto/lantern.webp",
     } & regular_files.keys()
+    race_files = {
+        name for name in regular_files
+        if re.fullmatch(r"naglaz/race/assets/[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]{8}\.(?:js|css|woff2|webp|png|glb|hdr)", name)
+    }
+    race_pages = {"naglaz/race/index.html", "naglaz/race/LICENSES.txt"}
+    if race_files or race_pages.intersection(regular_files):
+        if not race_pages.issubset(regular_files) or not 1 <= len(race_files) <= 48:
+            raise SystemExit("invalid race release files")
+        for suffix in (".js", ".css", ".glb", ".hdr", ".woff2", ".webp"):
+            if not any(name.endswith(suffix) for name in race_files):
+                raise SystemExit("incomplete race release")
+        race_files |= race_pages
     if len(javascript) != 1 or len(stylesheets) != 1:
         raise SystemExit("archive must contain exactly one JavaScript and one CSS bundle")
     if len(artwork) > 64:
@@ -357,7 +370,7 @@ with tarfile.open(archive, mode="r:") as bundle:
     } & set(regular_files)
     if any(name.startswith("api/") for name in regular_files) and not {"api/server.cjs", "api/schema.sql"}.issubset(regular_files):
         raise SystemExit("archive is missing API release files")
-    allowed_files = required | optional_pages | set(javascript) | set(stylesheets) | set(artwork) | set(flow_artwork) | malokto_artwork
+    allowed_files = required | race_files | optional_pages | set(javascript) | set(stylesheets) | set(artwork) | set(flow_artwork) | malokto_artwork
     if set(regular_files) != allowed_files:
         raise SystemExit("archive contains an unexpected public file")
     for asset in javascript + stylesheets + artwork + flow_artwork:
@@ -527,7 +540,7 @@ health_check() {
   fi
 
   # Optional for compatibility with releases built before the SEO pages existed.
-  for public_path in malokto/index.html art/malokto/cavern.webp art/malokto/lantern.webp perception/index.html swarm/index.html brain/index.html brain/flash/index.html brain/rotate/index.html brain/slide/index.html brain/dispatch/index.html guides/brain/index.html design-system/index.html pressure/index.html one-line/index.html guides/one-line/index.html account/index.html leaderboard/index.html privacy/index.html terms/index.html geo/index.html robots.txt sitemap.xml guides/index.html guides/naglaz/index.html guides/perfect-circle/index.html guides/colorfle/index.html guides/geoguessr/index.html; do
+  for public_path in race/index.html malokto/index.html art/malokto/cavern.webp art/malokto/lantern.webp perception/index.html swarm/index.html brain/index.html brain/flash/index.html brain/rotate/index.html brain/slide/index.html brain/dispatch/index.html guides/brain/index.html design-system/index.html pressure/index.html one-line/index.html guides/one-line/index.html account/index.html leaderboard/index.html privacy/index.html terms/index.html geo/index.html robots.txt sitemap.xml guides/index.html guides/naglaz/index.html guides/perfect-circle/index.html guides/colorfle/index.html guides/geoguessr/index.html; do
     if [[ -f "$release_dir/naglaz/$public_path" ]]; then
       request_path="${public_path%index.html}"
       curl "${curl_options[@]}" --fail "https://playne.ru/$request_path" --output "$index_file" || return 1
@@ -544,6 +557,10 @@ health_check() {
     done
     (( api_ready == 1 )) || return 1
     grep -Fq "$(cat "$release_dir/REVISION")" "$index_file" || return 1
+    if [[ -f "$release_dir/naglaz/race/index.html" ]]; then
+      curl "${curl_options[@]}" --fail https://playne.ru/api/race/leaderboard --output "$index_file" || return 1
+      grep -Fq '"items":[' "$index_file" || return 1
+    fi
   fi
   root_result="$(curl "${curl_options[@]}" --output /dev/null \
     --write-out '%{http_code}|%{redirect_url}' https://www.playne.ru/)" || return 1

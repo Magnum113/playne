@@ -287,7 +287,7 @@ export default function AccountPage() {
             )}
             <section>
               <h2>Лучшие результаты в рейтинге</h2>
-              <AccountBests best={data?.best} />
+              <AccountBests best={data?.best} raceBestMs={data?.raceBestMs} />
             </section>
             <section className="community-panel">
               <h2>Последние сохранённые партии</h2>

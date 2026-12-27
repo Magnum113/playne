@@ -1,0 +1,328 @@
+// The cars: our own model, dirt and snow on it, lamps, and the snow the wheels throw. Every flake is a formula of the road already driven, so any second can be drawn on its own.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { A, V, U, dress, hash, clamp, LAKE } from './world.js';
+export const WR = 0.335,
+  WZ = [1.23, -1.27],
+  WX = 0.805;
+const CAKE = (
+  amount,
+) => `vec3 nl = normalize(vNL); vec2 uu = abs(nl.z) > max(abs(nl.x), abs(nl.y)) ? vL.xy : abs(nl.x) > abs(nl.y) ? vL.zy + 7.3 : vL.xz + 3.1; float f1 = fb(uu * 5.0 + 2.0), f2 = fb(uu * 26.0), f3 = fb(uu * 90.0); float rear = smoothstep(0.15, 0.85, nl.z) * (1.0 - smoothstep(0.50, 1.22, vL.y)), side = smoothstep(0.3, 0.9, abs(nl.x)) * (1.0 - smoothstep(0.20, 0.72, vL.y)) * 0.8, top = smoothstep(0.55, 0.95, nl.y) * (0.34 + 0.30 * step(vL.y, 0.7)), low = 1.0 - smoothstep(0.12, 0.42, vL.y);
+  float want = clamp(max(max(rear * 0.95, side), max(top, low * 0.85)), 0.0, 1.0) * ${amount.toFixed(2)}, cakeH = f1 * 0.62 + f2 * 0.30 + f3 * 0.08, cake = smoothstep(1.02 - want * 0.95, 1.16 - want * 0.95, cakeH + 0.30) * step(0.02, want), dust = clamp(want * 0.75 + 0.10, 0.0, 0.8) * (0.55 + 0.6 * f2); float run = fb(vec2(uu.x * 16.0, uu.y * 1.7)); dust *= 0.65 + 0.7 * run;
+  col = mix(col, vec3(0.52, 0.55, 0.60), dust * 0.55 * (1.0 - cake)); col = mix(col, vec3(0.86, 0.90, 0.95) * (0.86 + 0.2 * f2), cake); vec3 bx = normalize(cross(nW, vec3(0.31, 0.90, 0.20))), by = cross(nW, bx); float e = 0.004; vec2 gr = vec2(fb((uu + vec2(e, 0.0)) * 26.0) - f2, fb((uu + vec2(0.0, e)) * 26.0) - f2) / e * 0.022; nW = normalize(nW - (bx * gr.x + by * gr.y) * (0.25 * dust + cake));`;
+const P = {
+  paint: ['#ee7a10', 0.24, 0, 1],
+  white: ['#eceae4', 0.32, 0, 0.6],
+  black: ['#15161a', 0.58, 0, 0],
+  glass: ['#0a0f16', 0.05, 0, 1],
+  steel: ['#b4b8bd', 0.24, 1, 0],
+  dark: ['#0b0b0d', 0.92, 0, 0],
+  rubber: ['#17181a', 0.86, 0, 0],
+  rim: ['#e2dfd8', 0.36, 0.15, 0.3],
+  red: ['#a80f0b', 0.12, 0, 0.8],
+  amber: ['#d9730c', 0.12, 0, 0.8],
+  clear: ['#cdd2d6', 0.1, 0, 0.8],
+  flap: ['#d2cec4', 0.75, 0, 0],
+  ink: ['#101012', 0.5, 0, 0],
+  n56: ['#101012', 0.5, 0, 0],
+  n17: ['#101012', 0.5, 0, 0],
+  n08: ['#101012', 0.5, 0, 0],
+  n31: ['#101012', 0.5, 0, 0],
+  stud: ['#c9ccd0', 0.22, 1, 0],
+  tail: ['#ff2a1c', 0.3, 0, 0],
+  lamp: ['#fff3da', 0.2, 0, 0],
+};
+import { drivers } from './plan.js';
+export async function loadCar() {
+  const g = await new GLTFLoader().loadAsync(A('car.glb')),
+    parts = {};
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => {
+    if (o.isMesh) parts[o.name.replace(/\.\d+$/, '')] = o.geometry;
+  });
+  return parts;
+}
+export function makeCar(parts, paint, id, material) {
+  const root = new THREE.Group(),
+    wheels = [],
+    mats = [],
+    M = {};
+  const mat = (k) => {
+    if (material) return material(k);
+    if (M[k]) return M[k];
+    let [c, r, me, cc] = P[k];
+    if (k === 'paint') c = paint;
+    const m = new THREE.MeshPhysicalMaterial({
+      color: c,
+      metalness: me,
+      roughness: r,
+      clearcoat: cc,
+      clearcoatRoughness: 0.1,
+      ior: k === 'glass' ? 2.1 : 1.5,
+    });
+    m.userData = { r, me, cc, k, u: { rT: { value: r }, on: { value: 1 } } };
+    const lit =
+      k === 'tail'
+        ? 'glow += vec3(7.5, 0.30, 0.12) * on * (1.0 - 0.75 * cake);'
+        : k === 'lamp'
+          ? 'glow += vec3(6.0, 5.2, 4.0) * on;'
+          : k === 'red'
+            ? 'glow += vec3(0.55, 0.018, 0.010) * on * (1.0 - cake);'
+            : '';
+    dress(m, {
+      key: 'car_' + k,
+      vary: 'varying vec3 vL, vNL;',
+      varyF: 'varying vec3 vL, vNL; uniform float rT, on;',
+      vert: 'vL = transformed; vNL = objectNormal;',
+      frag: `${k === 'glass' ? CAKE(0.4) : k === 'paint' ? CAKE(0.42) + 'float fk = h21(floor(uu * 900.0)); col *= 0.93 + 0.16 * fk;' : k === 'dark' || k === 'stud' ? 'float cake = 0.0, dust = 0.0;' : k === 'rubber' ? 'vec3 nl = vNL; float cake = 0.0, dust = 0.0; float ff = fb(vL.xz * 34.0 + vL.y * 21.0); float rr = length(vL.xz); cake = smoothstep(0.42, 0.62, ff + 0.18 * (1.0 - smoothstep(0.300, 0.327, rr))) * 0.9; col = mix(col, vec3(0.80, 0.84, 0.90), cake);' : /^(white|n\d+)$/.test(k) ? CAKE(0.22) : CAKE(0.42)} rough = mix(0.5, mix(rT, 0.85, max(cake, dust * 0.6)), 1.0); ${lit}`,
+    });
+    mats.push(m);
+    return (M[k] = m);
+  };
+  for (const k in parts) {
+    const [w, m] = k.split('_');
+    if (w !== 'car') continue;
+    const o = new THREE.Mesh(parts[k], mat(m));
+    if (/^n\d+$/.test(m) && m !== 'n' + drivers[id].number) continue;
+    o.castShadow = m !== 'glass';
+    o.receiveShadow = true;
+    root.add(o);
+  }
+  for (const z of WZ)
+    for (const s of [1, -1]) {
+      const w = new THREE.Group(),
+        i = new THREE.Group();
+      for (const k in parts) {
+        const [a, m] = k.split('_');
+        if (a !== 'wheel') continue;
+        const o = new THREE.Mesh(parts[k], mat(m));
+        o.castShadow = o.receiveShadow = true;
+        i.add(o);
+      }
+      i.rotation.z = (-s * Math.PI) / 2;
+      const spin = new THREE.Group();
+      spin.add(i);
+      w.add(spin);
+      w.position.set(s * WX, WR, z);
+      w.userData = { s, z, spin };
+      root.add(w);
+      wheels.push(w);
+    }
+  root.traverse((o) => {
+    o.frustumCulled = false;
+  });
+  return { root, wheels, mats, id };
+}
+// puts a car where the race says it is
+export function place(c, p) {
+  const m = c.root.matrix;
+  m.makeRotationFromEuler(new THREE.Euler(p.p, -p.h, p.q, 'YXZ'));
+  m.setPosition(p.x, p.y - 0.012, p.z);
+  c.root.matrixAutoUpdate = false;
+  const drop = clamp(p.gy - p.y, -0.13, 0.07);
+  for (const w of c.wheels) {
+    w.rotation.y = w.userData.z < 0 ? -p.st * 1.6 : 0;
+    w.userData.spin.rotation.x = -p.dist / WR;
+    w.position.y = WR + drop;
+  }
+  c.root.updateMatrixWorld(true);
+}
+// ---------------------------------------------------------------- snow from the wheels
+export function spray(scene) {
+  const N = 16000,
+    g = new THREE.InstancedBufferGeometry(),
+    q = new THREE.PlaneGeometry(1, 1);
+  g.index = q.index;
+  g.setAttribute('position', q.attributes.position);
+  g.setAttribute('uv', q.attributes.uv);
+  const A = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4),
+    B = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4),
+    C = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
+  g.setAttribute('a', A);
+  g.setAttribute('b', B);
+  g.setAttribute('c', C);
+  const m = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        sunD: U.sunD,
+        sunC: U.sunC,
+        dim: { value: 1 },
+        lampP: { value: V(0, 0, 0) },
+        lampD: { value: V(0, 0, -1) },
+        lampK: { value: 0 },
+      },
+      vertexShader:
+        'attribute vec4 a, b; attribute vec3 c; varying vec2 vU; varying vec4 vB; varying vec3 vW; void main() { vU = uv; vB = b; vec4 p = viewMatrix * vec4(a.xyz, 1.0); vec2 q = position.xy; if (b.w > 0.5 && b.w < 1.5) { vec3 v = (viewMatrix * vec4(c, 0.0)).xyz; vec2 d = v.xy; float l = length(d); d = l > 0.01 ? d / l : vec2(1.0, 0.0); q = d * q.x * (1.0 + min(l * 0.25, 2.2)) + vec2(-d.y, d.x) * q.y; } else { float k = cos(b.y), s = sin(b.y); q = mat2(k, s, -s, k) * q; } p.xy += q * a.w; vW = a.xyz; gl_Position = projectionMatrix * p; }',
+      fragmentShader: `varying vec2 vU; varying vec4 vB; varying vec3 vW; uniform vec3 sunD, sunC, lampP, lampD; uniform float dim, lampK; float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+    void main() { vec2 q = vU * 2.0 - 1.0; float r = length(q); vec3 v = normalize(vW - cameraPosition); float back = pow(max(dot(v, sunD), 0.0), 5.0); vec3 amb = vec3(0.60, 0.70, 0.86) * dim, su = vec3(3.2, 2.7, 2.3) * dim; vec3 lr = vW - lampP; float ld = length(lr); vec3 lamp = vec3(1.0, 0.86, 0.66) * lampK * smoothstep(0.86, 0.97, dot(lr / ld, lampD)) / (1.0 + 0.05 * ld * ld);
+      if (vB.w > 1.5) { float e = 0.80 + 0.25 * vn(vU * 4.0 + vB.z * 19.0); float a = smoothstep(e, e - 0.18, r); vec3 nn = normalize(vec3(q, sqrt(max(1.0 - r * r, 0.05)))); float up = 0.5 + 0.5 * nn.y, rim = pow(r, 3.0) * back; gl_FragColor = vec4((amb * (0.45 + 0.9 * up) + su * (0.10 + rim) + lamp) * (0.75 + 0.4 * vn(vU * 9.0 + vB.z)), a * vB.x); return; }
+      if (vB.w > 0.5) { float a = smoothstep(1.0, 0.45, r) * vB.x; gl_FragColor = vec4(amb * 1.25 + su * (0.12 + 0.9 * back) + lamp, a); return; }
+      float body = vn(vU * 2.6 + vB.z * 31.0) * 0.6 + vn(vU * 6.0 + vB.z * 17.0) * 0.4, grain = smoothstep(0.52, 0.86, vn(vU * 34.0 + vB.z * 7.0) * 0.65 + 0.35 * vn(vU * 71.0 + vB.z * 3.0)), a = smoothstep(1.0, 0.30, r + (body - 0.5) * 1.3) * smoothstep(0.32, 0.70, body + 0.15 * (1.0 - r)); a *= (0.16 + 1.25 * grain) * vB.x; gl_FragColor = vec4(amb * (0.85 + 0.6 * body) + su * (0.12 + 0.85 * back) * (0.4 + 0.9 * body) + lamp, clamp(a, 0.0, 1.0)); }`,
+    }),
+    o = new THREE.Mesh(g, m);
+  o.frustumCulled = false;
+  o.renderOrder = 10;
+  scene.add(o);
+  const p = V(0, 0, 0);
+  // race(i, t) = car i at second t; lands = [[second, car, how hard], ...]; k = share of the flakes (1 = film)
+  return {
+    o,
+    m,
+    set(race, cars, t, cam, k = 1, lands = []) {
+      const L = [];
+      const put = (c, id, r, a, life, kind, x0, y0, z0, vx, vy, vz, size, al) => {
+        const drag = kind === 0 ? 3.4 : kind === 1 ? 1.3 : 0.5,
+          gr = kind === 0 ? 1.9 : 9.8,
+          q = (1 - Math.exp(-drag * a)) / drag;
+        p.set(x0 + vx * q, y0 + vy * q - 0.5 * gr * a * a, z0 + vz * q);
+        if (p.y < y0 - 0.12) return;
+        const e = Math.exp(-drag * a);
+        const d2 = p.distanceToSquared(cam);
+        if (d2 < 2.2) return;
+        L.push([
+          d2,
+          p.x,
+          p.y,
+          p.z,
+          size,
+          al,
+          r(7) * 6.28 + a * (kind === 2 ? 14 : 2) * (r(8) - 0.5),
+          r(5),
+          kind,
+          vx * e - c.vx * 0.85,
+          vy * e - gr * a,
+          vz * e - c.vz * 0.85,
+        ]);
+      };
+      for (let ci = 0; ci < cars; ci++) {
+        const now = race(ci, t);
+        if (!now || now.z > cam.z + 6) continue;
+        const far = Math.max(1, Math.hypot(now.x - cam.x, now.z - cam.z) / 14),
+          cv = { vx: Math.sin(now.h) * now.v, vz: -Math.cos(now.h) * now.v };
+        const jobs = [
+          [0, 330 / far, 0.85],
+          [1, 1150 / far, 0.6],
+          [2, 120 / far, 0.62],
+        ];
+        for (let w = 0; w < 4; w++)
+          for (const [kind, rate0, life] of jobs) {
+            const rate = rate0 * k * (w < 2 ? 1 : 0.45),
+              i1 = Math.floor(t * rate),
+              n = Math.floor(life * rate);
+            for (let i = i1 - n; i <= i1; i++) {
+              const id = i * 7 + w * 3 + ci * 1009 + kind * 511,
+                r = (q) => hash(id * 1.37 + q * 17.7),
+                tb = (i + 0.3 * r(9)) / rate,
+                a = t - tb;
+              if (a < 0 || a > life) continue;
+              const q = race(ci, tb);
+              if (!q || q.v < 1 || q.y - q.gy > 0.1) continue;
+              const s = -q.z,
+                ice = s > LAKE.a && s < LAKE.b;
+              if (ice && r(12) > 0.35) continue;
+              const rear = w < 2,
+                h = q.h,
+                sx = (w % 2 ? -1 : 1) * WX + (r(1) - 0.5) * 0.24,
+                sz = rear ? WZ[0] : WZ[1],
+                fx = Math.sin(h),
+                fz = -Math.cos(h),
+                rx = Math.cos(h),
+                rz = Math.sin(h),
+                slide = Math.min(1, Math.abs(q.sl) * 7),
+                x0 = q.x + fx * -sz + rx * sx,
+                z0 = q.z + fz * -sz + rz * sx,
+                y0 = q.gy - 0.02,
+                f = a / life;
+              const fwd =
+                  q.v *
+                  (kind === 0 ? 0.62 + 0.22 * r(2) : kind === 1 ? 0.5 + 0.32 * r(2) : 0.45 + 0.35 * r(2)),
+                up =
+                  kind === 0
+                    ? 0.6 + 2.6 * r(3) ** 1.6
+                    : kind === 1
+                      ? 0.8 + 5.2 * r(3) ** 1.9
+                      : 1.2 + 4.0 * r(3) ** 1.4,
+                sd =
+                  (r(4) - 0.5) * (kind === 1 ? 4.2 : 2.6) +
+                  (w % 2 ? -1 : 1) * 0.8 -
+                  Math.sign(q.sl) * slide * 8 * r(5);
+
+              put(
+                cv,
+                id,
+                r,
+                a,
+                life,
+                kind,
+                x0,
+                y0 + 0.04,
+                z0,
+                fx * fwd + rx * sd,
+                up,
+                fz * fwd + rz * sd,
+                kind === 0
+                  ? (0.14 + 1.05 * f + 0.14 * r(6)) * (rear ? 1 : 0.7) * Math.sqrt(far)
+                  : kind === 1
+                    ? (0.012 + 0.034 * r(6) ** 3) * Math.min(2.4, far)
+                    : (0.018 + 0.075 * r(6) ** 4) * Math.min(2, far),
+                kind === 0
+                  ? Math.min(1, a / 0.03) * (1 - f) ** 1.2 * (rear ? 0.62 : 0.25) * (0.5 + 0.8 * r(8))
+                  : kind === 1
+                    ? 0.95 * (1 - f ** 4)
+                    : 1,
+              );
+            }
+          }
+        for (const [tl, cl, hard] of lands) {
+          const a = t - tl;
+          if (cl !== ci || a < 0 || a > 1.1) continue;
+          const q = race(ci, tl),
+            n = Math.floor((900 * k * Math.min(1, hard / 5)) / far);
+          for (let i = 0; i < n; i++) {
+            const id = i * 13 + tl * 7919 + ci,
+              r = (z) => hash(id * 1.71 + z * 13.3),
+              kind = i % 9 < 2 ? 0 : i % 9 < 7 ? 1 : 2,
+              life = 0.55 + 0.5 * r(1);
+            if (a > life) continue;
+            const th = r(2) * 6.28,
+              sp = 2 + 5 * r(3),
+              sx = (i % 2 ? 1 : -1) * WX,
+              sz = i % 4 < 2 ? WZ[0] : WZ[1],
+              fx = Math.sin(q.h),
+              fz = -Math.cos(q.h),
+              f = a / life;
+            put(
+              cv,
+              id,
+              r,
+              a,
+              life,
+              kind,
+              q.x - fx * sz + Math.cos(q.h) * sx,
+              q.gy + 0.03,
+              q.z - fz * sz + Math.sin(q.h) * sx,
+              fx * q.v * (0.6 + 0.3 * r(4)) + Math.cos(th) * sp,
+              1 + 4.5 * r(6) ** 1.5,
+              fz * q.v * (0.6 + 0.3 * r(4)) + Math.sin(th) * sp,
+              kind === 0 ? 0.3 + 1.5 * f : kind === 1 ? 0.014 + 0.04 * r(5) ** 3 : 0.02 + 0.09 * r(5) ** 3,
+              kind === 0 ? 0.6 * (1 - f) : 0.95,
+            );
+          }
+        }
+      }
+      L.sort((a, b) => b[0] - a[0]);
+      const n = Math.min(N, L.length),
+        off = L.length - n;
+      for (let i = 0; i < n; i++) {
+        const e = L[i + off];
+        A.setXYZW(i, e[1], e[2], e[3], e[4]);
+        B.setXYZW(i, e[5], e[6], e[7], e[8]);
+        C.setXYZ(i, e[9], e[10], e[11]);
+      }
+      g.instanceCount = n;
+      A.needsUpdate = B.needsUpdate = C.needsUpdate = true;
+      return n;
+    },
+  };
+}

@@ -409,6 +409,8 @@ export function initialNickname(profile: any) {
   }
 }
 export function safeReturn(value: unknown) {
+  if (value === "/race" || value === "/race/") return "/race/";
+  if (typeof value === "string" && /^\/race\/\?claim=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) return value;
   if (
     typeof value !== "string" ||
     !/^\/(?:account|naglaz|circle|colorfle|geo|pressure|swarm|perception|malokto|line|one-line|brain\/(?:flash|rotate|slide|dispatch)|leaderboard)\/(?:\?[^#]*)?$/.test(

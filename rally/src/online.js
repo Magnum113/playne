@@ -1,0 +1,292 @@
+import { timeText } from './race.js';
+import { VERSION, MAX_TICKS, encodeInput, ghostTrack } from './replay.js';
+import { setAccountRecord } from './hud.js';
+
+const $ = (id) => document.getElementById(id);
+const enabled = import.meta.env.VITE_PLAYNE_RACE === '1' && location.protocol !== 'file:';
+const clock = (ms) => timeText(ms / 1000);
+const login = (id) =>
+  '/api/auth/yandex/start?return=' + encodeURIComponent('/race/' + (id ? '?claim=' + id : ''));
+const board = $('board');
+const route = new URL(location.href);
+const shortDate = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+function node(tag, value) {
+  const item = document.createElement(tag);
+  item.textContent = value;
+  return item;
+}
+
+async function request(path, data) {
+  const res = await fetch('/api/race/' + path, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+    ...(data
+      ? {
+          method: 'POST',
+          keepalive: path.endsWith('/finish'),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: VERSION, ...data }),
+        }
+      : {}),
+  });
+  const result = await res.json();
+  if (!res.ok) throw Object.assign(new Error(result.error), { status: res.status });
+  if (result.version !== undefined && result.version !== VERSION)
+    throw Object.assign(new Error('Трасса обновилась. Перезагрузите игру.'), { status: 409 });
+  return result;
+}
+
+export function createOnline(menu) {
+  if (!enabled) return { start() {}, finish() {}, ready() {}, record() {} };
+  const profile = $('profile'),
+    account = $('boardAccount'),
+    notice = $('boardNotice');
+  const list = $('leaderList'),
+    mine = $('myRank'),
+    pages = $('pages');
+  let selected = null,
+    page = 1,
+    historyMode = false,
+    change = 0,
+    lastRun,
+    guestResult;
+  document.body.classList.add('online');
+  $('leaders').hidden = $('saved').hidden = profile.hidden = false;
+  function accountView(nickname, best) {
+    const href = nickname ? '/account/' : login(guestResult);
+    profile.href = account.href = href;
+    profile.title = nickname ? 'Кабинет Playne · ' + nickname : 'Войти в Playne через Яндекс ID';
+    profile.setAttribute('aria-label', profile.title);
+    profile.querySelector('span').textContent = nickname || 'Войти';
+    profile.classList.toggle('signed', !!nickname);
+    profile.dataset.initials =
+      nickname
+        ?.trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => Array.from(w)[0])
+        .join('')
+        .toUpperCase() || '';
+    account.textContent = nickname
+      ? nickname + ' · Playne ↗'
+      : guestResult
+        ? 'Войти и сохранить заезд'
+        : 'Войти через Яндекс ID';
+    board.querySelector('.tabs').hidden = !nickname;
+    if (best !== undefined) setAccountRecord(nickname, best?.ms);
+  }
+  accountView(null);
+  const initial = request('leaderboard')
+    .then((data) => {
+      accountView(data.nickname, data.best);
+      return data;
+    })
+    .catch(() => null);
+
+  function choose(ghost) {
+    selected = ghost;
+    $('picked').hidden = $('noGhost').hidden = !ghost;
+    document.querySelector('.facts').hidden = !!ghost;
+    $('opponent').textContent = ghost?.nickname || '';
+    $('targetTime').textContent = ghost ? clock(ghost.ms) : '';
+    if (board.open) board.close();
+    if (document.body.dataset.state === 'finished') menu();
+  }
+  $('removeOpponent').onclick = $('noGhost').onclick = () => choose(null);
+
+  function problem(message, retry) {
+    const button = node('button', 'Повторить');
+    button.onclick = retry;
+    notice.replaceChildren(node('span', message), button);
+  }
+  async function pick(entry, button) {
+    const turn = ++change;
+    const label = button.textContent;
+    button.textContent = 'Загрузка…';
+    button.disabled = true;
+    try {
+      const result = await request(entry.id + '/ghost');
+      if (turn !== change || !board.open) return;
+      const bytes = Uint8Array.from(atob(result.frames), (ch) => ch.charCodeAt(0));
+      const at = ghostTrack(new Float32Array(bytes.buffer), result.ms);
+      choose({ id: entry.id, nickname: result.nickname, ms: result.ms, at });
+    } catch (error) {
+      if (turn !== change) return;
+      problem(
+        error.status === 404 ? 'Рекорд обновился. Выберите новый заезд.' : 'Не удалось загрузить повтор.',
+        () => load(),
+      );
+      $('entries').scrollTop = 0;
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
+  function row(entry, ordinal) {
+    const el = document.createElement('li');
+    el.className = 'driver' + (entry.mine ? ' own' : '');
+    const name = node('span', historyMode ? shortDate.format(new Date(entry.date)) : entry.nickname);
+    name.title = name.textContent;
+    const details = node('div', '');
+    details.append(
+      name,
+      node(
+        'small',
+        (historyMode ? entry.place + ' место · ' : entry.mine ? 'Вы · ' : '') + entry.peak + ' км/ч',
+      ),
+    );
+    const button = node('button', entry.id === selected?.id ? 'Выбран' : 'Выбрать');
+    button.setAttribute('aria-label', 'Выбрать призрака · ' + name.textContent + ' · ' + clock(entry.ms));
+    button.onclick = () => pick(entry, button);
+    el.append(node('b', historyMode ? ordinal : entry.rank), details, node('time', clock(entry.ms)), button);
+    return el;
+  }
+
+  async function load(nextPage = page, personal = historyMode) {
+    const turn = ++change;
+    page = nextPage;
+    historyMode = personal;
+    $('publicBoard').setAttribute('aria-pressed', String(!personal));
+    $('myBoard').setAttribute('aria-pressed', String(personal));
+    list.replaceChildren();
+    mine.replaceChildren();
+    pages.hidden = true;
+    notice.textContent = 'Загрузка…';
+    $('boardHint').textContent = personal
+      ? 'Выберите заезд, чтобы посоревноваться со своим призраком.'
+      : 'Выберите соперника. Его призрак повторит лучший заезд, не мешая вам на трассе.';
+    try {
+      const data = await request('leaderboard?page=' + page + (personal ? '&mine=1' : ''));
+      if (turn !== change || !board.open) return;
+      accountView(data.nickname, data.best);
+      if (data.items.length === 0 && page > 1) return load(1);
+      const n = Math.ceil(data.total / data.pageSize);
+      if (n > 1) {
+        pages.hidden = false;
+        $('pageNumber').textContent = page + ' / ' + n;
+        $('prev').disabled = page <= 1;
+        $('next').disabled = page >= n;
+      }
+      notice.textContent = '';
+      data.items.forEach((entry, index) =>
+        list.append(row(entry, data.total - (page - 1) * data.pageSize - index)),
+      );
+      if (!data.items.length) {
+        const title = personal ? 'Ваших заездов пока нет' : 'Первое место свободно';
+        const explanation = data.nickname
+          ? 'Завершите гонку, и ваше время появится здесь.'
+          : 'Войдите в Playne и пройдите трассу, чтобы записать первый результат.';
+        notice.replaceChildren(node('b', title), node('span', explanation));
+      }
+      if (!personal && data.best && !data.items.some((e) => e.mine)) {
+        mine.append(node('small', 'Ваш рекорд'), row(data.best));
+      }
+      $('entries').scrollTop = 0;
+    } catch (error) {
+      if (turn !== change) return;
+      if (error.status === 401 && personal) return load(1, false);
+      problem(error.status === 409 ? error.message : 'Таблица не загрузилась. Проверьте подключение.', () =>
+        load(),
+      );
+    }
+  }
+  function open(personal = false) {
+    if (board.open || !['menu', 'finished'].includes(document.body.dataset.state)) return;
+    board.showModal();
+    load(1, personal);
+  }
+  $('leaders').onclick = $('afterLeaders').onclick = () => open();
+  $('prev').onclick = () => load(page - 1);
+  $('next').onclick = () => load(page + 1);
+  $('publicBoard').onclick = () => load(1, false);
+  $('myBoard').onclick = () => load(1, true);
+  $('closeBoard').onclick = () => board.close();
+  board.addEventListener('close', () => {
+    change++;
+  });
+  board.addEventListener('click', (e) => {
+    if (e.target !== board) return;
+    const { left, right, top, bottom } = board.getBoundingClientRect();
+    if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) board.close();
+  });
+
+  async function ready() {
+    const data = await initial;
+    const claim = route.searchParams.get('claim');
+    const auth = route.searchParams.get('auth');
+    if (auth || route.hash === '#leaders' || route.hash === '#history') {
+      history.replaceState(null, '', route.pathname);
+      if (auth === 'cancelled' && claim) {
+        guestResult = claim;
+        accountView(null);
+      }
+      if ((auth === 'success' && claim && data?.nickname) || route.hash === '#history') open(true);
+      else if (route.hash === '#leaders' || (claim && auth === 'cancelled')) open();
+    }
+  }
+
+  function start(race) {
+    const run = { record: '', attempt: null };
+    lastRun = run;
+    race.ghost = selected;
+    race.ghostPose = selected?.at(0);
+    run.attempt = initial.then(() => request('start', {})).catch((error) => ({ error }));
+  }
+  function record(input, recover) {
+    if (lastRun.record.length <= MAX_TICKS) lastRun.record += encodeInput(input, recover);
+  }
+
+  async function finish(race) {
+    const run = lastRun;
+    const status = $('saveStatus');
+    status.textContent = 'Проверяем заезд…';
+    if (run.record.length > MAX_TICKS) {
+      status.textContent = 'В рейтинг попадают заезды до 5 минут.';
+      return;
+    }
+    const attempt = await run.attempt;
+    if (!attempt.id) {
+      if (run !== lastRun) return;
+      status.textContent =
+        attempt.error?.status === 409 ? attempt.error.message : 'Нет связи на старте. Заезд вне зачёта.';
+      return;
+    }
+    try {
+      const result = await request(attempt.id + '/finish', { recording: run.record });
+      if (run !== lastRun) return;
+      if (result.saved) {
+        guestResult = null;
+        accountView(result.best.nickname, result.best);
+        status.textContent = 'Сохранено · ' + result.best.rank + ' место в Playne';
+      } else {
+        guestResult = result.id;
+        accountView(null);
+        const save = node('a', 'Войти и сохранить заезд');
+        save.href = login(guestResult);
+        status.replaceChildren(save);
+      }
+    } catch (error) {
+      if (run !== lastRun) return;
+      if (error.status === 404) {
+        status.textContent = 'Сессия изменилась. Этот заезд вне зачёта.';
+        return;
+      }
+      if (error.status === 422 || error.status === 409 || error.status === 410) {
+        status.textContent = error.message;
+        return;
+      }
+      const retry = node('button', 'Повторить сохранение');
+      retry.onclick = () => finish(race);
+      status.replaceChildren(node('span', 'Заезд не сохранён. '), retry);
+    }
+  }
+  return { start, record, finish, ready };
+}

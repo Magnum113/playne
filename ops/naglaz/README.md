@@ -59,6 +59,12 @@ Yandex Metrika domains. The Metrika counter `112711950` accepts only
 - `playne-db-backup.timer` creates daily private database dumps with 14-day retention.
 - Nginx is shared host infrastructure; Playne has its own domain, site configuration and TLS certificate.
 
+## Снежное ралли
+
+Корневая сборка npm включает проект `rally`. Страница Three.js находится в `dist/race/`, ресурсы с хешами находятся в `dist/race/assets/`. Валидатор архива проверяет эту папку и типы файлов отдельно. Nginx перенаправляет `/race` на `/race/` и может отдать из прошлого релиза ресурсы, на которые ещё ссылается открытая страница.
+
+Игра использует сессию Playne и собственный рейтинг по времени `/api/race/leaderboard`. Для других пользователей открыт один лучший повтор на аккаунт. Тесты авторизации используют отдельную схему PostgreSQL и имитацию ответа Яндекса. Проверка готовности релиза только читает рейтинг.
+
 ## Page-copy services (Destroy Any Website)
 
 The prerendered HTML includes the compiled CSS in a `style[data-playne-styles]`

@@ -219,6 +219,7 @@ function ScoreLeaderboardPage() {
                 {name}
               </button>
             ))}
+          <a className="rank-race" href="/race/#leaders">Снежное ралли ↗</a>
         </div>
         {brainSelected && (
           <div

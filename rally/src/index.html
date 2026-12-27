@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a1422" />
+    <title>Снежное ралли — Северный перевал</title>
+    <meta
+      name="description"
+      content="Гонка на 2,4 км по заснеженному перевалу. Выберите соперника из таблицы лидеров и сравните свой заезд с его призраком."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23ff711d'/%3E%3Cpath d='M4 47L29 10l11 16 6-7 16 28H50l-5-10-6 7-10-15-12 18Z' fill='%23111c29'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./online.css" />
+  </head>
+  <body data-state="loading">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      width="0"
+      height="0"
+      style="position: absolute"
+    >
+      <symbol id="mount" viewBox="0 0 68 38">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M0 37 28 1l11 14L49 4l19 33H55l-7-15-9 10L28 17 13 37zm19 0 9-12 9 12z"
+        />
+      </symbol>
+      <symbol id="sound" viewBox="0 0 24 24">
+        <path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
+      </symbol>
+      <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m-6 0 6-6" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" /></symbol>
+      <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5" /></symbol>
+      <symbol id="pauseIcon" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M5 4h5v16H5zM14 4h5v16h-5z" />
+      </symbol>
+      <symbol id="resetIcon" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.6 6" /></symbol>
+      <symbol id="route" viewBox="0 0 24 24">
+        <circle cx="5" cy="18" r="2.5" />
+        <circle cx="19" cy="6" r="2.5" />
+        <path d="M7.5 18H17a3 3 0 0 0 0-6H7a3 3 0 0 1 0-6h9.5" />
+      </symbol>
+      <symbol id="drivers" viewBox="0 0 24 24">
+        <circle cx="9" cy="7" r="3.6" />
+        <path d="M2 20v-1a7 5 0 0 1 14 0v1M16 4a3.5 3.5 0 0 1 0 7m2 3a5 5 0 0 1 4 5v1" />
+      </symbol>
+      <symbol id="flake" viewBox="0 0 24 24">
+        <path
+          d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 3l3 3 3-3M9 21l3-3 3 3M3 10l4-1-1-4m15 9-4 1 1 4M6 19l1-4-4-1M18 5l-1 4 4 1"
+        />
+      </symbol>
+      <symbol id="cup" viewBox="0 0 24 24">
+        <path d="M6 4h12v5c0 4-2.8 7-6 7s-6-3-6-7zM6 6H2c0 4 1 6 5 6m11-6h4c0 4-1 6-5 6m-5 4v5m-4 0h8" />
+      </symbol>
+      <symbol id="go" viewBox="0 0 32 22">
+        <path stroke="none" fill="currentColor" d="M0 1h7l9 10-9 10H0l9-10zm13 0h7l9 10-9 10h-7l9-10z" />
+      </symbol>
+      <symbol id="flag" viewBox="0 0 24 24">
+        <path d="M4 22V4h16v12H4" />
+        <path
+          stroke="none"
+          fill="currentColor"
+          d="M4 4h4v4H4zm8 0h4v4h-4zM8 8h4v4H8zm8 0h4v4h-4zM4 12h4v4H4zm8 0h4v4h-4z"
+        />
+      </symbol>
+      <symbol id="clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="14" r="8" />
+        <path d="M12 6V2m-3 0h6m4 6 2-2m-9 4v4l2 1" />
+      </symbol>
+      <symbol id="person" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 7 0 0 1 16 0" />
+      </symbol>
+      <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+      <symbol id="ghostIcon" viewBox="0 0 24 24">
+        <path d="M4 21V10a8 8 0 0 1 16 0v11l-4-3-4 3-4-3z" />
+        <path d="M9 10v2m6-2v2" stroke-width="2.5" />
+      </symbol>
+      <symbol id="turn" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" stroke-width="3" /></symbol>
+    </svg>
+    <canvas id="stage" aria-label="Гонка на заснеженной трассе"></canvas>
+    <div class="shade"></div>
+    <section id="loading" class="center">
+      <svg class="mount"><use href="#mount" /></svg>
+      <h2>Снежное ралли</h2>
+      <div class="loadingTrack"><i id="loadingBar"></i></div>
+      <span id="loadingStatus" role="status">Подготовка трассы</span>
+      <button id="retry" hidden>Повторить</button>
+    </section>
+    <nav id="actions" aria-label="Управление игрой">
+      <a class="profile" id="profile" hidden
+        ><svg><use href="#person" /></svg><span></span
+      ></a>
+      <button id="recover" title="На трассу (R)" aria-label="Вернуться на трассу">
+        <svg><use href="#resetIcon" /></svg>
+      </button>
+      <button id="volume" title="Выключить звук (M)" aria-label="Выключить звук">
+        <svg><use href="#sound" /></svg>
+      </button>
+      <button id="full" title="На весь экран (F)" aria-label="На весь экран">
+        <svg><use href="#expand" /></svg>
+      </button>
+      <button id="pause" title="Пауза (Esc)" aria-label="Пауза">
+        <svg><use href="#pauseIcon" /></svg>
+      </button>
+    </nav>
+    <header id="course">
+      <svg class="mount"><use href="#mount" /></svg>Северный перевал
+    </header>
+    <section id="menu">
+      <div class="intro">
+        <h1>
+          Снежное<span>Ралли<i class="checks"></i></span>
+        </h1>
+        <div class="facts">
+          <span
+            ><svg><use href="#route" /></svg>2,4 км</span
+          >
+          <span
+            ><svg><use href="#drivers" /></svg>4 пилота</span
+          >
+          <span
+            ><svg><use href="#flake" /></svg>Снег и лёд</span
+          >
+        </div>
+        <div class="picked" id="picked" hidden>
+          <svg><use href="#ghostIcon" /></svg>
+          <span id="opponent"></span>
+          <time id="targetTime"></time>
+          <button id="removeOpponent" aria-label="Убрать призрака">
+            <svg><use href="#cross" /></svg>
+          </button>
+        </div>
+        <div class="launch">
+          <button class="primary" id="start">
+            <span>Начать гонку</span><svg><use href="#go" /></svg>
+          </button>
+          <button class="secondary" id="leaders" aria-label="Таблица лидеров" hidden>
+            <svg><use href="#cup" /></svg>Лидеры
+          </button>
+        </div>
+      </div>
+      <div class="best">
+        <svg><use href="#cup" /></svg>
+        <div><span id="recordLabel">Личный рекорд</span><b id="record">--:--.---</b></div>
+      </div>
+    </section>
+    <div class="help">
+      <span><kbd>W</kbd> Газ</span><span><kbd>S</kbd> Тормоз</span> <span><kbd>A</kbd><kbd>D</kbd> Руль</span
+      ><span><kbd>Пробел</kbd> Ручник</span> <span><kbd>R</kbd> На трассу</span
+      ><span><kbd>Esc</kbd> Пауза</span>
+    </div>
+    <section id="hud" aria-label="Приборы">
+      <div class="position">
+        <div class="label">Место</div>
+        <strong id="place">4</strong><span> / 4</span>
+      </div>
+      <div class="timing">
+        <svg><use href="#clock" /></svg><b id="timer">00:00.000</b>
+      </div>
+      <div class="route">
+        <div class="meter">
+          <div id="progress"></div>
+          <i id="marker"></i>
+          <i id="ghostMarker" hidden></i>
+        </div>
+        <svg><use href="#flag" /></svg>
+        <div id="remaining"></div>
+      </div>
+      <ol id="standings"></ol>
+      <div id="ghostHud" hidden>
+        <div class="ghostTitle">
+          <svg><use href="#ghostIcon" /></svg><b id="ghostName"></b>
+        </div>
+        <strong id="ghostGap"></strong>
+        <div class="ghostDetails"><span id="ghostSpeed"></span><span id="ghostAction"></span></div>
+      </div>
+      <div id="ghostTag" hidden>
+        <svg><use href="#ghostIcon" /></svg><span></span>
+      </div>
+      <canvas id="map" width="400" height="480" aria-label="Ближайшие повороты и соперники"></canvas>
+      <div id="speedometer">
+        <svg id="dial" viewBox="0 0 240 240" aria-hidden="true">
+          <g id="scale"></g>
+          <path id="arcBack" />
+          <path id="arc" pathLength="100" />
+        </svg>
+        <div id="speed">0</div>
+        <div class="units">км/ч</div>
+        <div id="gear" aria-label="Передача">1</div>
+      </div>
+      <div id="signal" role="status"></div>
+      <div id="hint"></div>
+      <div class="touch">
+        <button data-control="left" aria-label="Налево">
+          <svg><use href="#turn" /></svg>
+        </button>
+        <button data-control="right" aria-label="Направо">
+          <svg><use href="#turn" /></svg>
+        </button>
+        <button data-control="brake">Тормоз</button><button data-control="gas">Газ</button>
+      </div>
+    </section>
+    <section id="paused" class="panel">
+      <h2>Пауза</h2>
+      <button class="primary" id="resume">
+        <span>Продолжить</span><svg><use href="#go" /></svg>
+      </button>
+      <button class="secondary" id="restart">Начать заново</button>
+      <button class="secondary" id="exit">В меню</button>
+    </section>
+    <section id="finished" class="panel">
+      <div class="resultHead">
+        <div>
+          <div class="label">Финиш</div>
+          <h2 id="rank"></h2>
+        </div>
+        <div class="summary">
+          <span id="bestLabel" class="label">Ваше время</span><strong id="yourTime"></strong>
+        </div>
+      </div>
+      <ol id="results"></ol>
+      <div id="versus" hidden>
+        <svg><use href="#ghostIcon" /></svg><span></span><time></time><b></b>
+      </div>
+      <div class="stats">
+        <span>Макс. скорость <b id="maximum"></b></span><span>Рекорд <b id="bestTime"></b></span>
+      </div>
+      <div id="saved" hidden>
+        <div id="saveStatus" role="status"></div>
+        <button id="afterLeaders">
+          <svg><use href="#cup" /></svg>Лидеры
+        </button>
+      </div>
+      <div class="buttons">
+        <button class="primary" id="again">
+          <span>Ещё заезд</span><svg><use href="#go" /></svg></button
+        ><button class="secondary" id="home">В меню</button>
+      </div>
+    </section>
+    <dialog id="board" aria-labelledby="boardTitle">
+      <div class="boardHead">
+        <div>
+          <div class="label">Северный перевал · 2,4 км</div>
+          <h2 id="boardTitle">Лидеры<i class="checks"></i></h2>
+        </div>
+        <button id="closeBoard" aria-label="Закрыть" autofocus>
+          <svg><use href="#cross" /></svg>
+        </button>
+      </div>
+      <div class="tabs" hidden>
+        <button id="publicBoard" aria-pressed="true">Рейтинг</button>
+        <button id="myBoard" aria-pressed="false">Мои заезды</button>
+      </div>
+      <p id="boardHint"></p>
+      <div id="entries">
+        <div id="boardNotice" role="status"></div>
+        <ol id="leaderList"></ol>
+        <div id="myRank"></div>
+      </div>
+      <div id="pages" hidden>
+        <button id="prev" aria-label="Назад">
+          <svg><use href="#turn" /></svg>
+        </button>
+        <span id="pageNumber"></span>
+        <button id="next" aria-label="Вперёд">
+          <svg><use href="#turn" /></svg>
+        </button>
+      </div>
+      <div class="boardFooter">
+        <a id="boardAccount"></a>
+        <button id="noGhost" hidden>Убрать призрака</button>
+      </div>
+    </dialog>
+    <script type="module" src="./play.js"></script>
+    <!-- LICENSES -->
+  </body>
+</html>

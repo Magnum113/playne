@@ -1,0 +1,274 @@
+import { drivers, START, LENGTH, FINISH } from './plan.js';
+import { roadX, clamp } from './course.js';
+import { timeText } from './race.js';
+
+const $ = (id) => document.getElementById(id);
+const label = (id, text) => {
+  const node = $(id);
+  if (node.textContent !== String(text)) node.textContent = text;
+};
+const storageKey = 'rally.severny.2400.v1';
+let best = 0;
+try {
+  const stored = Number(localStorage.getItem(storageKey));
+  if (Number.isFinite(stored) && stored > 0) best = stored;
+} catch {}
+if (best) label('record', timeText(best));
+let accountBest = null;
+export function setAccountRecord(nickname, ms) {
+  accountBest = nickname ? (ms || 0) / 1000 : null;
+  const time = accountBest ?? best;
+  label('record', time ? timeText(time) : '--:--.---');
+  label('recordLabel', nickname ? 'Рекорд Playne' : 'На устройстве');
+  if (accountBest) label('bestTime', timeText(accountBest));
+}
+
+// Шкала тахометра от 0 до 8000 об/мин, красная зона с 7000.
+function dial() {
+  const point = (k, r) => {
+    const a = ((135 + 270 * k) * Math.PI) / 180;
+    return [120 + r * Math.cos(a), 120 + r * Math.sin(a)];
+  };
+  const arc = 'M' + point(0, 108) + ' A108 108 0 1 1 ' + point(1, 108);
+  for (const id of ['arc', 'arcBack']) $(id).setAttribute('d', arc);
+  let scale = '';
+  for (let i = 0; i <= 40; i++) {
+    const [x, y] = point(i / 40, 77),
+      big = i % 5 === 0,
+      color = i >= 35 ? '#ff643a' : '#ffffff';
+    scale +=
+      '<path d="M' +
+      point(i / 40, 99) +
+      ' L' +
+      point(i / 40, big ? 88 : 94) +
+      '" stroke="' +
+      color +
+      '" stroke-width="' +
+      (big ? 2.7 : 1.2) +
+      '"/>';
+    if (big)
+      scale += '<text x="' + x + '" y="' + y + '" fill="' + color + '" stroke="none">' + i / 5 + '</text>';
+  }
+  $('scale').innerHTML = scale;
+}
+dial();
+const rows = drivers.map((d, i) => {
+  const li = document.createElement('li');
+  li.style.setProperty('--paint', d.color);
+  if (!i) li.className = 'mine';
+  li.innerHTML = '<b></b><span>' + d.name + '</span><i></i>';
+  return li;
+});
+let previous = '';
+function standings(race) {
+  const order = race.order(),
+    key = order.join('');
+  if (key !== previous) {
+    label('place', order.indexOf(0) + 1);
+    order.forEach((id, index) => {
+      rows[id].firstChild.textContent = index + 1;
+      $('standings').append(rows[id]);
+    });
+    previous = key;
+  }
+  const me = race.cars[0];
+  rows.forEach((row, i) => {
+    const diff = me.z - race.cars[i].z;
+    const value =
+      i === 0
+        ? '№ ' + drivers[0].number
+        : race.times[i] !== null
+          ? 'Финиш'
+          : Math.abs(diff) < 0.5
+            ? '0 м'
+            : (diff > 0 ? '+' : '−') + Math.round(Math.abs(diff)) + ' м';
+    if (row.lastChild.textContent !== value) row.lastChild.textContent = value;
+  });
+}
+
+// Та же ось дороги, что в физике. По горизонтали повороты увеличены.
+const map = $('map'),
+  ctx = map.getContext('2d');
+function minimap(cars, ghost) {
+  if (!map.clientWidth) return;
+  const s = -cars[0].z;
+  const at = (d, x = roadX(d)) => [200 + 2.55 * (x - roadX(s)), 388 - (d - s) * 1.24];
+  ctx.clearRect(0, 0, map.width, map.height);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  const end = Math.min(FINISH, s + 301);
+  for (let d = Math.max(START, s - 64); d < end; d += 3) ctx.lineTo(...at(d));
+  ctx.lineTo(...at(end));
+  ctx.lineWidth = 28;
+  ctx.strokeStyle = '#071327aa';
+  ctx.stroke();
+  ctx.lineWidth = 13;
+  ctx.strokeStyle = '#e7f2ffdc';
+  ctx.stroke();
+  if (end === FINISH) {
+    const [x, y] = at(end);
+    for (let i = 0; i < 5; i++)
+      for (let j = 0; j < 2; j++) {
+        ctx.fillStyle = (i + j) % 2 ? 'white' : '#101927';
+        ctx.fillRect(x - 25 + i * 10, y - 15 + j * 10, 10, 10);
+      }
+  }
+  if (ghost && -ghost.z >= s - 64 && -ghost.z <= end) {
+    ctx.beginPath();
+    ctx.arc(...at(-ghost.z, ghost.x), 30, 0, Math.PI * 2);
+    ctx.strokeStyle = '#041932';
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#49faff';
+    ctx.stroke();
+  }
+  for (let i = 3; i >= 0; i--) {
+    const car = cars[i],
+      d = -car.z;
+    if (d > end || d < s - 64) continue;
+    const [x, y] = at(d, car.x);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    if (i === 0) {
+      ctx.rotate(car.h);
+      ctx.moveTo(0, -29);
+      ctx.lineTo(22, 20);
+      ctx.lineTo(0, 11);
+      ctx.lineTo(-22, 20);
+      ctx.closePath();
+    } else ctx.arc(0, 0, 10, 0, 2 * Math.PI);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#081526';
+    ctx.stroke();
+    ctx.fillStyle = drivers[i].color;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+let lastSignal;
+export function updateHud(race, countdown, touch) {
+  const me = race.cars[0],
+    distance = clamp(-me.z - START, 0, LENGTH),
+    left = Math.ceil(LENGTH - distance);
+  const fraction = ((100 * distance) / LENGTH).toFixed(2) + '%';
+  label('timer', timeText(race.time));
+  label('speed', Math.round(me.v * 3.6));
+  label('gear', me.g + 1);
+  $('arc').style.strokeDashoffset = 100 - 100 * clamp(me.rpm * 0.925);
+  label('remaining', left + ' м до финиша');
+  $('progress').style.width = fraction;
+  $('marker').style.left = fraction;
+  standings(race);
+  minimap(race.cars, race.ghostPose);
+  $('ghostHud').hidden = $('ghostMarker').hidden = !race.ghost;
+  if (race.ghost) {
+    const g = race.ghostPose;
+    const gap = Math.round(me.z - g.z);
+    $('ghostMarker').style.left = (100 * clamp((-g.z - START) / LENGTH)).toFixed(2) + '%';
+    const pedal = g.buttons & 16 ? 'Ручник' : g.buttons & 2 ? 'Тормоз' : g.buttons & 1 ? 'Газ' : 'Накат';
+    const turn = g.buttons & 4 ? '← ' : g.buttons & 8 ? '→ ' : '';
+    label('ghostName', race.ghost.nickname);
+    label(
+      'ghostGap',
+      g.finished
+        ? 'На финише'
+        : gap === 0
+          ? 'Вровень'
+          : gap > 0
+            ? 'Впереди на ' + gap + ' м'
+            : 'Позади на ' + -gap + ' м',
+    );
+    label('ghostSpeed', g.finished ? timeText(race.ghost.ms / 1000) : Math.round(g.v * 3.6) + ' км/ч');
+    label('ghostAction', countdown || g.finished ? '' : turn + pedal);
+  }
+  const signal = countdown > 0 ? String(Math.ceil(countdown)) : race.time < 0.95 ? 'Старт!' : '';
+  if (signal !== lastSignal) {
+    lastSignal = signal;
+    label('signal', signal);
+    $('signal').classList.toggle('go', !countdown);
+    if (signal && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      $('signal').animate(
+        [
+          { scale: '1.22', opacity: 0 },
+          { scale: '1', opacity: 1, offset: 0.21 },
+          { scale: '.96', opacity: 1 },
+        ],
+        { duration: 790 },
+      );
+  }
+  const off = Math.abs(me.x - roadX(-me.z)) > 3.5;
+  const blocked = race.cars
+    .slice(1)
+    .some((car) => me.z - car.z > 0 && me.z - car.z < 6 && Math.abs(me.x - car.x) < 1.9);
+  label(
+    'hint',
+    off
+      ? touch
+        ? 'Вернитесь на трассу'
+        : 'R · Вернуться на трассу'
+      : me.v < 1
+        ? touch
+          ? 'Удерживайте «Газ»'
+          : 'Удерживайте W или ↑ для разгона'
+        : blocked && me.v > 15
+          ? touch
+            ? 'Обгоняйте по соседней полосе'
+            : '←  Выберите сторону для обгона  →'
+          : '',
+  );
+}
+
+export function finishHud(race) {
+  const result = race.results();
+  const current = accountBest ?? best;
+  const personal = !current || Math.round(race.time * 1000) < Math.round(current * 1000);
+  if (accountBest === null && personal) {
+    best = race.time;
+    try {
+      localStorage.setItem(storageKey, String(best));
+    } catch {}
+  }
+  if (accountBest === null) label('record', timeText(best));
+  label('bestTime', timeText(personal ? race.time : current));
+  const versus = $('versus');
+  versus.hidden = !race.ghost;
+  if (race.ghost) {
+    const delta = Math.round(race.time * 1000) - race.ghost.ms;
+    versus.querySelector('span').textContent = race.ghost.nickname;
+    versus.querySelector('time').textContent = timeText(race.ghost.ms / 1000);
+    versus.querySelector('b').textContent =
+      delta === 0
+        ? 'Ничья'
+        : (delta < 0 ? 'Вы быстрее на ' : 'Вы медленнее на ') +
+          (Math.abs(delta) / 1000).toFixed(3).replace('.', ',') +
+          ' с';
+  }
+  label('rank', race.place + ' место');
+  label('yourTime', timeText(race.time));
+  label('maximum', Math.round(race.topSpeed * 3.6) + ' км/ч');
+  label('bestLabel', personal ? 'Личный рекорд' : 'Ваше время');
+  $('bestLabel').classList.toggle('new', personal);
+  $('results').innerHTML = result
+    .map(({ i, time }, rank) => {
+      const d = drivers[i];
+      return (
+        '<li class="' +
+        (i === 0 ? 'mine' : '') +
+        '" style="--paint:' +
+        d.color +
+        '"><b>' +
+        (rank + 1) +
+        '</b><small>№ ' +
+        d.number +
+        '</small>' +
+        d.name +
+        '<time>' +
+        (time === null ? 'Сход' : timeText(time)) +
+        '</time></li>'
+      );
+    })
+    .join('');
+}
