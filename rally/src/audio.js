@@ -1,10 +1,97 @@
-// Звук двигателя и снега синтезируется в браузере.
-let ctx, out, engine, sub, filter, motor, snow, noise, skid, tyre;
+// У каждого мотора пять синтезированных зон оборотов. На стыке одновременно
+// слышны две записи с одной частотой вспышек, постоянно меняется их баланс.
+import bank from 'virtual:playne-engine-bank';
+import { motors, sampleRate, motorRPM, revFraction } from './motors.js';
+import { AudioListener, PositionalAudio } from 'three';
+import { clamp, sm } from './course.js';
+
+const buffers = new Map();
+let ctx, out, listener, noise, road, rumble, scrub, tyre, preview, crashBus;
+let lastLanding = 0;
+let active = null;
+let engines = [];
 let enabled = true;
 try {
   enabled = localStorage.getItem('rally.sound') !== 'off';
 } catch {}
 export const audible = () => enabled;
+function decode(id) {
+  if (!buffers.has(id))
+    buffers.set(
+      id,
+      bank[id].map(([rpm, code]) => {
+        const bytes = atob(code);
+        const buffer = ctx.createBuffer(1, bytes.length, sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bytes.length; i++) {
+          const n = (bytes.charCodeAt(i) - 128) / 127;
+          data[i] = (Math.sign(n) * (128 ** Math.abs(n) - 1)) / 127;
+        }
+        return { rpm, buffer };
+      }),
+    );
+  return buffers.get(id);
+}
+
+function gain(to, level = 0) {
+  const g = ctx.createGain();
+  g.gain.value = level;
+  g.connect(to);
+  return g;
+}
+function filter(to, type, f, q) {
+  const node = ctx.createBiquadFilter();
+  node.type = type;
+  node.frequency.value = f;
+  node.Q.value = q;
+  node.connect(to);
+  return node;
+}
+function set(param, value, t, lag = 0.026) {
+  param.setTargetAtTime(value, t, lag);
+}
+
+function startAudio() {
+  try {
+    if (!ctx) {
+      listener = new AudioListener();
+      ctx = listener.context;
+      const limit = ctx.createDynamicsCompressor();
+      limit.threshold.value = -11;
+      limit.knee.value = 9;
+      limit.ratio.value = 5;
+      limit.attack.value = 0.005;
+      limit.release.value = 0.17;
+      limit.connect(ctx.destination);
+      out = gain(limit);
+      listener.gain.disconnect();
+      listener.gain.connect(out);
+      // Система координат смещается вместе с пилотом, слушатель всегда в нуле.
+      listener.updateMatrixWorld(true);
+      listener.timeDelta = 0.022;
+      noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const data = noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const source = ctx.createBufferSource();
+      source.buffer = noise;
+      source.loop = true;
+      road = gain(out);
+      source.connect(filter(road, 'bandpass', 1180, 0.65));
+      rumble = gain(out);
+      source.connect(filter(rumble, 'lowpass', 212, 0.8));
+      scrub = gain(out);
+      tyre = filter(scrub, 'bandpass', 810, 8.5);
+      source.connect(tyre);
+      source.start();
+      crashBus = Array.from({ length: 5 }, () => positioned(3.6, 0.65));
+    }
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function toggle() {
   enabled = !enabled;
   try {
@@ -14,111 +101,286 @@ export function toggle() {
   else silence();
 }
 export function wake() {
-  if (!enabled) return;
-  try {
-    if (ctx) {
-      ctx.resume().catch(() => {});
-      return;
-    }
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    out = ctx.createGain();
-    out.gain.value = 0.42;
-    out.connect(ctx.destination);
-    engine = ctx.createOscillator();
-    engine.type = 'sawtooth';
-    sub = ctx.createOscillator();
-    sub.type = 'square';
-    filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.Q.value = 1.5;
-    motor = ctx.createGain();
-    motor.gain.value = 0;
-    engine.connect(filter);
-    sub.connect(filter);
-    filter.connect(motor).connect(out);
-    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate),
-      data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const source = ctx.createBufferSource(),
-      pass = ctx.createBiquadFilter();
-    source.buffer = buffer;
-    noise = buffer;
-    source.loop = true;
-    pass.type = 'bandpass';
-    pass.frequency.value = 1400;
-    pass.Q.value = 0.5;
-    snow = ctx.createGain();
-    snow.gain.value = 0;
-    source.connect(pass).connect(snow).connect(out);
-    tyre = ctx.createBiquadFilter();
-    tyre.type = 'bandpass';
-    tyre.Q.value = 10;
-    skid = ctx.createGain();
-    skid.gain.value = 0;
-    source.connect(tyre).connect(skid).connect(out);
-    source.start();
-    engine.start();
-    sub.start();
-  } catch {
-    ctx = null;
-  }
+  if (enabled) startAudio();
 }
 export function silence() {
   if (!ctx) return;
-  out.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
+  set(out.gain, 0, ctx.currentTime, 0.009);
+  for (const voice of engines) voice.stop();
+  engines = [];
+  active = null;
+  stopPreview();
+}
+
+function positioned(distance, falloff) {
+  const pan = new PositionalAudio(listener);
+  pan.panner.panningModel = 'equalpower';
+  pan.setDistanceModel('inverse');
+  pan.setRefDistance(distance);
+  pan.setRolloffFactor(falloff);
+  const input = ctx.createGain();
+  pan.setNodeSource(input);
+  return {
+    input,
+    move(me, x, y, z) {
+      const dx = x - me.x,
+        dz = z - me.z,
+        s = Math.sin(me.h),
+        c = Math.cos(me.h);
+      pan.position.set(dx * c + dz * s, y - me.y - 1.11, dz * c - dx * s);
+      pan.updateMatrixWorld(true);
+    },
+    release() {
+      pan.disconnect();
+      pan.gain.disconnect();
+    },
+  };
+}
+
+function burst(to, type, f, end, q, level, duration, delay = 0) {
+  const t = ctx.currentTime + delay;
+  const source = ctx.createBufferSource();
+  const env = gain(to);
+  const band = filter(env, type, f, q);
+  source.buffer = noise;
+  source.connect(band);
+  band.frequency.setValueAtTime(f, t);
+  band.frequency.exponentialRampToValueAtTime(end, t + duration);
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(level, t + 0.004);
+  env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  source.start(t, Math.random());
+  source.stop(t + duration + 0.01);
+  source.onended = () => {
+    source.disconnect();
+    band.disconnect();
+    env.disconnect();
+  };
+}
+function note(to, from, end, level, duration, delay = 0) {
+  const t = ctx.currentTime + delay;
+  const tone = ctx.createOscillator(),
+    amp = gain(to);
+  tone.frequency.setValueAtTime(from, t);
+  tone.frequency.exponentialRampToValueAtTime(end, t + duration);
+  amp.gain.setValueAtTime(0, t);
+  amp.gain.linearRampToValueAtTime(level, t + 0.004);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  tone.connect(amp);
+  tone.start(t);
+  tone.stop(t + duration + 0.01);
+  tone.onended = () => {
+    tone.disconnect();
+    amp.disconnect();
+  };
 }
 export function beep(start = false) {
   if (!ctx || !enabled) return;
-  const tone = ctx.createOscillator(),
-    amp = ctx.createGain(),
+  set(out.gain, 0.72, ctx.currentTime, 0.008);
+  note(out, start ? 1040 : 570, start ? 1040 : 570, 0.158, start ? 0.54 : 0.22);
+}
+
+function voice(id, index) {
+  const spec = motors[id];
+  const spatial = index > 0 ? positioned(4.5, 1.15) : null;
+  const bus = gain(spatial?.input ?? out);
+  const tone = filter(bus, 'lowpass', 2200, 0.65);
+  const loopGains = decode(id).map(({ rpm, buffer }, j) => {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const g = gain(tone);
+    source.connect(g);
+    source.start(ctx.currentTime, buffer.duration * (((j + index * 3) * 0.233) % 1));
+    return { rpm, g, source };
+  });
+  const turbo = spec.turbo > 0 ? ctx.createOscillator() : null;
+  const spool = turbo ? gain(bus) : null;
+  if (turbo) {
+    turbo.connect(spool);
+    turbo.start();
+  }
+  // В салоне слышна коробка. Под тягой в гоночных машинах выше тон
+  // зацепления, при смене передачи частота следует за оборотами.
+  const transmission = !spatial ? ctx.createOscillator() : null;
+  const mesh = transmission ? gain(bus) : null;
+  if (transmission) {
+    transmission.connect(mesh);
+    transmission.start();
+  }
+  let lastGear = 0,
+    lastGas = 0,
+    shift = -1,
+    gasCut = -1;
+  let previousT = -1;
+  function adjust(c, me, waiting, cut) {
+    const t = ctx.currentTime;
+    if (t - previousT < 0.011 && t >= previousT) return;
+    previousT = t;
+    let doppler = 1,
+      fade = 1;
+    if (spatial) {
+      const dx = c.x - me.x,
+        dz = c.z - me.z,
+        dist = Math.hypot(dx, dz);
+      fade = 1 - sm(dist, 44, 86);
+      const vel = ((c.vx - me.vx) * dx + (c.vz - me.vz) * dz) / Math.max(1, dist);
+      doppler = clamp(335 / (335 + vel), 0.85, 1.16);
+      spatial.move(me, c.x, c.y + 0.44, c.z);
+    }
+    const gas = waiting ? 0 : c.thr;
+    const rev = revFraction(c.rpm);
+    if (c.g !== lastGear && !waiting) {
+      shift = t;
+      if (gas > 0.12 && fade > 0.12) {
+        burst(bus, 'lowpass', 1270, 85, 1, 0.48, 0.125);
+        note(bus, 122, 42, 0.106, 0.12);
+        if (c.g > lastGear && spec.brightness > 0.6) burst(bus, 'bandpass', 2410, 540, 2, 0.22, 0.11, 0.08);
+      }
+    }
+    if (lastGas > 0.64 && gas < 0.17 && rev > 0.43 && t - gasCut > 0.37) {
+      gasCut = t;
+      if (spec.turbo) burst(bus, 'bandpass', 3700, 1020, 2.4, spec.turbo * 0.48, 0.36);
+      if (rev > 0.66) burst(bus, 'lowpass', 1730, 136, 1.4, 0.33, 0.15, 0.087);
+    }
+    lastGear = c.g;
+    lastGas = gas;
+    const load = gas * (0.22 + 0.78 * sm(t - shift, 0.035, 0.16));
+    const rpm = motorRPM(spec, c.rpm) * doppler;
+    let left = 0;
+    while (left < loopGains.length - 2 && loopGains[left + 1].rpm < rpm) left++;
+    const blend = clamp((rpm - loopGains[left].rpm) / (loopGains[left + 1].rpm - loopGains[left].rpm));
+    for (let n = 0; n < loopGains.length; n++) {
+      const { source, rpm: base, g } = loopGains[n];
+      const f =
+        n === left ? Math.cos(blend * Math.PI * 0.5) : n === left + 1 ? Math.sin(blend * Math.PI * 0.5) : 0;
+      if (f || g.gain.value > 0.001) set(source.playbackRate, clamp(rpm / base, 0.42, 2.23), t, 0.027);
+      if (f || g.gain.value > 0.00001) set(g.gain, f, t, 0.024);
+    }
+    const cutoff = 760 + (1950 + spec.brightness * 4550) * (0.23 + 0.77 * load) * (0.42 + 0.75 * rev);
+    set(tone.frequency, cutoff, t, 0.043);
+    if (turbo) {
+      set(turbo.frequency, 1250 + rev * 2960, t, 0.136);
+      set(spool.gain, 0.012 * spec.turbo * load * sm(rev, 0.27, 0.87), t, 0.099);
+    }
+    if (transmission) {
+      set(transmission.frequency, Math.min(3900, rpm * (0.143 + 0.068 * spec.gears)), t, 0.024);
+      set(mesh.gain, 0.016 * spec.gears * sm(rev, 0.27, 0.87) * (0.31 + 0.69 * load), t, 0.038);
+    }
+    const loud = (spatial ? 0.48 : 1) * (0.37 + 0.19 * rev + 0.39 * load);
+    set(bus.gain, cut ? 0 : loud * fade, t, 0.022);
+  }
+  return {
+    adjust,
+    stop() {
+      const t = ctx.currentTime;
+      set(bus.gain, 0, t, 0.006);
+      for (const { source } of loopGains) source.stop(t + 0.055);
+      turbo?.stop(t + 0.055);
+      transmission?.stop(t + 0.055);
+      loopGains[0].source.onended = () => {
+        bus.disconnect();
+        tone.disconnect();
+        spatial?.release();
+      };
+    },
+  };
+}
+
+let hitIndex = 0;
+export function crash(force, at, kind, me) {
+  if (!ctx || !enabled) return;
+  const channel = crashBus[hitIndex++ % crashBus.length];
+  const dest = at && me ? channel.input : out;
+  if (at && me) channel.move(me, at.x, at.y + 0.44, at.z);
+  const level = clamp(0.15 + force * 1.76, 0.14, 1);
+  burst(dest, 'lowpass', 2400 + force * 4400, 90, 0.98, level, 0.31);
+  note(dest, 136, 37, 0.58 * level, 0.28);
+  if (kind === 'Window' || kind === 'Glass') {
+    for (let i = 0; i < 6; i++)
+      burst(dest, 'bandpass', 4800 + i * 860, 1640 + i * 210, 2, 0.35, 0.29, i * 0.034);
+  } else if (kind === 'Car' || kind === 'Wall') {
+    burst(dest, 'bandpass', 2860, 470, 3, level * 0.8, 0.32, 0.034);
+    note(dest, 330, 128, level * 0.18, 0.185, 0.021);
+  }
+}
+
+export function rev(race, waiting) {
+  if (!enabled || !ctx) return;
+  const me = race.cars[0],
     t = ctx.currentTime;
-  out.gain.setTargetAtTime(0.42, t, 0.01);
-  tone.frequency.value = start ? 1040 : 570;
-  amp.gain.setValueAtTime(0.2, t);
-  amp.gain.exponentialRampToValueAtTime(0.001, t + (start ? 0.52 : 0.18));
-  tone.connect(amp).connect(out);
-  tone.start();
-  tone.stop(t + 0.6);
-}
-export function crash(force) {
-  if (!ctx || !enabled) return;
-  const t = ctx.currentTime;
-  const hit = ctx.createBufferSource(),
-    tone = ctx.createBiquadFilter(),
-    level = ctx.createGain();
-  hit.buffer = noise;
-  tone.type = 'lowpass';
-  tone.frequency.setValueAtTime(1900 + 5000 * force, t);
-  tone.frequency.exponentialRampToValueAtTime(84, t + 0.23);
-  level.gain.setValueAtTime(Math.min(0.97, 0.23 + 1.84 * force), t);
-  level.gain.exponentialRampToValueAtTime(0.001, t + 0.31);
-  hit.connect(tone).connect(level).connect(out);
-  hit.start(t);
-  hit.stop(t + 0.32);
-}
-export function rev(car, waiting, formula = false) {
-  if (!ctx || !enabled) return;
-  const t = ctx.currentTime,
-    hz = 32 + car.rpm * (formula ? 226 : document.body.dataset.mode === 'city' ? 132 : 105);
-  out.gain.setTargetAtTime(0.42, t, 0.05);
-  engine.frequency.setTargetAtTime(hz, t, 0.025);
-  sub.frequency.setTargetAtTime(hz * 0.5, t, 0.025);
-  filter.frequency.setTargetAtTime(180 + 1300 * car.rpm * (0.35 + 0.65 * car.thr), t, 0.025);
-  motor.gain.setTargetAtTime(waiting ? 0.05 : 0.07 + 0.075 * car.thr, t, 0.025);
-  const asphalt = document.body.dataset.mode === 'city';
-  tyre.frequency.setTargetAtTime(740 + 6 * car.v + 165 * Math.sin(23 * t) * Math.abs(car.sl), t, 0.045);
-  skid.gain.setTargetAtTime(
-    waiting || !asphalt ? 0 : 0.57 * (car.skid || 0) * Math.min(1, car.v / 19),
+  if (race !== active) {
+    silence();
+    active = race;
+    lastLanding = race.time;
+    engines = race.grid.map(voice);
+  }
+  set(out.gain, 0.72, t, 0.028);
+  for (let i = 0; i < engines.length; i++)
+    engines[i].adjust(race.cars[i], me, waiting, race.times[i] !== null);
+  if (!race.city && !waiting) {
+    for (const [at, i, force, landing] of race.hits) {
+      if (!landing || i !== 0 || at <= lastLanding || race.time - at > 0.21) continue;
+      lastLanding = at;
+      const weight = clamp(force / 8);
+      note(out, 124, 39, 0.33 * weight, 0.183);
+      burst(out, 'lowpass', 780, 121, 1, 0.65 * weight, 0.184);
+    }
+  }
+  set(
+    rumble.gain,
+    waiting || me.air > 0.018 ? 0 : Math.min(0.43, me.bump * 1.72) * clamp(me.v / 14),
     t,
-    0.045,
+    0.024,
   );
-  snow.gain.setTargetAtTime(
+  set(tyre.frequency, 675 + 6 * me.v + 162 * Math.sin(23 * t) * Math.abs(me.sl), t, 0.045);
+  set(scrub.gain, waiting ? 0 : (race.city ? 0.62 : 0.17) * me.skid * Math.min(1, me.v / 19), t, 0.036);
+  set(
+    road.gain,
     waiting
       ? 0
-      : car.air > 0.03
-        ? 0.01
-        : (asphalt ? 0.069 : 0.12) * Math.min(1, car.v / 50) * (1 + 3 * Math.abs(car.sl)),
+      : me.air > 0.03
+        ? 0.014
+        : (race.city ? 0.058 : 0.113) * Math.min(1, me.v / 50) * (1 + 1.86 * Math.abs(me.sl)),
     t,
-    0.025,
+    0.048,
   );
+}
+
+export function stopPreview() {
+  if (!preview) return;
+  const current = preview;
+  preview = null;
+  cancelAnimationFrame(current.frame);
+  current.motor.stop();
+  current.done();
+  set(out.gain, 0, ctx.currentTime, 0.01);
+}
+export function previewEngine(id, done, onRPM) {
+  stopPreview();
+  if (!startAudio()) return done();
+  const motor = voice(id, 0);
+  const start = ctx.currentTime;
+  const until = performance.now() + 6000;
+  const slot = (preview = { motor, done, frame: 0 });
+  set(road.gain, 0, ctx.currentTime, 0.012);
+  set(rumble.gain, 0, ctx.currentTime, 0.012);
+  set(scrub.gain, 0, ctx.currentTime, 0.012);
+  set(out.gain, 0.7, ctx.currentTime, 0.02);
+  function frame(now) {
+    if (slot !== preview) return;
+    const t = ctx.currentTime - start;
+    if (t > 3.32 || now > until) return stopPreview();
+    const revs =
+      t < 1.6
+        ? sm(t, 0.24, 1.56)
+        : t < 2.31
+          ? 0.59 + 0.36 * sm(t, 1.64, 2.31)
+          : 0.95 * (1 - sm(t, 2.31, 3.43));
+    const rpm = 0.16 + 0.855 * revs;
+    onRPM(motorRPM(motors[id], rpm));
+    motor.adjust({ thr: t > 0.24 && t < 2.3 ? 1 : 0, rpm, g: t < 1.6 ? 0 : 1 }, null, false, false);
+    slot.frame = requestAnimationFrame(frame);
+  }
+  slot.frame = requestAnimationFrame(frame);
 }

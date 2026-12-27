@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeCar, place } from './car.js';
 import { roadX, sm, clamp } from './course.js';
+import { panelShape } from './crumple.js';
 import { createVehicle } from './models.js';
 import { progress, road } from './circuit.js';
 
@@ -8,7 +9,10 @@ import { progress, road } from './circuit.js';
 // Подсветка по краям сохраняет силуэт на снегу и в тёмном лесу.
 function makeGhost(parts, model) {
   const fade = { value: 1 };
-  const shader = (color) =>
+  // У призрака остаётся полупрозрачная окраска. Геометрия помятых
+  // панелей и ход подвески берутся из записи, без повторного столкновения.
+  const shape = panelShape(model?.id ?? 0);
+  const shader = (color, outer = true) =>
     new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -19,19 +23,26 @@ function makeGhost(parts, model) {
       blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor,
       blendDstAlpha: THREE.ZeroFactor,
-      uniforms: { tint: { value: new THREE.Color(...color) }, fade },
-      vertexShader: `
+      uniforms: { tint: { value: new THREE.Color(...color) }, fade, ...(outer ? shape.uniforms : {}) },
+      vertexShader:
+        (outer ? shape.header : '') +
+        `
       varying float rim;
       void main(){
-        vec4 p=modelViewMatrix*vec4(position,1.);
+        vec3 transformed=position;
+        ${outer ? shape.deform : ''}
+        vec4 p=modelViewMatrix*vec4(transformed,1.);
         rim=pow(max(0.,1.-abs(dot(normalize(normalMatrix*normal),normalize(p.xyz)))),2.);
         gl_Position=projectionMatrix*p;
       }`,
-      fragmentShader: `
+      fragmentShader:
+        (outer ? shape.header : '') +
+        `
       uniform vec3 tint;
       uniform float fade;
       varying float rim;
       void main(){
+        ${outer ? shape.cut : ''}
         float scan = smoothstep(.7,1.,sin(gl_FragCoord.y*1.35));
         vec3 light = vec3(.07,2.4,3.8)*(rim+.12*scan);
         gl_FragColor=vec4(tint+light, (.47+.29*rim)*fade);
@@ -41,16 +52,29 @@ function makeGhost(parts, model) {
     glass = shader([0.01, 0.12, 0.19]);
   const beam = shader([0.15, 3.1, 4.7]),
     dark = shader([0.002, 0.048, 0.095]);
-  const paint = (key) => {
+  const rubber = shader([0.002, 0.048, 0.095], false),
+    hub = shader([0.08, 1.34, 2.1], false);
+  const paint = (key, outer) => {
+    if (!outer) return ['rim', 'alloy', 'steel'].includes(key) ? hub : rubber;
     if (['red', 'tail', 'lamp', 'white', 'rim', 'clear', 'amber'].includes(key)) return beam;
     if (key === 'glass') return glass;
     return ['paint', 'steel', 'flap', 'livery', 'aero', 'trim'].includes(key) ? body : dark;
   };
   const car = model ? createVehicle(model, paint) : makeCar(parts, '#00e9ff', 0, paint);
+  const update = car.update;
+  car.update = (p) => {
+    update?.(p);
+    shape.update(p);
+  };
   car.root.traverse((object) => {
     object.castShadow = object.receiveShadow = false;
   });
-  return { car, fade, source: model, release: () => [body, glass, beam, dark].forEach((m) => m.dispose()) };
+  return {
+    car,
+    fade,
+    source: model,
+    release: () => [body, glass, beam, dark, rubber, hub].forEach((m) => m.dispose()),
+  };
 }
 
 export function createGhost(scene, parts, camera) {

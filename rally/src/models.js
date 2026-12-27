@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { A, V } from './world.js';
 import { vehicles } from './vehicles.js';
+import { bodywork } from './crumple.js';
 
 const cache = new Map();
 
@@ -74,54 +75,36 @@ export function getModel(id) {
   return cache.get(id);
 }
 
-function finish(material, damage, winter) {
-  // Деформация передней и задней частей кузова, потёртости на лаке.
-  // На перевале по краям кузова нарастает снег.
+function frost(material) {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.damage = damage;
     shader.vertexShader =
-      'uniform float damage; varying vec3 localPos;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-      localPos = position;
-      float compression = smoothstep(1.47, 2.31, abs(position.z))*damage;
-      transformed.z -= sign(position.z)*compression*(.16+.027*sin(position.x*14.));
-      transformed.y += compression*(.046+sin(position.x*12.+position.z*8.)*.031);
-      transformed.x *= 1.-compression*.04;`,
-      );
+      'varying vec3 localPos;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nlocalPos=position;');
     shader.fragmentShader =
-      'uniform float damage; varying vec3 localPos;\n' +
+      'varying vec3 localPos;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-      vec2 sc = vec2(localPos.x*.44+localPos.z,localPos.y);
-      float noiseCar = fract(sin(dot(floor(sc*vec2(23.,251.)),vec2(91.16,19.1)))*4715.9);
-      float panels = smoothstep(.94,2.1,abs(localPos.z))+.39*smoothstep(.54,.91,abs(localPos.x));
-      float scratches = smoothstep(.85,.98,noiseCar)*panels*damage*(1.-smoothstep(.74,.93,localPos.y));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.26,.23),min(1.,scratches));
-      ` +
-          (winter
-            ? `
-      float frost = 1.-smoothstep(.13,.62,localPos.y+noiseCar*.18);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.87,.93,1.),frost*.56);`
-            : ''),
+        vec2 sc=vec2(localPos.x*.44+localPos.z,localPos.y);
+        float noiseCar=fract(sin(dot(floor(sc*vec2(23.,251.)),vec2(91.16,19.1)))*4715.9);
+        float frost=1.-smoothstep(.13,.62,localPos.y+noiseCar*.18);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.87,.93,1.),frost*.56);`,
       );
   };
-  material.customProgramCacheKey = () => (winter ? 'gt-snow' : 'gt-asphalt');
+  material.customProgramCacheKey = () => 'gt-snow';
 }
 export function createVehicle(model, override, winter = false, reflection) {
   const root = new THREE.Group(),
     wheels = [],
     lights = [],
     materials = new Map();
-  const damage = { value: 0 };
+  const shell = override ? null : bodywork(model.id, root);
   let wing;
   function paint(source, body) {
     const name = source.name.replace('Race_', '').toLowerCase();
     const key = name + (body ? '-shell' : '');
     if (materials.has(key)) return materials.get(key);
-    const m = override ? override(name) : source.clone();
+    const m = override ? override(name, body) : source.clone();
     if (!override) {
       if (name === 'tail' || name === 'lamp') {
         lights.push([m, name === 'tail']);
@@ -133,7 +116,10 @@ export function createVehicle(model, override, winter = false, reflection) {
         m.envMap = reflection;
         m.envMapIntensity = name === 'glass' ? 1.13 : 0.93;
       }
-      if (body) finish(m, damage, winter);
+      if (body) {
+        if (winter) frost(m);
+        shell.paint(m, name);
+      }
     }
     materials.set(key, m);
     return m;
@@ -153,6 +139,7 @@ export function createVehicle(model, override, winter = false, reflection) {
     for (const { geometry, material } of meshes) {
       const o = new THREE.Mesh(geometry, paint(material, name === 'Body'));
       o.castShadow = o.receiveShadow = !override;
+      if (name === 'Body' && shell) o.customDepthMaterial = shell.depth;
       hub.add(o);
     }
     root.add(group);
@@ -171,14 +158,16 @@ export function createVehicle(model, override, winter = false, reflection) {
     root,
     wheels,
     wing,
+    shell,
     bounds,
     vehicle: model.id,
     update(p) {
-      damage.value = p.damage || 0;
-      if (wing) wing.visible = damage.value < 0.52;
+      shell?.update(p);
+      if (wing) wing.visible = p.backL === undefined ? (p.damage || 0) < 0.52 : p.backL + p.backR < 0.94;
       for (const [m, tail] of lights) m.emissiveIntensity = tail ? (p.brake ? 13 : 3.4) : 1.88;
     },
     release() {
+      shell?.depth.dispose();
       for (const m of new Set(materials.values())) m.dispose();
     },
   };

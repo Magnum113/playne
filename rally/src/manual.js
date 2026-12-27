@@ -2,8 +2,10 @@ import { Race, DT, HISTORY, HZ } from './race.js';
 import { START, FINISH } from './plan.js';
 import { grid } from './vehicles.js';
 import { clamp } from './course.js';
-import { obstacles, wrap, LAP, DISTANCE } from './circuit.js';
+import { obstacles, road, wrap, LAP, DISTANCE } from './circuit.js';
 import { dynamics, motion, traction } from './tyres.js';
+import { suspensionRig } from './suspension.js';
+import { fracture, clearPanels } from './panels.js';
 import {
   boundaries,
   computer,
@@ -80,10 +82,12 @@ function driver(input) {
 }
 
 export class ManualRace extends Race {
-  constructor(city, vehicle = city ? 1 : 0) {
+  constructor(city, vehicle = city ? 1 : 0, current = true) {
     super(
       vehicle,
-      Array.from({ length: 4 }, (_, i) => spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i))),
+      Array.from({ length: 4 }, (_, i) =>
+        spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i)),
+      ),
     );
     this.city = city;
     this.grid = city ? grid(vehicle) : [vehicle, 0, 0, 0];
@@ -94,14 +98,31 @@ export class ManualRace extends Race {
     this.lastDrift = 0;
     this.lastDriftAt = -5;
     this.longestDrift = 0;
-    this.physics = dynamics(boundaries(city), true, this.cars, this.grid, (i, j, energy) => {
+    this.events = city ? this.hits : [];
+    this.physics = dynamics(boundaries(city), true, this.cars, this.grid, (i, j, energy, point) => {
       const c = this.cars[i];
       if (c.cooldown > 0 || energy < 1.38) return;
       const side = j < 0 ? Math.sign(c.d) : Math.sign(this.cars[j].d - c.d);
-      this.hit(i, j < 0 ? 'Wall' : 'Car', clamp(energy * (j < 0 ? 0.024 : 0.017), 0.06, 0.53), side);
+      this.hit(
+        i,
+        j < 0 ? 'Wall' : 'Car',
+        clamp(energy * (j < 0 ? 0.024 : 0.017), 0.06, 0.53),
+        side,
+        undefined,
+        point,
+      );
     });
+    if (current) {
+      this.rigs = this.cars.map((c, i) => {
+        const rig = suspensionRig(this.grid[i], this.physics.bodies[i].getMass(), city);
+        rig.reset(c);
+        clearPanels(c);
+        this.hist[i].forEach((h) => Object.assign(h, c));
+        return rig;
+      });
+    }
   }
-  hit(i, kind, energy, sign, item) {
+  hit(i, kind, energy, sign, item, point) {
     const c = this.cars[i],
       before = c.damage;
     if (energy > 0.04) {
@@ -109,21 +130,24 @@ export class ManualRace extends Race {
       c.cooldown = kind === 'Wall' ? 0.42 : 0.26;
     }
     const time = (this.frame + 1) * DT;
-    this.hits.push(
-      this.city
-        ? {
-            time,
-            i,
-            kind,
-            energy,
-            sign,
-            s: item?.s ?? wrap(c.s),
-            d: item?.d ?? c.d,
-            v: c.v,
-            detached: before < 0.52 && c.damage >= 0.52,
-          }
-        : [time, i, energy * 20],
-    );
+    const contact = this.rigs ? fracture(c, energy, kind, sign, point) : {};
+    if (this.rigs && energy > 0.09) {
+      c.pv += clamp(contact.localZ * energy * 0.65, -0.69, 0.69);
+      c.qv -= contact.localX * energy * 1.35;
+    }
+    this.events.push({
+      time,
+      i,
+      kind,
+      energy,
+      sign,
+      s: item?.s ?? wrap(c.s),
+      d: item?.d ?? c.d,
+      v: c.v,
+      detached: before < 0.52 && c.damage >= 0.52,
+      ...contact,
+    });
+    if (!this.city) this.hits.push([time, i, energy * 20]);
   }
   obstacles(i) {
     const c = this.cars[i],
@@ -140,7 +164,14 @@ export class ManualRace extends Race {
       this.broken.add(item.id);
       const energy = item.drag * clamp(c.v / 45, 0.26, 1.34);
       const sign = Math.sign(item.d - c.d || item.d);
-      this.hit(i, item.type, energy, sign, item);
+      const target = road(item.s, item.d);
+      const dx = target.x - c.x,
+        dz = target.z - c.z;
+      const point = {
+        x: dx * Math.cos(c.h) + dz * Math.sin(c.h),
+        y: dz * Math.cos(c.h) - dx * Math.sin(c.h),
+      };
+      this.hit(i, item.type, energy, sign, item, point);
       const body = this.physics.bodies[i];
       body.setLinearVelocity({
         x: c.vx * (1 - energy) - Math.cos(c.h) * energy * sign * 7,
@@ -179,9 +210,14 @@ export class ManualRace extends Race {
       rollRL: c.rollRL,
       rollRR: c.rollRR,
     });
+    if (this.rigs) {
+      clearPanels(c);
+      this.rigs[i].reset(c);
+    }
     this.sync(i);
     this.hist[i].forEach((h) => Object.assign(h, c));
     this.hits = this.hits.filter((hit) => (city ? hit.i : hit[1]) !== i);
+    this.events = city ? this.hits : this.events.filter((hit) => hit.i !== i);
     if (!i) {
       this.driftTime = this.driftDistance = 0;
     }
@@ -224,12 +260,16 @@ export class ManualRace extends Race {
         before = c.s;
       motion(bodies[i], c, this.grid[i]);
       locate(c, this.city);
+      if (this.rigs) this.rigs[i].step(c);
       if (this.city) this.obstacles(i);
       else {
-        suspension(c, this.grid[i]);
-        if (c.hit > 2) this.hits.push([(this.frame + 1) * DT, i, c.hit]);
+        if (!this.rigs) suspension(c, this.grid[i]);
+        if (c.hit > 2) this.hits.push([(this.frame + 1) * DT, i, c.hit, true]);
       }
-      c.skid = c.v > 6 ? clamp(Math.max(c.lock, (Math.abs(c.sl) - 0.072) * 4.3)) : 0;
+      c.skid =
+        c.v > 6 && (!this.rigs || c.air < 0.03)
+          ? clamp(Math.max(c.lock, (Math.abs(c.sl) - 0.072) * 4.3))
+          : 0;
       const crossing = (s) => (this.frame + (s - before) / (c.s - before)) * DT;
       if (this.city && !i && this.lapTime === null && before < LAP && c.s >= LAP)
         this.lapTime = crossing(LAP);
@@ -247,6 +287,8 @@ export class ManualRace extends Race {
     this.drift();
     while (this.hits.length && (this.city ? this.hits[0].time : this.hits[0][0]) < this.frame * DT - 2.25)
       this.hits.shift();
+    if (!this.city)
+      while (this.events.length && this.events[0].time < this.frame * DT - 2.25) this.events.shift();
   }
   tick(input = {}) {
     if (this.done) return;
@@ -255,7 +297,7 @@ export class ManualRace extends Race {
   }
   results() {
     if (!this.done) return null;
-    const sim = new ManualRace(this.city, this.vehicle);
+    const sim = new ManualRace(this.city, this.vehicle, !!this.rigs);
     sim.cars.forEach((c, i) => Object.assign(c, this.cars[i]));
     Object.assign(sim, { times: [...this.times], frame: this.frame, broken: new Set(this.broken) });
     for (let i = 0; i < 4; i++) sim.sync(i);

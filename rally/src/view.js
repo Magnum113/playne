@@ -4,6 +4,7 @@ import { loadCar, makeCar, place, spray } from './car.js';
 import { createGhost } from './ghost.js';
 import { graphics } from './graphics.js';
 import { getModel, createVehicle } from './models.js';
+import { damageEffects } from './wreckage.js';
 import { drivers, Z } from './plan.js';
 import { gates } from './gates.js';
 import { newCar } from './drive.js';
@@ -73,6 +74,7 @@ export async function createView(stage, progress) {
     CARS = drivers.map(({ paint }, i) => makeCar(parts, paint, i));
   CARS.forEach((c) => scene.add(c.root));
   const original = CARS[0];
+  const damage = await damageEffects(scene, true);
   const dust = spray(scene);
   const ghost = createGhost(scene, parts, cam);
 
@@ -142,7 +144,9 @@ export async function createView(stage, progress) {
     rc.matrixWorldInverse.copy(rc.matrixWorld).invert();
     rc.projectionMatrix.copy(cam.projectionMatrix);
     U.RM.value.copy(BIAS).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
-    pl.setFromNormalAndCoplanarPoint(V(0, 1, 0), V(0, LAKE.y + 0.01, 0)).applyMatrix4(rc.matrixWorldInverse);
+    pl.setFromNormalAndCoplanarPoint(V(0, 1, 0), V(0, LAKE.y + 0.01, 0)).applyMatrix4(
+      rc.matrixWorldInverse,
+    );
     cp.set(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant);
     const P = rc.projectionMatrix,
       E = P.elements;
@@ -168,7 +172,9 @@ export async function createView(stage, progress) {
         v = 44 / SMAP,
         a = p.dot(sx),
         b = p.dot(sy);
-      return p.addScaledVector(sx, Math.round(a / u) * u - a).addScaledVector(sy, Math.round(b / v) * v - b);
+      return p
+        .addScaledVector(sx, Math.round(a / u) * u - a)
+        .addScaledVector(sy, Math.round(b / v) * v - b);
     };
 
   function portrait(car) {
@@ -190,6 +196,7 @@ export async function createView(stage, progress) {
   scene.add(fill);
   const hero = newCar(1010, 0, 0);
   function picture(who, t, dt, hits, menu = false, race) {
+    damage(race, CARS);
     fill.intensity = menu ? 46 : 0;
     fill.position.set(hero.x - 2.8, hero.y + 3.1, hero.z + 2.6);
     const pose = (tt) => {
@@ -275,7 +282,7 @@ export async function createView(stage, progress) {
     dust.o.visible = !menu;
     dust.m.uniforms.dim.value = 1 - 0.62 * dk;
     dust.m.uniforms.lampK.value = 2.2 * dk;
-    if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits);
+    if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits, race.grid);
     FX.FN.u.ex.value = 0.285 * (1 + 0.85 * dk);
     ice.visible = -cam.position.z > LAKE.a - 330 && -cam.position.z < LAKE.b + 12;
     shot(sun, ice.visible ? mirror : undefined);

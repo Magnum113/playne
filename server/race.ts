@@ -7,8 +7,10 @@ import {
   CITY_VERSION,
   CITY_MANUAL,
   SNOW_MANUAL,
+  SNOW_SUSPENSION,
+  CITY_SUSPENSION,
   versions,
-  legacy,
+  editions,
   validSetup,
   HZ,
   MAX_TICKS,
@@ -34,7 +36,7 @@ export async function claimRace(
   const match = /^\/race\/\?(mode=snow&)?claim=([\da-f-]+)$/i.exec(path);
   if (!match || !uuid.test(match[2])) return;
   // Для старых ссылок без mode допустим также зимний заезд.
-  const allowed = match[1] ? [VERSION, SNOW_MANUAL] : versions;
+  const allowed = match[1] ? editions(SNOW_SUSPENSION) : versions;
   await client.query(
     `UPDATE playne_race_runs SET owner_id=$1
       WHERE id=$2 AND version=ANY($3::int[]) AND browser_hash=$4 AND owner_id IS NULL
@@ -45,11 +47,19 @@ export async function claimRace(
 
 export async function accountRaceBest(pool: Pool, owner: string) {
   const { rows } = await pool.query(
-    `SELECT coalesce(min(elapsed_ms) FILTER (WHERE version=$4), min(elapsed_ms) FILTER (WHERE version=$2)) AS "raceBestMs",
-            coalesce(min(elapsed_ms) FILTER (WHERE version=$5), min(elapsed_ms) FILTER (WHERE version=$3)) AS "cityBestMs"
-     FROM playne_race_runs WHERE owner_id=$1 AND version IN ($2,$3,$4,$5)
+    `SELECT coalesce(min(elapsed_ms) FILTER (WHERE version=$6), min(elapsed_ms) FILTER (WHERE version=$4), min(elapsed_ms) FILTER (WHERE version=$2)) AS "raceBestMs",
+            coalesce(min(elapsed_ms) FILTER (WHERE version=$7), min(elapsed_ms) FILTER (WHERE version=$5), min(elapsed_ms) FILTER (WHERE version=$3)) AS "cityBestMs"
+     FROM playne_race_runs WHERE owner_id=$1 AND version IN ($2,$3,$4,$5,$6,$7)
      AND completed_at IS NOT NULL`,
-    [owner, VERSION, CITY_VERSION, SNOW_MANUAL, CITY_MANUAL],
+    [
+      owner,
+      VERSION,
+      CITY_VERSION,
+      SNOW_MANUAL,
+      CITY_MANUAL,
+      SNOW_SUSPENSION,
+      CITY_SUSPENSION,
+    ],
   );
   return rows[0];
 }
@@ -129,9 +139,15 @@ export function registerRaceRoutes(
     failure("Трасса обновилась. Перезагрузите игру.", 409);
 
   app.get("/api/race/leaderboard", async (req, reply) => {
-    const hash=browser(req, reply);
+    const hash = browser(req, reply);
     const player = await user(req);
-    await entrySeen(pool,req.headers["x-playne-entry"],hash,player?.id,admin);
+    await entrySeen(
+      pool,
+      req.headers["x-playne-entry"],
+      hash,
+      player?.id,
+      admin,
+    );
     const query = req.query as {
       page?: string;
       mine?: string;
@@ -157,12 +173,7 @@ export function registerRaceRoutes(
          FROM playne_race_runs
          WHERE owner_id=$1 AND version=ANY($2::int[]) AND completed_at IS NOT NULL
          ORDER BY completed_at DESC,id LIMIT $3 OFFSET $4`,
-        [
-          player.id,
-          [version, legacy(version)],
-          PAGE_SIZE,
-          (page - 1) * PAGE_SIZE,
-        ],
+        [player.id, editions(version), PAGE_SIZE, (page - 1) * PAGE_SIZE],
       );
       return {
         ...common,
@@ -266,7 +277,9 @@ export function registerRaceRoutes(
           );
           if (!saved.rowCount)
             return failure("Заезд уже проверен. Обновите результаты.", 409);
-          await entryFinish(pool,hash,"race").catch(()=>console.error("Race metrics unavailable"));
+          await entryFinish(pool, hash, "race").catch(() =>
+            console.error("Race metrics unavailable"),
+          );
           result = { ms, place, peak };
         } finally {
           checking.delete(id);

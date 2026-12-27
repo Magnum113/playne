@@ -6,7 +6,12 @@ export const LAP = points.length * 2;
 export const LAPS = 2;
 export const DISTANCE = LAPS * LAP;
 export const EDGE = 8.04;
-export const wrap = (s) => s - Math.floor(s / LAP) * LAP;
+export function wrap(s) {
+  // При возврате на старт s бывает на доли пикометра меньше нуля.
+  // В таком случае разность округляется ровно до LAP, за пределы массива.
+  const at = s - Math.floor(s / LAP) * LAP;
+  return at >= LAP ? LAP - Number.EPSILON * LAP : at;
+}
 export const progress = (car) => car.s ?? -car.z;
 
 // В браузере, Blender и проверочном заезде сервера одна и та же ось.

@@ -3,6 +3,7 @@ import { roadX, clamp } from './course.js';
 import { timeText } from './race.js';
 import { DISTANCE, LAP, LAPS, progress, road } from './circuit.js';
 import { city } from './mode.js';
+import { motors, motorRPM } from './motors.js';
 import { vehicles } from './vehicles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +11,7 @@ const label = (id, text) => {
   const node = $(id);
   if (node.textContent !== String(text)) node.textContent = text;
 };
-const storageKey = city ? 'playne.aurora.4000.v4' : 'rally.severny.2400.v3';
+const storageKey = city ? 'playne.aurora.4000.v6' : 'rally.severny.2400.v5';
 let best = 0;
 try {
   const stored = Number(localStorage.getItem(storageKey));
@@ -26,8 +27,13 @@ export function setAccountRecord(nickname, ms) {
   if (accountBest) label('bestTime', timeText(accountBest));
 }
 
-// Шкала тахометра от 0 до 8000 об/мин, красная зона с 7000.
-function dial() {
+let dialMotor;
+let maxRPM;
+function dial(motor) {
+  dialMotor = motor;
+  const step = motor.redline > 12000 ? 2000 : 1000;
+  maxRPM = Math.ceil(motor.redline / step) * step;
+  const count = (5 * maxRPM) / step;
   const point = (k, r) => {
     const a = ((135 + 270 * k) * Math.PI) / 180;
     return [120 + r * Math.cos(a), 120 + r * Math.sin(a)];
@@ -35,26 +41,34 @@ function dial() {
   const arc = 'M' + point(0, 108) + ' A108 108 0 1 1 ' + point(1, 108);
   for (const id of ['arc', 'arcBack']) $(id).setAttribute('d', arc);
   let scale = '';
-  for (let i = 0; i <= 40; i++) {
-    const [x, y] = point(i / 40, 77),
+  for (let i = 0; i <= count; i++) {
+    const [x, y] = point(i / count, 77),
       big = i % 5 === 0,
-      color = i >= 35 ? '#ff643a' : '#ffffff';
+      color = (i / count) * maxRPM >= motor.redline * 0.91 ? '#ff643a' : '#ffffff';
     scale +=
       '<path d="M' +
-      point(i / 40, 99) +
+      point(i / count, 99) +
       ' L' +
-      point(i / 40, big ? 88 : 94) +
+      point(i / count, big ? 88 : 94) +
       '" stroke="' +
       color +
       '" stroke-width="' +
       (big ? 2.7 : 1.2) +
       '"/>';
     if (big)
-      scale += '<text x="' + x + '" y="' + y + '" fill="' + color + '" stroke="none">' + i / 5 + '</text>';
+      scale +=
+        '<text x="' +
+        x +
+        '" y="' +
+        y +
+        '" fill="' +
+        color +
+        '" stroke="none">' +
+        (i * step) / 5000 +
+        '</text>';
   }
   $('scale').innerHTML = scale;
 }
-dial();
 const rows = drivers.map((d, i) => {
   const li = document.createElement('li');
   li.style.setProperty('--paint', d.color);
@@ -232,10 +246,12 @@ export function updateHud(race, countdown, touch) {
       ? Math.round((Math.abs(me.sl) * 180) / Math.PI) + '°'
       : 'Завершён';
   }
-  $('arc').style.strokeDashoffset = 100 - 100 * clamp(me.rpm * 0.925);
+  const motor = motors[race.vehicle];
+  if (dialMotor !== motor) dial(motor);
+  $('arc').style.strokeDashoffset = 100 - 100 * clamp(motorRPM(motor, me.rpm) / maxRPM);
   const lapLabel = 'Круг ' + Math.min(Math.floor(distance / LAP) + 1, LAPS) + '/' + LAPS;
   label('remaining', race.city ? lapLabel + ' · ' + left + ' м' : left + ' м до финиша');
-  $('condition').hidden = !(race.city && me.damage > 0.05);
+  $('condition').hidden = !(me.damage > 0.05);
   if (!$('condition').hidden) {
     $('condition').querySelector('span').textContent = 'Кузов ' + Math.round(100 * (1 - me.damage)) + '%';
     $('condition').classList.toggle('severe', me.damage >= 0.52);

@@ -2,6 +2,7 @@ import { HZ, Race } from './race.js';
 import { CityRace } from './city-race.js';
 import { ManualRace } from './manual.js';
 import { vehicles } from './vehicles.js';
+import { panels } from './panels.js';
 
 // Версия общая для физики, трассы, кодировки кнопок и формата повтора.
 export const VERSION = 1;
@@ -9,9 +10,16 @@ export const CITY_VERSION = 2;
 // Сохранённые заезды с подруливанием не участвуют в новых рейтингах.
 export const SNOW_MANUAL = 3;
 export const CITY_MANUAL = 4;
-export const versions = [VERSION, CITY_VERSION, SNOW_MANUAL, CITY_MANUAL];
+export const SNOW_SUSPENSION = 5;
+export const CITY_SUSPENSION = 6;
+export const versions = [VERSION, CITY_VERSION, SNOW_MANUAL, CITY_MANUAL, SNOW_SUSPENSION, CITY_SUSPENSION];
+export const editions = (version) => versions.filter((v) => v <= version && v % 2 === version % 2);
 export const legacy = (version) =>
-  version === SNOW_MANUAL ? VERSION : version === CITY_MANUAL ? CITY_VERSION : version;
+  version === SNOW_MANUAL || version === SNOW_SUSPENSION
+    ? VERSION
+    : version === CITY_MANUAL || version === CITY_SUSPENSION
+      ? CITY_VERSION
+      : version;
 export { HZ };
 export const MAX_TICKS = HZ * 300;
 const BUTTONS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -19,8 +27,15 @@ const INTERVAL = HZ / 20;
 const FIELDS = ['x', 'y', 'z', 'h', 'p', 'q', 'gy', 'st', 'dist', 'v'];
 const CITY_FIELDS = [...FIELDS, 's', 'd', 'damage', 'brake'];
 const MANUAL_FIELDS = [...CITY_FIELDS, 'rollFL', 'rollFR', 'rollRL', 'rollRR', 'sl', 'skid'];
+const SUSPENSION_FIELDS = [...MANUAL_FIELDS, 'travelFL', 'travelFR', 'travelRL', 'travelRR', ...panels];
 const frameFields = (version) =>
-  version === VERSION ? FIELDS : version === CITY_VERSION ? CITY_FIELDS : MANUAL_FIELDS;
+  version === VERSION
+    ? FIELDS
+    : version === CITY_VERSION
+      ? CITY_FIELDS
+      : version >= SNOW_SUSPENSION
+        ? SUSPENSION_FIELDS
+        : MANUAL_FIELDS;
 
 export function validSetup(version, vehicle) {
   return (
@@ -60,7 +75,7 @@ export async function verifyRun(recording, yieldThread, version = VERSION, vehic
       ? new Race(vehicle)
       : version === CITY_VERSION
         ? new CityRace(vehicle)
-        : new ManualRace(version === CITY_MANUAL, vehicle);
+        : new ManualRace(legacy(version) === CITY_VERSION, vehicle, version >= SNOW_SUSPENSION);
   const fields = frameFields(version);
   const data = new Float32Array((Math.ceil(recording.length / INTERVAL) + 1) * (fields.length + 1));
   let index = 0;

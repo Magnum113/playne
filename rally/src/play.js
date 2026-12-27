@@ -19,7 +19,17 @@ const stage = $('stage'),
 const touch = () => coarse.matches || innerWidth <= 760;
 const keys = new Set(),
   pointers = new Map();
-const driving = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
+const driving = [
+  'KeyW',
+  'KeyS',
+  'KeyA',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Space',
+];
 let view,
   race,
   state = 'loading',
@@ -69,7 +79,7 @@ function go() {
   view.render(race, DT, budget);
   transition('countdown');
   updateHud(race, countdown, touch());
-  audio.rev(race.cars[0], true);
+  audio.rev(race, true);
   audio.beep();
 }
 function pause() {
@@ -167,7 +177,10 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pause();
+  if (document.hidden) {
+    audio.stopPreview();
+    pause();
+  }
 });
 for (const button of document.querySelectorAll('[data-control]')) {
   button.addEventListener('pointerdown', (e) => {
@@ -238,7 +251,7 @@ function frame(now) {
       adapt(dt);
       view.render(race, dt, budget);
     }
-    audio.rev(race.cars[0], !!countdown, race.vehicle === 10);
+    audio.rev(race, !!countdown);
     updateHud(race, countdown, touch());
     if (race.done) {
       finishHud(race);

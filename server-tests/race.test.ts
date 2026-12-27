@@ -9,6 +9,8 @@ import {
   CITY_VERSION,
   SNOW_MANUAL,
   CITY_MANUAL,
+  SNOW_SUSPENSION,
+  CITY_SUSPENSION,
   ghostTrack,
 } from "../rally/src/replay.js";
 
@@ -318,6 +320,83 @@ it("ограничивает адрес возврата на трассу по�
         cityBestMs: 93188,
         raceBestMs: 55313,
       });
+    });
+
+    it("восстанавливает новый гостевой заезд после входа и отдаёт физику кузова призраку", async () => {
+      for (const [mode, version, vehicle, ms, older] of [
+        ["port", CITY_SUSPENSION, 1, 92627, CITY_MANUAL],
+        ["snow", SNOW_SUSPENSION, 5, 55448, SNOW_MANUAL],
+      ] as const) {
+        const path = "/api/race/leaderboard?version=" + version;
+        const browser = await guest();
+        const id = await start(browser, true, { version, vehicle });
+        const read = (file: string) =>
+          readFileSync(
+            new URL("../rally/test/input/" + file + ".txt", import.meta.url),
+            "utf8",
+          ).replace(/\s/g, "");
+        const run = await post(browser, "/api/race/" + id + "/finish", {
+          version,
+          ms: 1,
+          vehicle: 10,
+          recording: read(mode + "-v" + version),
+        });
+        expect(run.json()).toMatchObject({
+          version,
+          vehicle,
+          ms,
+          saved: false,
+          best: null,
+        });
+        const replay = "/api/race/" + id + "/ghost";
+        expect((await get("", replay)).statusCode).toBe(404);
+        const snow = version === SNOW_SUSPENSION;
+        const signed = await login(browser, "Pilot" + version, id, snow);
+        const board = (await get(signed, path)).json();
+        expect(board.best).toMatchObject({
+          id,
+          vehicle,
+          ms,
+          rank: 1,
+          mine: true,
+        });
+        const earlier = await start(signed, true, { version: older, vehicle });
+        const previous = await post(
+          signed,
+          "/api/race/" + earlier + "/finish",
+          {
+            version: older,
+            recording: read(mode),
+          },
+        );
+        expect(previous.statusCode).toBe(200);
+        const history = (await get(signed, path + "&mine=1")).json();
+        expect(history.items.map((row: any) => [row.id, row.version])).toEqual([
+          [earlier, older],
+          [id, version],
+        ]);
+        expect((await get(signed, path)).json().items).toHaveLength(1);
+        expect(
+          (await get(signed, "/api/account")).json()[
+            snow ? "raceBestMs" : "cityBestMs"
+          ],
+        ).toBe(ms);
+        const ghost = (await get("", replay)).json();
+        expect(ghost).toMatchObject({ ms, version, vehicle });
+        const at = ghostTrack(
+          new Float32Array(
+            Uint8Array.from(Buffer.from(ghost.frames, "base64")).buffer,
+          ),
+          ghost.ms,
+          ghost.version,
+        );
+        expect(at(5.3).travelFR).toEqual(expect.any(Number));
+        expect(at(ms / 1000).damage).toBeGreaterThan(0);
+        if (!snow) {
+          expect(at(5.3).buttons & 16).toBe(16);
+          expect(at(ms / 1000).sideR).toBeGreaterThan(0.1);
+        }
+      }
     });
 
     it("проверяет модель на старте и разделяет лучшие времена и повторы двух трасс", async () => {

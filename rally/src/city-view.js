@@ -3,6 +3,7 @@ import { graphics } from './graphics.js';
 import { V, U, sm, clamp, noise } from './world.js';
 import { harbor } from './harbor.js';
 import { impacts } from './impacts.js';
+import { damageEffects } from './wreckage.js';
 import { createVehicle, getModel } from './models.js';
 import { grid } from './vehicles.js';
 import { createGhost } from './ghost.js';
@@ -110,6 +111,7 @@ export async function cityView(stage, progress) {
   pmrem.dispose();
   target.dispose();
   const collision = impacts(scene, world);
+  const damage = await damageEffects(scene, false);
   const ghost = createGhost(scene, null, cam);
   let cars = [];
   async function select(id) {
@@ -134,7 +136,8 @@ export async function cityView(stage, progress) {
   function picture(race, dt) {
     const t = race?.time || 0;
     const me = race?.cars[0] ?? hero;
-    const shake = collision(race, cars, temp.copy(me));
+    const shake = collision(race, temp.copy(me));
+    damage(race, cars);
     function pose(when) {
       const current = race ? race.sample(0, when) : hero;
       for (let i = 0; i < cars.length; i++) {
@@ -143,7 +146,9 @@ export async function cityView(stage, progress) {
         place(car, p);
         car.root.visible =
           !i ||
-          (!!race && race.times[i] === null && temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
+          (!!race &&
+            race.times[i] === null &&
+            temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
       }
       if (!race) portrait(cam);
       else chase(cam, current, when, shake, race);

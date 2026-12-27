@@ -65,8 +65,11 @@ export function dynamics(boundaries, loop, cars, models, impact) {
     const force = impulse.normalImpulses[0] + (impulse.normalImpulses[1] || 0);
     if (force > 1 && (i < 0 || j < 0)) cars[Math.max(i, j)].rub = 0.22;
     if (force < 1250) return;
-    if (i >= 0) impact(i, j, force / a.getMass());
-    if (j >= 0) impact(j, i, force / b.getMass());
+    // У парного контакта берём точку с наибольшим нормальным импульсом.
+    const points = contact.getWorldManifold(null)?.points;
+    const hit = points?.[impulse.normalImpulses[1] > impulse.normalImpulses[0] ? 1 : 0];
+    if (i >= 0) impact(i, j, force / a.getMass(), hit && a.getLocalPoint(hit));
+    if (j >= 0) impact(j, i, force / b.getMass(), hit && b.getLocalPoint(hit));
   });
   return { world, bodies };
 }
@@ -91,7 +94,7 @@ export function wheelTravel(c, id) {
   c.rollFL += ((lon + rot * front) * Math.cos(l) + fy * Math.sin(l)) * DT;
   c.rollFR += ((lon - rot * front) * Math.cos(r) + fy * Math.sin(r)) * DT;
   const spin = 1 - c.lock;
-  const power = spin * c.slide * c.thr * clamp(lon, 0, 45) * 0.13;
+  const power = spin * c.slide * c.thr * clamp(lon, 0, 45) * (c.planted === undefined ? 0.13 : 0.245);
   c.rollRL += ((lon + rot * rear) * spin + power) * DT;
   c.rollRR += ((lon - rot * rear) * spin + power) * DT;
   c.dist += lon * DT;
@@ -103,6 +106,7 @@ const approach = (value, target, speed) => value + clamp(target - value, -speed 
 // Никаких точек маршрута или углов дороги в этом расчёте нет.
 // Передняя и задняя оси передают силы в разных точках кузова.
 export function traction(body, c, id, command, city, grip, airborne) {
+  const live = c.planted !== undefined;
   const spec = vehicles[id],
     mass = body.getMass();
   const [front, rear] = axles[id],
@@ -116,7 +120,11 @@ export function traction(body, c, id, command, city, grip, airborne) {
   const hand = command.hand;
   const opposite = target * c.steer < 0;
   c.steer = approach(c.steer, target, !target ? 7.2 : opposite ? 11.2 : 4.7);
-  const limit = steerLimit(speed, city);
+  // На контррулении передним колёсам нужен запас, чтобы вернуться
+  // в направление скорости. При отпущенном руле добавочный угол равен нулю.
+  const catchAngle =
+    live && c.steer * c.sl > 0 ? sm(Math.abs(c.sl), 0.09, 0.29) * Math.min(0.46, Math.abs(c.sl) * 0.73) : 0;
+  const limit = steerLimit(speed, city) + catchAngle;
   c.st = approach(c.st, c.steer * limit, opposite ? 3.7 : 2.86);
   const brake = command.brk;
   const gas = command.thr;
@@ -131,15 +139,22 @@ export function traction(body, c, id, command, city, grip, airborne) {
   const slideSpeed = sm(v, 6, 14);
   // Ручник блокирует только заднюю ось. Газ может продлить уже начатый занос.
   c.lock = approach(c.lock, hand ? 1 : 0, hand ? 12 : 5.7);
-  const throttleSlide = gas * sm(spinAngle, 0.14, 0.36) * 0.65;
+  const opening = live ? clamp(-c.steer * Math.sign(c.sl)) : 0;
+  const throttleSlide = live
+    ? gas *
+      sm(spinAngle, 0.103, 0.293) *
+      (0.57 + 0.26 * c.slide + 0.26 * opening) *
+      (1 - 0.67 * sm(spinAngle, 0.48, 0.84))
+    : gas * sm(spinAngle, 0.14, 0.36) * 0.65;
   const kicking = hand ? sm(Math.abs(c.steer) + spinAngle * 3, 0.04, 0.48) : 0;
-  const slide = slideSpeed * Math.max(kicking, throttleSlide);
-  c.slide = approach(c.slide, slide, slide > c.slide ? 6.6 : 2.05);
+  const slide = slideSpeed * Math.max(kicking, live ? Math.min(0.98, throttleSlide) : throttleSlide);
+  c.slide = approach(c.slide, slide, slide > c.slide ? 6.6 : live ? (gas ? 1.38 : 2.86) : 2.05);
   c.brake = foot || hand ? 1 : 0;
   c.thr = Math.abs(drive);
   c.hit = 0;
   if (airborne) {
     body.setAngularDamping(1.05);
+    if (live) c.accel = c.lateral = 0;
     return;
   }
   const top = backwards ? 10 : maxV;
@@ -153,17 +168,29 @@ export function traction(body, c, id, command, city, grip, airborne) {
   const rubbing = c.rub > 0 && drive >= 0 && command.st * c.d >= 0;
   c.scrape = approach(c.scrape, rubbing ? 1 : 0, rubbing ? 3.9 : 14);
   const drag = c.scrape * (city ? 27 : 23);
-  const thrust =
+  let thrust =
     engine * (1 - 0.69 * c.lock) * (1 - 0.97 * c.scrape) -
     vSign * Math.min(speed / DT, stopping + resistance + drag);
+  if (live) thrust *= 0.18 + 0.82 * c.planted;
   const available = grip * (city ? 30.9 * spec.grip : 16.5);
-  const loadFront = clamp(rear / base - thrust * 0.0019, 0.4, 0.63);
+  const loadFront = live ? rear / base : clamp(rear / base - thrust * 0.0019, 0.4, 0.63);
   const vf = Math.max(speed, 4.9);
   const slipF = Math.atan2(c.u + c.r * front, vf) - c.st * clamp(v / 3.1, -1, 1);
   const slipR = Math.atan2(c.u - c.r * rear, vf);
-  const rearGrip = 1.066 - 0.54 * c.slide - 0.21 * c.lock;
-  const fy = -available * loadFront * Math.tanh(slipF * 9.7);
-  const ry = -available * (1 - loadFront) * rearGrip * Math.tanh((slipR * 12.7) / rearGrip);
+  // От продольного усилия остаётся только часть запаса для поворота.
+  // У задних шин этот запас уменьшают газ под нагрузкой и блокировка оси.
+  const used = live ? clamp(Math.abs(thrust) / Math.max(available, 6), 0, 0.95) : 0;
+  const frontCapacity = live
+    ? (0.37 + 0.63 * c.gripFront) * Math.sqrt(1 - used * used * (foot ? 0.64 : 0.055))
+    : 1;
+  const rearCapacity = live
+    ? (0.37 + 0.63 * c.gripRear) * Math.sqrt(1 - used * used * (foot ? 0.44 : 0.37))
+    : 1;
+  const rearGrip = live
+    ? clamp(1.085 - 0.53 * c.slide - 0.265 * c.lock + 0.11 * sm(spinAngle, 0.49, 0.9), 0.29, 1.12)
+    : 1.066 - 0.54 * c.slide - 0.21 * c.lock;
+  const fy = -available * loadFront * frontCapacity * Math.tanh(slipF * 9.7);
+  const ry = -available * (1 - loadFront) * rearGrip * rearCapacity * Math.tanh((slipR * 12.7) / rearGrip);
   const tx = thrust - fy * Math.sin(c.st);
   const frontForce = fy * Math.cos(c.st);
   const center = body.getWorldCenter();
@@ -172,22 +199,43 @@ export function traction(body, c, id, command, city, grip, airborne) {
     Vec2(cos * frontForce * mass, sin * frontForce * mass),
     Vec2(center.x + sin * front, center.y - cos * front),
   );
-  body.applyForce(Vec2(cos * ry * mass, sin * ry * mass), Vec2(center.x - sin * rear, center.y + cos * rear));
+  body.applyForce(
+    Vec2(cos * ry * mass, sin * ry * mass),
+    Vec2(center.x - sin * rear, center.y + cos * rear),
+  );
   // Возвращающий момент шин зависит только от скольжения и угловой скорости.
   const recovery = sm(spinAngle, 0.09, 0.57);
-  const align = (city ? 12.4 : 8.6) * (1 - 0.42 * c.slide) * recovery;
+  const align = (city ? 12.4 : 8.6) * (1 - (live ? 0.52 : 0.42) * c.slide) * recovery;
   body.applyTorque(body.getInertia() * clamp(c.sl, -0.92, 0.92) * align * sm(v, 2, 9));
   body.setAngularDamping(1.74 + 1.52 * recovery + 2.7 * (1 - sm(speed, 1, 7)));
   c.accel = thrust;
   c.lateral = frontForce + ry;
 }
 
+const fine = (value) => Math.round(value * 1e8) / 1e8;
 export function motion(body, c, id) {
+  // Шаг сетки положения — микрометр. У скорости и угла сохраняем ещё
+  // два знака, чтобы прямолинейное движение не накапливало боковой увод.
+  // Иначе на снежной колее даже разница sin в последнем знаке меняла время повтора.
+  const current = c.planted !== undefined;
+  if (current) {
+    const p = body.getPosition(),
+      v = body.getLinearVelocity();
+    body.setTransform(
+      Vec2(Math.round(p.x * 1e6) / 1e6, Math.round(p.y * 1e6) / 1e6),
+      fine(body.getAngle()),
+    );
+    body.setLinearVelocity(Vec2(fine(v.x), fine(v.y)));
+    body.setAngularVelocity(fine(body.getAngularVelocity()));
+  }
   const pos = body.getPosition(),
     u = body.getLinearVelocity();
   c.x = pos.x;
   c.z = pos.y;
-  c.h = body.getAngle();
+  let heading = body.getAngle();
+  // Planck нормализует направление до ±π. Сохраняем непрерывный угол для камеры и призрака.
+  if (current) heading += Math.PI * 2 * Math.round((c.h - heading) / (Math.PI * 2));
+  c.h = heading;
   const sin = Math.sin(c.h),
     cos = Math.cos(c.h);
   c.vx = u.x;
@@ -200,6 +248,15 @@ export function motion(body, c, id) {
   wheelTravel(c, id);
   while (c.g < gears.length - 1 && c.v > gears[c.g]) c.g++;
   while (c.g > 0 && c.v < gears[c.g - 1] * 0.83) c.g--;
-  const rpm = clamp(c.v / gears[c.g] + c.thr * (0.07 + 0.15 * c.slide), 0.16, 1.05);
+  const rpm =
+    c.planted === undefined
+      ? clamp(c.v / gears[c.g] + c.thr * (0.07 + 0.15 * c.slide), 0.16, 1.05)
+      : clamp(
+          0.16 +
+            (0.83 * Math.abs(c.forward)) / gears[c.g] +
+            c.thr * (0.035 + 0.15 * c.slide + 0.12 * (1 - c.planted)),
+          0.16,
+          1.03,
+        );
   c.rpm += (rpm - c.rpm) * DT * 16;
 }

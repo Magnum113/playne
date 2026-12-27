@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
+import { engineBank } from './sound/plugin.mjs';
 
 export default defineConfig({
   root: 'src',
+  plugins: [engineBank()],
   base: './',
   build: {
     target: 'es2022',
@@ -13,7 +15,12 @@ export default defineConfig({
     chunkSizeWarningLimit: 900,
     rolldownOptions: {
       output: {
-        codeSplitting: { groups: [{ name: 'three', test: /node_modules\/three/ }] },
+        codeSplitting: {
+          groups: [
+            { name: 'three', test: /node_modules\/three\// },
+            { name: 'motors', test: /playne-engine-bank/ },
+          ],
+        },
       },
     },
   },

@@ -113,7 +113,7 @@ export class Race {
         return distance || a - b;
       });
   }
-  sample(i, t) {
+  sample(i, t, fields) {
     const x = clamp(t * HZ, Math.max(0, this.frame - HISTORY + 1), this.frame);
     const n = Math.floor(x),
       f = x - n,
@@ -121,8 +121,10 @@ export class Race {
       a = buffer[n % HISTORY];
     if (f === 0) return a;
     const b = buffer[(n + 1) % HISTORY],
-      result = {};
-    for (const k in a) result[k] = a[k] + (b[k] - a[k]) * f;
+      result = fields ?? {};
+    // При расчёте снежного шлейфа каждый кадр нужны тысячи выборок.
+    // Для них заполняем только запрошенные поля в одном временном объекте.
+    for (const k in fields ?? a) result[k] = a[k] + (b[k] - a[k]) * f;
     return result;
   }
   recover() {
@@ -180,6 +182,8 @@ export class Race {
         for (let b = a + 1; b < 4; b++)
           if (times[a] === null && times[b] === null) separate(cars[a], cars[b]);
     }
-    return times.map((time, i) => ({ i, time })).sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
+    return times
+      .map((time, i) => ({ i, time }))
+      .sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
   }
 }

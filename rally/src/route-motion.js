@@ -17,7 +17,10 @@ const cityRails = [-1, 1].map((side) =>
     return { x: p.x, y: p.z };
   }),
 );
-const snowBanks = Array.from({ length: Math.ceil((FINISH - START + 68) / 5) }, (_, j) => START - 28 + j * 5);
+const snowBanks = Array.from(
+  { length: Math.ceil((FINISH - START + 68) / 5) },
+  (_, j) => START - 28 + j * 5,
+);
 const snowRails = [
   [-1, 1].flatMap((side) =>
     snowBanks.map((s, i) => {
@@ -49,6 +52,7 @@ export function locate(c, city) {
   c.d = (c.x - p.x) * p.cos + (c.z - p.z) * p.sin;
   c.s = at;
   c.offAngle = c.h - p.angle;
+  if (c.planted !== undefined) return;
   c.gy = p.y;
   c.pitch += (c.accel * 0.0018 - c.pitch) * DT * 7;
   c.q += (clamp(c.lateral * 0.00186, -0.066, 0.066) - c.q) * DT * 9;

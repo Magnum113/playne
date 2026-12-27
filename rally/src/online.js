@@ -1,9 +1,8 @@
 import { timeText } from './race.js';
-import { entryHeaders } from '../../src/entrySource.ts';
 import {
-  SNOW_MANUAL,
-  CITY_MANUAL,
-  legacy,
+  SNOW_SUSPENSION,
+  CITY_SUSPENSION,
+  editions,
   MAX_TICKS,
   encodeInput,
   ghostTrack,
@@ -16,8 +15,16 @@ import { setAccountRecord } from './hud.js';
 
 const $ = (id) => document.getElementById(id);
 const enabled = import.meta.env.VITE_PLAYNE_RACE === '1' && location.protocol !== 'file:';
+// В автономной папке нет модулей сайта. При сборке Playne Vite берёт
+// заголовки из того же файла, что и остальные игры.
+const [entryHeaders] = Object.values(
+  import.meta.glob('../../src/entrySource.ts', {
+    import: 'entryHeaders',
+    eager: true,
+  }),
+);
 const clock = (ms) => timeText(ms / 1000);
-const version = city ? CITY_MANUAL : SNOW_MANUAL;
+const version = city ? CITY_SUSPENSION : SNOW_SUSPENSION;
 const ranking = 'leaderboard?version=' + version;
 const login = (query = '') =>
   '/api/auth/yandex/start?surface=race&viewport=' +
@@ -41,7 +48,7 @@ function node(tag, value) {
 
 async function request(path, data) {
   const res = await fetch('/api/race/' + path, {
-    ...(path === ranking ? { headers: entryHeaders() } : {}),
+    ...(path === ranking && entryHeaders ? { headers: entryHeaders() } : {}),
     credentials: 'same-origin',
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),
@@ -59,7 +66,7 @@ async function request(path, data) {
   if (
     result.version !== undefined &&
     result.version !== version &&
-    !(path.endsWith('/ghost') && result.version === legacy(version))
+    !(path.endsWith('/ghost') && editions(version).includes(result.version))
   )
     throw Object.assign(new Error('Трасса обновилась. Перезагрузите игру.'), { status: 409 });
   return result;
@@ -173,7 +180,8 @@ export function createOnline(menu) {
     const details = node('div', '');
     const vehicle = vehicles[entry.vehicle ?? 0];
     const car =
-      (entry.version && entry.version !== version ? 'Архив · ' : '') + (vehicle?.id ? vehicle.name : 'Ралли');
+      (entry.version && entry.version !== version ? 'Архив · ' : '') +
+      (vehicle?.id ? vehicle.name : 'Ралли');
     const detailLine =
       (historyMode ? entry.place + ' место · ' : entry.mine ? 'Вы · ' : '') +
       car +
@@ -185,7 +193,12 @@ export function createOnline(menu) {
     const button = node('button', entry.id === selected?.id ? 'Выбран' : 'Выбрать');
     button.setAttribute('aria-label', 'Выбрать призрака · ' + name.textContent + ' · ' + clock(entry.ms));
     button.onclick = () => pick(entry, button);
-    el.append(node('b', historyMode ? ordinal : entry.rank), details, node('time', clock(entry.ms)), button);
+    el.append(
+      node('b', historyMode ? ordinal : entry.rank),
+      details,
+      node('time', clock(entry.ms)),
+      button,
+    );
     return el;
   }
 

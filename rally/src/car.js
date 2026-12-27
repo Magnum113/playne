@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { axles, steering } from './tyres.js';
+import { bodywork } from './crumple.js';
 import { A, V, U, dress, hash, clamp, LAKE } from './world.js';
 export const WR = 0.335,
   WZ = [1.23, -1.27],
@@ -48,9 +49,11 @@ export function makeCar(parts, paint, id, material) {
     wheels = [],
     mats = [],
     M = {};
-  const mat = (k) => {
-    if (material) return material(k);
-    if (M[k]) return M[k];
+  const shell = material ? null : bodywork(0, root);
+  const mat = (k, body = false) => {
+    if (material) return material(k, body);
+    const tag = (body ? 'body-' : 'wheel-') + k;
+    if (M[tag]) return M[tag];
     let [c, r, me, cc] = P[k];
     if (k === 'paint') c = paint;
     const m = new THREE.MeshPhysicalMaterial({
@@ -77,15 +80,17 @@ export function makeCar(parts, paint, id, material) {
       vert: 'vL = transformed; vNL = objectNormal;',
       frag: `${k === 'glass' ? CAKE(0.4) : k === 'paint' ? CAKE(0.42) + 'float fk = h21(floor(uu * 900.0)); col *= 0.93 + 0.16 * fk;' : k === 'dark' || k === 'stud' ? 'float cake = 0.0, dust = 0.0;' : k === 'rubber' ? 'vec3 nl = vNL; float cake = 0.0, dust = 0.0; float ff = fb(vL.xz * 34.0 + vL.y * 21.0); float rr = length(vL.xz); cake = smoothstep(0.42, 0.62, ff + 0.18 * (1.0 - smoothstep(0.300, 0.327, rr))) * 0.9; col = mix(col, vec3(0.80, 0.84, 0.90), cake);' : /^(white|n\d+)$/.test(k) ? CAKE(0.22) : CAKE(0.42)} rough = mix(0.5, mix(rT, 0.85, max(cake, dust * 0.6)), 1.0); ${lit}`,
     });
+    if (body) shell.paint(m, k);
     mats.push(m);
-    return (M[k] = m);
+    return (M[tag] = m);
   };
   for (const k in parts) {
     const [w, m] = k.split('_');
     if (w !== 'car') continue;
-    const o = new THREE.Mesh(parts[k], mat(m));
+    const o = new THREE.Mesh(parts[k], mat(m, true));
     if (/^n\d+$/.test(m) && m !== 'n' + drivers[id].number) continue;
     o.castShadow = m !== 'glass';
+    if (shell) o.customDepthMaterial = shell.depth;
     o.receiveShadow = true;
     root.add(o);
   }
@@ -112,7 +117,7 @@ export function makeCar(parts, paint, id, material) {
   root.traverse((o) => {
     o.frustumCulled = false;
   });
-  return { root, wheels, mats, id };
+  return { root, wheels, mats, id, shell, update: shell?.update };
 }
 // puts a car where the race says it is
 export function place(c, p) {
@@ -129,7 +134,10 @@ export function place(c, p) {
     const radius = w.userData.radius ?? WR;
     const distance = front ? (side < 0 ? p.rollFL : p.rollFR) : side < 0 ? p.rollRL : p.rollRR;
     w.userData.spin.rotation.x = -(distance ?? p.dist) / radius;
-    w.position.y = radius + drop;
+    const movement = front ? (side < 0 ? p.travelFL : p.travelFR) : side < 0 ? p.travelRL : p.travelRR;
+    w.position.y = radius + (movement ?? drop);
+    if (movement !== undefined) w.rotation.z = -p.q * 0.7 + side * movement * 0.105;
+    else w.rotation.z = 0;
   }
   c.update?.(p);
   c.root.updateMatrixWorld(true);
@@ -172,11 +180,29 @@ export function spray(scene) {
   o.renderOrder = 10;
   scene.add(o);
   const p = V(0, 0, 0);
+  const source = {
+    x: 0,
+    z: 0,
+    v: 0,
+    sl: 0,
+    h: 0,
+    air: 0,
+    floorFL: 0,
+    floorFR: 0,
+    floorRL: 0,
+    floorRR: 0,
+    touchFL: 0,
+    touchFR: 0,
+    touchRL: 0,
+    touchRR: 0,
+  };
+  const touched = ['touchRR', 'touchRL', 'touchFR', 'touchFL'];
+  const floors = ['floorRR', 'floorRL', 'floorFR', 'floorFL'];
   // race(i, t) = car i at second t; lands = [[second, car, how hard], ...]; k = share of the flakes (1 = film)
   return {
     o,
     m,
-    set(race, cars, t, cam, k = 1, lands = []) {
+    set(race, cars, t, cam, k, lands, grid) {
       const L = [];
       const put = (c, id, r, a, life, kind, x0, y0, z0, vx, vy, vz, size, al) => {
         const drag = kind === 0 ? 3.4 : kind === 1 ? 1.3 : 0.5,
@@ -204,6 +230,7 @@ export function spray(scene) {
       };
       for (let ci = 0; ci < cars; ci++) {
         const now = race(ci, t);
+        const [front, back, ft, rt] = axles[grid[ci]];
         if (!now || now.z > cam.z + 6) continue;
         const far = Math.max(1, Math.hypot(now.x - cam.x, now.z - cam.z) / 14),
           cv = { vx: Math.sin(now.h) * now.v, vz: -Math.cos(now.h) * now.v };
@@ -223,15 +250,15 @@ export function spray(scene) {
                 tb = (i + 0.3 * r(9)) / rate,
                 a = t - tb;
               if (a < 0 || a > life) continue;
-              const q = race(ci, tb);
-              if (!q || q.v < 1 || q.y - q.gy > 0.1) continue;
+              const q = race(ci, tb, source);
+              if (q.v < 1 || q.air > 0.02 || q[touched[w]] < 0.5) continue;
               const s = -q.z,
                 ice = s > LAKE.a && s < LAKE.b;
               if (ice && r(12) > 0.35) continue;
               const rear = w < 2,
                 h = q.h,
-                sx = (w % 2 ? -1 : 1) * WX + (r(1) - 0.5) * 0.24,
-                sz = rear ? WZ[0] : WZ[1],
+                sx = (w % 2 ? -1 : 1) * (rear ? rt : ft) + (r(1) - 0.5) * 0.24,
+                sz = rear ? back : -front,
                 fx = Math.sin(h),
                 fz = -Math.cos(h),
                 rx = Math.cos(h),
@@ -239,7 +266,7 @@ export function spray(scene) {
                 slide = Math.min(1, Math.abs(q.sl) * 7),
                 x0 = q.x + fx * -sz + rx * sx,
                 z0 = q.z + fz * -sz + rz * sx,
-                y0 = q.gy - 0.02,
+                y0 = q[floors[w]] - 0.02,
                 f = a / life;
               const fwd =
                   q.v *
@@ -294,8 +321,8 @@ export function spray(scene) {
             if (a > life) continue;
             const th = r(2) * 6.28,
               sp = 2 + 5 * r(3),
-              sx = (i % 2 ? 1 : -1) * WX,
-              sz = i % 4 < 2 ? WZ[0] : WZ[1],
+              sx = (i % 2 ? 1 : -1) * (i % 4 < 2 ? rt : ft),
+              sz = i % 4 < 2 ? back : -front,
               fx = Math.sin(q.h),
               fz = -Math.cos(q.h),
               f = a / life;

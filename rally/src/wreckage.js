@@ -1,0 +1,118 @@
+import * as THREE from 'three';
+import { World, Body, Vec3, Box } from 'cannon-es';
+import { preparePanels } from './crumple.js';
+import { library } from './models.js';
+import { glassShower } from './glass.js';
+import { particleEffects } from './particles.js';
+import { crash } from './audio.js';
+import { road } from './circuit.js';
+import { clamp } from './course.js';
+
+// У отделившихся частей есть собственные масса, скорость и момент инерции.
+// Их трёхмерная физика визуальная и не меняет серверное время или траекторию.
+function tearOff(scene, h, car, wing, winter) {
+  const part = wing
+    ? { frame: car.wing.clone(true), offset: car.wing.position }
+    : car.shell.detached(h.bumper);
+  const object = part.frame;
+  const origin = new THREE.Vector3(h.originX, h.y, h.originZ);
+  const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(h.p, -h.h, h.q, 'YXZ'));
+  const position = part.offset.clone().applyQuaternion(rotation).add(origin);
+  const world = new World({ gravity: new Vec3(0, -13.7, 0), allowSleep: true });
+  const ground = new Body({
+    shape: new Box(new Vec3(100, 0.5, 100)),
+    position: new Vec3(origin.x, h.y - 0.52, origin.z),
+  });
+  world.defaultContactMaterial.friction = 0.56;
+  world.defaultContactMaterial.restitution = 0.29;
+  world.addBody(ground);
+  if (!winter && h.kind === 'Wall') {
+    const p = road(h.s, Math.sign(h.d) * 9.13);
+    const barrier = new Body({
+      shape: new Box(new Vec3(0.14, 0.41, 18)),
+      position: new Vec3(p.x, p.y + 0.41, p.z),
+    });
+    barrier.quaternion.setFromEuler(0, -p.angle, 0);
+    world.addBody(barrier);
+  }
+  const size = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3()).multiplyScalar(0.46);
+  const body = new Body({
+    mass: wing ? 4 : 8,
+    position: new Vec3(position.x, position.y, position.z),
+    shape: new Box(new Vec3(Math.max(0.12, size.x), Math.max(0.05, size.y), Math.max(0.055, size.z))),
+    angularDamping: 0.21,
+    linearDamping: 0.52,
+  });
+  body.quaternion.copy(rotation);
+  const kick = (h.sign || 1) * (wing ? 4.7 : 3.85);
+  body.velocity.set(
+    h.vx * 0.57 - kick * Math.cos(h.h),
+    wing ? 6.75 : 3.78,
+    h.vz * 0.57 - kick * Math.sin(h.h),
+  );
+  body.angularVelocity.set(wing ? 8.3 : 5.7, kick * 1.1, kick * 1.6);
+  world.addBody(body);
+  scene.add(object);
+  let frame = 0;
+  return {
+    hit: h,
+    step(age) {
+      const target = Math.min(270, Math.round(age * 120));
+      while (frame < target) {
+        world.step(1 / 120);
+        frame++;
+      }
+      object.position.copy(body.position);
+      object.quaternion.copy(body.quaternion);
+      object.scale.setScalar(1 - clamp((age - 1.82) / 0.4));
+    },
+    dispose() {
+      scene.remove(object);
+      part.release?.();
+    },
+  };
+}
+
+export async function damageEffects(scene, winter) {
+  await preparePanels(library);
+  const chips = glassShower(scene),
+    particles = particleEffects(scene, winter);
+  const debris = [];
+  let last, seen;
+  return (race, cars) => {
+    chips.clear();
+    if (race !== last) {
+      for (const part of debris) part.dispose();
+      debris.length = 0;
+      seen = new WeakSet();
+      last = race;
+      particles.clear();
+    }
+    if (!race) return;
+    const me = race.cars[0];
+    for (const h of race.events) {
+      const age = Math.max(0, race.time - h.time);
+      if (Math.hypot(me.x - h.x, me.z - h.z) > 112) continue;
+      if (!seen.has(h)) {
+        seen.add(h);
+        if (age < 0.27) {
+          particles.impact(h);
+          crash(h.energy, h, h.glass ? 'Glass' : h.kind, me);
+          const car = cars[h.i];
+          if (h.detached && car.wing) debris.push(tearOff(scene, h, car, true, winter));
+          if (h.bumper && car.shell) debris.push(tearOff(scene, h, car, false, winter));
+        }
+      }
+      if (h.glass || h.kind === 'Window') chips.show(h, age);
+    }
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const part = debris[i],
+        age = race.time - part.hit.time;
+      if (age >= 2.22 || !race.events.includes(part.hit)) {
+        part.dispose();
+        debris.splice(i, 1);
+      } else part.step(age);
+    }
+    particles.frame(race);
+  };
+}

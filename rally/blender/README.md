@@ -25,6 +25,7 @@ python3 "$TOOLS/fetch_assets.py"
 "$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/garage.py" --
 "$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/thumbnails.py" --
 "$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/harbor.py" --
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$TOOLS/crash.py" -- "$TOOLS/../src" "${PLAYNE_SCENES:-$TOOLS/scenes}/crash.blend"
 cd "$TOOLS/.."
 npm test
 npm run build
@@ -38,4 +39,10 @@ npm run build
 
 Скрипт `route.py` задаёт профиль кольца. Скрипт `harbor.py` строит геометрию в Blender и одновременно записывает данные для игры. В `harbor.glb` каждая сетка хранится в одном экземпляре. Игровая расстановка берётся из `city-layout.json`, положения разрушаемых витрин — из `shop-sites.json`. В `loop.json` хранятся точки оси с шагом 2 м, векторы поперечного направления и кривизна. Дорожная разметка, отражения, вода, деформация кузова и движение осколков рассчитываются в браузере.
 
-Для нового автомобиля добавьте запись в конец `src/vehicles.js`, добавьте размеры осей, длину и игровую массу в `src/tyres.js`, настройте соответствие частей и материалов в `garage.py` и проверьте диапазон поля `vehicle` базы Playne. Индексы существующих машин связаны с повторами. Сохраните авторство и лицензию модели вместе с ресурсами.
+## Детали кузова
+
+`crash.py` читает уже собранные GLB всех одиннадцати машин и отделяет передние и задние панели по плоскостям из словаря `profile`. Скрипт создаёт усилитель с решёткой и креплениями. Для игры он экспортирует `assets/crash.glb` с 23 узлами и `crash-fit.json` с параметрами срезов. Скрипту не нужна повторная загрузка исходных моделей.
+
+В `scenes/crash.blend` передний и задний бамперы разложены по парам и сгруппированы по моделям. Оригинальные центры записаны в свойстве `game_origin`. Для изменения формы среза обновите `profile` и запустите `crash.py` повторно. Для игры экспорт выполняется до раскладки деталей в сцене.
+
+Для нового автомобиля задайте параметры в `src/motors.js`, `sound/generate.mjs`, `src/suspension.js` и `blender/crash.py`. Добавьте запись в конец `src/vehicles.js`, добавьте размеры осей, длину и игровую массу в `src/tyres.js`, настройте соответствие частей и материалов в `garage.py` и проверьте диапазон поля `vehicle` базы Playne. Индексы существующих машин связаны с повторами. Сохраните авторство и лицензию модели вместе с ресурсами.

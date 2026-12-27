@@ -1,8 +1,11 @@
 import { city, courseName, preference } from './mode.js';
 import { vehicles } from './vehicles.js';
+import { motors } from './motors.js';
+import { previewEngine, stopPreview } from './audio.js';
 import { A } from './world.js';
 import garageCredits from './assets/garage-LICENSE.txt?raw';
 import harborCredits from './assets/harbor-LICENSE.txt?raw';
+import simulationCredits from './assets/simulation-LICENSE.txt?raw';
 
 const $ = (id) => document.getElementById(id);
 const dialog = $('garage'),
@@ -38,7 +41,11 @@ export function createGarage(swap) {
   }
   function loadTiles() {
     for (const v of choices) {
+      const tile = document.createElement('div');
+      tile.className = 'vehicleTile';
       const b = document.createElement('button');
+      b.className = 'selectCar';
+      b.dataset.vehicle = v.key;
       const pic = document.createElement('img');
       pic.src = A('show-' + v.key + '.webp');
       pic.alt = '';
@@ -46,16 +53,49 @@ export function createGarage(swap) {
       const title = document.createElement('strong');
       title.textContent = v.name;
       b.append(title);
-      if (city) {
-        const stat = document.createElement('small');
-        stat.textContent = v.speed + ' км/ч';
-        b.append(stat);
-      }
+      const stat = document.createElement('small');
+      const description = motors[v.id].name + (city ? ' · ' + v.speed + ' км/ч' : '');
+      stat.textContent = description;
+      b.append(stat);
+      const sound = document.createElement('button');
+      sound.className = 'listenEngine';
+      const caption = (playing) => {
+        sound.setAttribute('aria-pressed', String(playing));
+        sound.title = (playing ? 'Остановить звук ' : 'Послушать двигатель ') + v.name;
+        sound.setAttribute('aria-label', sound.title);
+        sound.innerHTML =
+          '<svg aria-hidden="true"><use href="#' + (playing ? 'pauseIcon' : 'sound') + '"/></svg>';
+      };
+      caption(false);
+      sound.onclick = () => {
+        if (sound.getAttribute('aria-pressed') === 'true') return stopPreview();
+        stopPreview();
+        caption(true);
+        tile.classList.add('listening');
+        let last = 0;
+        previewEngine(
+          v.id,
+          () => {
+            caption(false);
+            tile.classList.remove('listening');
+            stat.textContent = description;
+          },
+          (rpm) => {
+            tile.style.setProperty('--revs', String(rpm / motors[v.id].redline));
+            const value = Math.round(rpm / 10) * 10;
+            if (last !== value) stat.textContent = value.toLocaleString('ru-RU') + ' об/мин';
+            last = value;
+          },
+        );
+      };
       b.onclick = async () => {
+        stopPreview();
         if (v === chosen) return dialog.close();
         note.textContent = 'Загружаем ' + v.name + '…';
         dialog.setAttribute('aria-busy', 'true');
-        tiles.forEach(([btn]) => (btn.disabled = true));
+        tiles.forEach(([btn, , listen]) => {
+          btn.disabled = listen.disabled = true;
+        });
         $('closeGarage').disabled = true;
         try {
           await swap(v.id);
@@ -71,12 +111,15 @@ export function createGarage(swap) {
           note.textContent = 'Не удалось загрузить модель. Повторите выбор.';
         } finally {
           dialog.removeAttribute('aria-busy');
-          tiles.forEach(([btn]) => (btn.disabled = false));
+          tiles.forEach(([btn, , listen]) => {
+            btn.disabled = listen.disabled = false;
+          });
           $('closeGarage').disabled = false;
         }
       };
-      tiles.push([b, v]);
-      $('fleet').append(b);
+      tiles.push([b, v, sound]);
+      tile.append(b, sound);
+      $('fleet').append(tile);
     }
     reflect();
   }
@@ -84,22 +127,28 @@ export function createGarage(swap) {
   $('openGarage').onclick = () => {
     if (!tiles.length) loadTiles();
     dialog.showModal();
-    $('fleet').querySelector('[aria-pressed=true]').scrollIntoView({ block: 'nearest' });
+    $('fleet').querySelector('.selectCar[aria-pressed=true]').scrollIntoView({ block: 'nearest' });
   };
+  dialog.addEventListener('close', stopPreview);
   dialog.oncancel = (e) => {
     if (dialog.hasAttribute('aria-busy')) e.preventDefault();
   };
   $('closeGarage').onclick = () => dialog.close();
   $('closeCredits').onclick = () => $('credits').close();
   $('openCredits').onclick = () => {
-    $('creditsText').textContent = garageCredits + '\n' + harborCredits;
+    $('creditsText').textContent = garageCredits + '\n' + harborCredits + '\n' + simulationCredits;
     $('credits').showModal();
   };
   for (const modal of [dialog, $('credits')])
     modal.onclick = (e) => {
       if (e.target !== modal || modal.hasAttribute('aria-busy')) return;
       const rect = modal.getBoundingClientRect();
-      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+      if (
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      )
         modal.close();
     };
 }
