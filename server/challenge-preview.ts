@@ -12,7 +12,7 @@ import {
 declare const __PLAYNE_PREVIEW_WASM_B64__: string | undefined;
 declare const __PLAYNE_PREVIEW_FONT_B64__: string | undefined;
 declare const __PLAYNE_PREVIEW_BOLD_B64__: string | undefined;
-const xml = (value: unknown) =>
+export const xml = (value: unknown) =>
   String(value).replace(
     /[&<>"']/g,
     (letter) =>
@@ -129,11 +129,22 @@ export async function renderChallengePng(
     data.flow,
     CHALLENGE_PREVIEW_VERSION,
   ]);
+  return renderPreview(key, () => challengeSvg(data));
+}
+
+export async function renderPreview(
+  key: string,
+  draw: () => string,
+  extraFont?: Uint8Array,
+): Promise<Buffer> {
   const cached = cache.get(key);
   if (cached) return cached;
   const { Resvg } = await initializedRenderer();
-  const svg = new Resvg(challengeSvg(data), {
-    font: { fontBuffers: fonts, defaultFontFamily: "Noto Sans" },
+  const svg = new Resvg(draw(), {
+    font: {
+      fontBuffers: extraFont ? [...fonts, extraFont] : fonts,
+      defaultFontFamily: "Noto Sans",
+    },
   });
   let rendered: ReturnType<typeof svg.render> | undefined;
   try {

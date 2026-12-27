@@ -1,6 +1,13 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { setImmediate as giveTime } from "node:timers/promises";
+import { randomBytes } from "node:crypto";
+import {
+  racePage,
+  raceLink,
+  racePagePolicy,
+  renderRacePng,
+} from "./race-preview";
 import { entrySeen, entryFinish } from "./retention";
 import {
   VERSION,
@@ -122,6 +129,7 @@ export function registerRaceRoutes(
   browser: (req: FastifyRequest, reply: FastifyReply) => string,
   user: (req: FastifyRequest) => Promise<Player>,
   failure: (message: string, status?: number) => never,
+  origin: string,
   admin?: string,
 ) {
   // Не держим клиента БД или блокировку строки в течение проверки физики.
@@ -302,15 +310,75 @@ export function registerRaceRoutes(
       if (!uuid.test(id)) return missing();
       const player = await user(req);
       const { rows } = await pool.query(
-        `UPDATE playne_race_runs SET challenge_id=coalesce(challenge_id,gen_random_uuid())
+        `UPDATE playne_race_runs SET challenge_id=coalesce(challenge_id,gen_random_uuid()),
+              challenge_code=coalesce(challenge_code,$5)
          WHERE id=$1 AND completed_at IS NOT NULL AND version=ANY($2::int[])
            AND (owner_id=$3 OR (owner_id IS NULL AND browser_hash=$4
                 AND started_at > now() - interval '24 hours'))
-         RETURNING challenge_id AS token,version,
+         RETURNING challenge_id AS token,challenge_code AS code,version,
            CASE WHEN owner_id IS NULL THEN started_at + interval '24 hours' END AS "expiresAt"`,
-        [id, versions, player?.id ?? null, browser(req, reply)],
+        [
+          id,
+          versions,
+          player?.id ?? null,
+          browser(req, reply),
+          randomBytes(9).toString("base64url"),
+        ],
       );
-      return rows[0] ?? missing();
+      if (!rows[0]) return missing();
+      const { code, ...challenge } = rows[0];
+      return { ...challenge, ...raceLink(origin, code) };
+    },
+  );
+
+  // Запрашиваем состояние заново даже при попадании в кэш картинки.
+  // В ответ для сервиса превью не попадают идентификаторы игрока и сам повтор.
+  async function publicRun(code: string) {
+    if (!/^[\w-]{12}$/.test(code)) return missing();
+    const { rows } = await pool.query(
+      `SELECT r.challenge_id AS token,coalesce(u.nickname,'Гость') AS nickname,
+              r.elapsed_ms AS ms,r.version,r.vehicle
+       FROM playne_race_runs r LEFT JOIN playne_users u ON u.id=r.owner_id
+       WHERE r.challenge_code=$1 AND r.challenge_id IS NOT NULL
+         AND r.completed_at IS NOT NULL AND r.version=ANY($2::int[])
+         AND (r.owner_id IS NOT NULL OR r.started_at > now() - interval '24 hours')`,
+      [code, versions],
+    );
+    if (!rows[0]) return missing();
+    const { token, nickname, ms, version, vehicle } = rows[0];
+    const card = {
+      code,
+      nickname,
+      ms,
+      vehicle,
+      city: editions(CITY_CONTACT).includes(version),
+    };
+    return { token, card };
+  }
+  type ShortRace = { Params: { code: string } };
+  app.get<ShortRace>(
+    "/api/race/links/:code",
+    limit(120),
+    async (req, reply) => {
+      const { token, card } = await publicRun(req.params.code);
+      return reply
+        .type("text/html; charset=utf-8")
+        .header("Content-Security-Policy", racePagePolicy)
+        .header("X-Robots-Tag", "noindex, nofollow, noarchive")
+        .send(racePage(origin, token, card));
+    },
+  );
+  app.get<ShortRace>(
+    "/api/race/links/:code/card",
+    limit(120),
+    async (req) => (await publicRun(req.params.code)).card,
+  );
+  app.get<ShortRace>(
+    "/api/race/links/:code/image.png",
+    limit(60),
+    async (req, reply) => {
+      const { card } = await publicRun(req.params.code);
+      return reply.type("image/png").send(await renderRacePng(card));
     },
   );
 

@@ -55,6 +55,9 @@ ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS vehicle smallint NOT NULL 
 ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS challenge_id uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS playne_race_challenge
  ON playne_race_runs(challenge_id) WHERE challenge_id IS NOT NULL;
+ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS challenge_code varchar(12);
+CREATE UNIQUE INDEX IF NOT EXISTS playne_race_challenge_code
+ ON playne_race_runs(challenge_code) WHERE challenge_code IS NOT NULL;
 CREATE INDEX IF NOT EXISTS playne_race_best
  ON playne_race_runs(version,owner_id,elapsed_ms,completed_at,id)
  WHERE owner_id IS NOT NULL AND completed_at IS NOT NULL;

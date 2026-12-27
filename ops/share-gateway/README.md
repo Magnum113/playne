@@ -26,11 +26,27 @@ through this external gateway produced the full result card in Telegram.
 - New share URLs are selected centrally by `server/challenge-links.ts`; local
   and test installations retain their own origin. Old playne.ru links still work.
 
+## Race challenges
+
+The link `/r/<12-character code>` reads the landing from
+`/api/race/links/<code>`. The original game URL includes the correct course
+and replay token, so existing login and older direct links continue to work.
+The shared `race-policy.mjs` allows only the fixed continuation script on the
+landing. The main host adds a second, API-only deny-all policy to `/api/`.
+
+The gateway checks `/api/race/links/<code>/card` before rendering
+`/r/<code>/image.png`. The response contains only code, nickname, elapsed
+milliseconds, vehicle number and course flag. The game itself can load the same
+PNG from its own domain. Both renderers use the same car portraits, font and
+artwork. An expired guest challenge returns 404 for both the page and the image.
+
+## Build and verification
+
 Run `node scripts/build-share-gateway.mjs` from the repository root. Deploy the
 generated `.ai/telegram-preview/gateway-dist` as the root of the existing Vercel
 project, production target, no framework or build command. Install its pinned
 `@resvg/resvg-wasm` dependency with npm; do not disable installation. The build
-copies both fonts and their license and bundles the shared renderer, leaving
+copies the fonts, licenses and race artwork and bundles the shared renderer, leaving
 the WASM npm dependency external. There are no secrets. Verify public GET/HEAD,
 fresh PNG hashes/timings and the actual Telegram card after changes.
 Do not infer preview success from a 200 response or WebpageBot's success message.

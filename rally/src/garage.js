@@ -23,7 +23,9 @@ export function createGarage(swap) {
   $(city ? 'asphalt' : 'snow').setAttribute('aria-current', 'page');
   $('asphalt').href = location.pathname;
   if (!city) {
-    document.querySelector('#menu h1').innerHTML = 'Северный<span>Перевал<i class="checks"></i></span>';
+    $('titleFirst').textContent = 'Северный';
+    $('titleLast').textContent = 'Перевал';
+    $('discipline').textContent = 'Спринт';
     $('distance').textContent = '2,4 км';
     $('format').textContent = 'Снег и лёд';
     $('courseName').textContent = courseName + ' · 2,4 км';
@@ -33,10 +35,12 @@ export function createGarage(swap) {
   document.body.dataset.mode = city ? 'city' : 'snow';
   $('stage').setAttribute('aria-label', 'Гонка · ' + courseName);
   $('garageCourse').textContent = courseName;
+  for (const label of document.querySelectorAll('.raceCourse')) label.textContent = courseName;
   note.textContent = suggestion;
   const tiles = [];
   function reflect() {
     $('chosen').textContent = chosen.name;
+    $('carPreview').src = A('show-' + chosen.key + '.webp');
     for (const [button, v] of tiles) button.setAttribute('aria-pressed', String(v === chosen));
   }
   function loadTiles() {
@@ -50,6 +54,10 @@ export function createGarage(swap) {
       pic.src = A('show-' + v.key + '.webp');
       pic.alt = '';
       b.append(pic);
+      const mark = document.createElement('span');
+      mark.className = 'selectedMark';
+      mark.innerHTML = '<svg aria-hidden="true"><use href="#check" /></svg>';
+      b.append(mark);
       const title = document.createElement('strong');
       title.textContent = v.name;
       b.append(title);
@@ -143,12 +151,7 @@ export function createGarage(swap) {
     modal.onclick = (e) => {
       if (e.target !== modal || modal.hasAttribute('aria-busy')) return;
       const rect = modal.getBoundingClientRect();
-      if (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      )
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
         modal.close();
     };
 }

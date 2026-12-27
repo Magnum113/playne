@@ -6,6 +6,20 @@ import { city } from './mode.js';
 import { motors, motorRPM } from './motors.js';
 import { vehicles } from './vehicles.js';
 
+// Окна игры наследуют настройку Playne. Приборы всегда контрастны поверх трассы.
+function readTheme() {
+  try {
+    document.documentElement.dataset.theme =
+      localStorage.getItem('playne:theme') === 'dark' ? 'dark' : 'light';
+  } catch {
+    document.documentElement.dataset.theme = 'light';
+  }
+}
+readTheme();
+addEventListener('storage', (event) => {
+  if (event.key === 'playne:theme' || event.key === null) readTheme();
+});
+
 const $ = (id) => document.getElementById(id);
 const label = (id, text) => {
   const node = $(id);
@@ -17,13 +31,17 @@ try {
   const stored = Number(localStorage.getItem(storageKey));
   if (Number.isFinite(stored) && stored > 0) best = stored;
 } catch {}
-if (best) label('record', timeText(best));
+function showRecord(time) {
+  label('record', time ? timeText(time) : 'Нет заездов');
+  $('record').classList.toggle('empty', !time);
+}
+showRecord(best);
 let accountBest = null;
 export function setAccountRecord(nickname, ms) {
   accountBest = nickname ? (ms || 0) / 1000 : null;
   const time = accountBest ?? best;
-  label('record', time ? timeText(time) : '--:--.---');
-  label('recordLabel', nickname ? 'Рекорд Playne' : 'На устройстве');
+  showRecord(time);
+  label('recordLabel', nickname ? 'Рекорд Playne' : 'Личный рекорд');
   if (accountBest) label('bestTime', timeText(accountBest));
 }
 
@@ -41,10 +59,13 @@ function dial(motor) {
   const arc = 'M' + point(0, 108) + ' A108 108 0 1 1 ' + point(1, 108);
   for (const id of ['arc', 'arcBack']) $(id).setAttribute('d', arc);
   let scale = '';
+  let cuts = '';
   for (let i = 0; i <= count; i++) {
     const [x, y] = point(i / count, 77),
       big = i % 5 === 0,
-      color = (i / count) * maxRPM >= motor.redline * 0.91 ? '#ff643a' : '#ffffff';
+      color = (i / count) * maxRPM >= motor.redline * 0.91 ? '#ffa072' : '#f7f7f2';
+    if (i > 0 && i < count)
+      cuts += '<path d="M' + point(i / count, 101) + 'L' + point(i / count, 115) + '"/>';
     scale +=
       '<path d="M' +
       point(i / count, 99) +
@@ -68,6 +89,7 @@ function dial(motor) {
         '</text>';
   }
   $('scale').innerHTML = scale;
+  $('notches').innerHTML = cuts;
 }
 const rows = drivers.map((d, i) => {
   const li = document.createElement('li');
@@ -139,7 +161,7 @@ function cityMap(cars, ghost) {
   ctx.lineWidth = 12;
   ctx.beginPath();
   for (let s = 0; s <= 133; s += 3) ctx.lineTo(...project(road(cars[0].s + s)));
-  ctx.strokeStyle = '#ff831f';
+  ctx.strokeStyle = '#61d7c1';
   ctx.stroke();
   for (let j = 0; j < 2; j++)
     for (let i = 0; i < 5; i++) {
@@ -162,7 +184,7 @@ function cityMap(cars, ghost) {
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#081526';
     ctx.stroke();
-    ctx.fillStyle = drivers[i].color;
+    ctx.fillStyle = i ? drivers[i].color : '#bea5f7';
     ctx.fill();
     ctx.restore();
   }
@@ -232,7 +254,7 @@ function minimap(cars, ghost) {
     ctx.lineWidth = 5;
     ctx.strokeStyle = '#081526';
     ctx.stroke();
-    ctx.fillStyle = drivers[i].color;
+    ctx.fillStyle = i ? drivers[i].color : '#bea5f7';
     ctx.fill();
     ctx.restore();
   }
@@ -263,7 +285,11 @@ export function updateHud(race, countdown, touch) {
   }
   const motor = motors[race.vehicle];
   if (dialMotor !== motor) dial(motor);
-  $('arc').style.strokeDashoffset = 100 - 100 * clamp(motorRPM(motor, me.rpm) / maxRPM);
+  const revs = motorRPM(motor, me.rpm);
+  const ratio = clamp(revs / maxRPM);
+  $('arc').style.strokeDashoffset = 100 - 100 * ratio;
+  $('dialTip').setAttribute('transform', 'rotate(' + (-135 + 270 * ratio) + ' 120 120)');
+  $('speedometer').classList.toggle('redline', revs >= motor.redline * 0.91);
   const lapLabel = 'Круг ' + Math.min(Math.floor(distance / LAP) + 1, LAPS) + '/' + LAPS;
   label('remaining', race.city ? lapLabel + ' · ' + left + ' м' : left + ' м до финиша');
   if ($('condition').hidden !== me.damage <= 0.05) $('condition').hidden = me.damage <= 0.05;
@@ -302,6 +328,7 @@ export function updateHud(race, countdown, touch) {
   if (signal !== lastSignal) {
     lastSignal = signal;
     label('signal', signal);
+    $('hud').dataset.lights = signal ? String(Math.ceil(countdown)) : '';
     $('signal').classList.toggle('go', !countdown);
     if (signal && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       $('signal').animate(
@@ -356,7 +383,6 @@ export function updateHud(race, countdown, touch) {
 }
 
 export function finishHud(race) {
-  const result = race.results();
   const current = accountBest ?? best;
   const personal = !current || Math.round(race.time * 1000) < Math.round(current * 1000);
   if (accountBest === null && personal) {
@@ -365,7 +391,7 @@ export function finishHud(race) {
       localStorage.setItem(storageKey, String(best));
     } catch {}
   }
-  if (accountBest === null) label('record', timeText(best));
+  if (accountBest === null) showRecord(best);
   label('bestTime', timeText(personal ? race.time : current));
   const versus = $('versus');
   versus.hidden = !race.ghost;
@@ -392,6 +418,17 @@ export function finishHud(race) {
   }
   label('bestLabel', personal ? 'Личный рекорд' : 'Ваше время');
   $('bestLabel').classList.toggle('new', personal);
+  label('arrivalRank', race.place);
+  label('arrivalTime', timeText(race.time));
+  $('arrival').classList.toggle('winner', race.place === 1);
+  const sliding = race.driftTime > 0.13;
+  $('arrivalSlide').hidden = !sliding;
+  if (sliding)
+    $('arrivalSlide').querySelector('span').textContent = 'Дрифт · ' + Math.round(race.driftDistance) + ' м';
+  $('results').replaceChildren();
+}
+
+export function finishOrder(race, result) {
   $('results').innerHTML = result
     .map(({ i, time }, rank) => {
       const d = drivers[i];

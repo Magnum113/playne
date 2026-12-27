@@ -279,7 +279,7 @@ export async function buildApp(
       );
     }
   }
-  registerRaceRoutes(app, pool, browser, user, failure, emailConfig.adminId);
+  registerRaceRoutes(app, pool, browser, user, failure, config.origin, emailConfig.adminId);
   await registerFlowRoutes(app, pool, browser, user, failure, config.origin, emailConfig.adminId);
   registerRetention(app,pool,emailConfig.adminId,{browser,user,requireUser,uuid});
   await registerEmailRoutes(app, pool, emailConfig, requireUser);

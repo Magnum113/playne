@@ -103,6 +103,8 @@ export function createOnline(menu) {
     lastRun,
     guestResult;
   document.body.classList.add('online');
+  $('brand').href = '/';
+  $('brand').setAttribute('aria-label', 'Playne · Все игры');
   $('leaders').hidden = $('saved').hidden = profile.hidden = false;
   board.querySelector('.tabs').hidden = false;
   function accountLinks() {

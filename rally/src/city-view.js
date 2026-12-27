@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { graphics } from './graphics.js';
+import { finishCamera } from './finish-shot.js';
 import { V, U, sm, clamp, noise } from './world.js';
 import { harbor } from './harbor.js';
 import { planarReflection } from './reflection.js';
@@ -204,11 +205,12 @@ export async function cityView(stage, progress) {
     }
   }
   function picture(race, dt) {
-    const t = race?.time || 0;
+    const film = race?.shot;
+    const t = film?.time ?? race?.time ?? 0;
     const me = race?.cars[0] ?? hero;
     const shake = collision(race, temp.copy(me));
     damage(race, cars);
-    function pose(when) {
+    function pose(when, previous = false) {
       const current = race ? race.sample(0, when) : hero;
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i],
@@ -219,10 +221,11 @@ export async function cityView(stage, progress) {
           (!!race && race.times[i] === null && temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
       }
       if (!race) portrait(cam);
+      else if (film) finishCamera(cam, current, race, previous);
       else chase(cam, current, when, shake, race);
       cam.updateMatrixWorld();
     }
-    pose(t - dt);
+    pose(film?.previousTime ?? t - dt, true);
     FX.cam.pVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     FX.wheelMotion(cars);
     pose(t);
@@ -240,8 +243,11 @@ export async function cityView(stage, progress) {
     const pos = wrap(me.s);
     const tunnel = sm(pos, 584, 600) * (1 - sm(pos, 711, 737));
     headlights(tunnel);
-    fill.intensity = !race ? 22 : tunnel * 13;
-    fill.position.set(me.x + (race ? 0 : 1.75), me.y + 2.72, me.z - 2.55);
+    fill.intensity = !race ? 22 : film ? 12 : tunnel * 13;
+    if (film) {
+      fill.position.copy(cam.position).lerp(me, 0.4);
+      fill.position.y += 1.68;
+    } else fill.position.set(me.x + (race ? 0 : 1.75), me.y + 2.72, me.z - 2.55);
     const target = road(me.s + (race ? 23 : 0), me.d);
     sun.target.position.set(target.x, target.y + 4, target.z);
     // Сдвиг камеры тени на целое число текселей в координатах солнца.

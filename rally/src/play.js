@@ -6,7 +6,8 @@ import { cityView } from './city-view.js';
 import { resolution } from './resolution.js';
 import { createOnline } from './online.js';
 import { createView } from './view.js';
-import { updateHud, finishHud } from './hud.js';
+import { updateHud, finishHud, finishOrder } from './hud.js';
+import { createFinishShot } from './finish-shot.js';
 import * as audio from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +24,7 @@ const keys = new Set(),
 const driving = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
 let view,
   race,
+  ending,
   state = 'loading',
   pausedFrom,
   countdown = 0,
@@ -39,7 +41,7 @@ function transition(next) {
   last = performance.now();
   if (!active()) {
     clearInput();
-    audio.silence();
+    if (next !== 'flag') audio.silence();
   }
 }
 function clearInput() {
@@ -62,6 +64,7 @@ function go() {
   if (!view) return;
   clearInput();
   audio.wake();
+  ending = null;
   race = new ManualRace(city, vehicle());
   recover = false;
   online.start(race);
@@ -85,9 +88,36 @@ function resume() {
   transition(pausedFrom);
 }
 function menu() {
+  ending = null;
   transition('menu');
   view.menu();
 }
+function finish(input) {
+  // Дальше кнопки и часы фильма не попадают в запись для проверки на Playne.
+  finishHud(race);
+  online.finish(race);
+  ending = createFinishShot(race, input, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  transition('flag');
+  audio.finish(ending.film);
+  showFinishFrame(0);
+}
+function showFinishFrame(dt) {
+  const end = ending.advance(dt);
+  view.render(ending.film, dt, quality.pixels);
+  audio.rev(ending.film, false);
+  if (end) return showResults();
+  const order = ending.classification();
+  if (order) finishOrder(race, order);
+}
+function showResults() {
+  if (state !== 'flag') return;
+  const order = ending.classification(true);
+  if (order) finishOrder(race, order);
+  transition('finished');
+  $('finished').scrollTop = 0;
+}
+$('skipFinish').onclick = showResults;
+
 function volume() {
   const enabled = audio.audible();
   $('volume').title = (enabled ? 'Выключить' : 'Включить') + ' звук (M)';
@@ -151,7 +181,8 @@ addEventListener('keydown', (e) => {
       return;
     case 'KeyP':
     case 'Escape':
-      if (state === 'paused') resume();
+      if (state === 'flag') showResults();
+      else if (state === 'paused') resume();
       else if (state === 'finished') menu();
       else pause();
       return;
@@ -159,7 +190,8 @@ addEventListener('keydown', (e) => {
       if (state === 'racing') recover = true;
       return;
     case 'Enter':
-      if (state === 'paused') resume();
+      if (state === 'flag') showResults();
+      else if (state === 'paused') resume();
       else if (['menu', 'finished'].includes(state)) go();
       return;
   }
@@ -171,7 +203,8 @@ addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     audio.stopPreview();
-    pause();
+    if (state === 'flag') showResults();
+    else pause();
   }
 });
 for (const button of document.querySelectorAll('[data-control]')) {
@@ -199,14 +232,18 @@ addEventListener('resize', () => {
     if (!view || state === 'loading') return;
     if (state === 'menu') view.menu();
     else {
-      view.render(race, DT, quality.pixels);
+      view.render(ending?.film ?? race, DT, quality.pixels);
       if (active()) updateHud(race, countdown, touch());
     }
   });
 });
 
 function frame(now) {
-  if (active()) {
+  if (state === 'flag') {
+    const dt = Math.min(0.12, Math.max(0, (now - last) / 1000));
+    last = now;
+    showFinishFrame(dt);
+  } else if (active()) {
     let dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
     last = now;
     if (state === 'countdown') {
@@ -231,19 +268,16 @@ function frame(now) {
       }
       race.ghostPose = race.ghost?.at(race.time);
       quality.sample(dt, nativePixels);
+      if (race.done) {
+        updateHud(race, 0, touch());
+        finish(input);
+        requestAnimationFrame(frame);
+        return;
+      }
       view.render(race, dt, quality.pixels);
     }
     audio.rev(race, !!countdown);
     updateHud(race, countdown, touch());
-    if (race.done) {
-      finishHud(race);
-      online.finish(race);
-      transition('flag');
-      $('signal').textContent = 'Финиш!';
-      setTimeout(() => {
-        if (state === 'flag') transition('finished');
-      }, 1050);
-    }
   }
   requestAnimationFrame(frame);
 }

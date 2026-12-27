@@ -168,7 +168,37 @@ it("ограничивает адрес возврата на трассу по�
       expect((await get("", read + id)).statusCode).toBe(404);
       const first = await post(browser, create);
       expect(first.statusCode).toBe(200);
-      const { token, expiresAt } = first.json();
+      const { token, expiresAt, url, imageUrl } = first.json();
+      const path = new URL(url).pathname;
+      const code = path.split("/").pop();
+      expect(url).toBe(origin + path);
+      expect(path).toMatch(/^\/api\/race\/links\/[\w-]{12}$/);
+      expect(imageUrl).toContain(url + "/image.png?v=");
+      const landing = await get("", path);
+      expect(landing.statusCode).toBe(200);
+      expect(landing.headers["content-type"]).toContain("text/html");
+      expect(landing.headers["content-security-policy"]).toContain(
+        "script-src 'sha256-",
+      );
+      expect(landing.body).toContain("mode=snow&amp;challenge=" + token);
+      expect(landing.body).toContain(
+        'property="og:image" content="' + imageUrl + '"',
+      );
+      expect(landing.body).not.toContain(id);
+      expect((await get("", path + "/card")).json()).toEqual({
+        code,
+        nickname: "Гость",
+        ms: 61140,
+        vehicle: 0,
+        city: false,
+      });
+      const png = await get("", path + "/image.png");
+      expect(png.statusCode).toBe(200);
+      expect(png.headers["content-type"]).toBe("image/png");
+      expect(png.headers["cache-control"]).toContain("no-store");
+      expect(png.rawPayload.readUInt32BE(16)).toBe(1200);
+      expect(png.rawPayload.readUInt32BE(20)).toBe(630);
+      expect((await get("", "/api/race/links/" + token)).statusCode).toBe(404);
       expect(token).toBeTruthy();
       expect(token).not.toBe(id);
       expect(Date.parse(expiresAt)).toBeGreaterThan(Date.now());
@@ -189,8 +219,17 @@ it("ограничивает адрес возврата на трассу по�
       expect((await post(outsider, create)).statusCode).toBe(404);
       expect((await post(owner, create)).json()).toMatchObject({
         token,
+        url,
+        imageUrl,
         expiresAt: null,
       });
+      const linked = await get("", path + "/card");
+      expect(linked.json().nickname).toBe(
+        (await get(owner, "/api/race/leaderboard")).json().nickname,
+      );
+      expect(
+        (await get("", path + "/image.png")).rawPayload.equals(png.rawPayload),
+      ).toBe(false);
       const next = await start(owner);
       expect((await finish(owner, next, recording)).json().best.id).toBe(next);
       expect(
@@ -210,6 +249,8 @@ it("ограничивает адрес возврата на трассу по�
         [id],
       );
       expect((await get("", read + token)).statusCode).toBe(404);
+      for (const suffix of ["", "/card", "/image.png"])
+        expect((await get("", path + suffix)).statusCode).toBe(404);
     });
 
     it("закрывает гостевой вызов через сутки даже до фоновой очистки", async () => {
@@ -217,7 +258,9 @@ it("ограничивает адрес возврата на трассу по�
         id = await start(b);
       await finish(b, id, recording);
       const path = "/api/race/" + id + "/challenge";
-      const { token } = (await post(b, path)).json();
+      const { token, url } = (await post(b, path)).json();
+      const link = new URL(url).pathname;
+      expect((await get("", link)).statusCode).toBe(200);
       expect(token).toBeTruthy();
       await pool.query(
         "UPDATE playne_race_runs SET started_at=now()-interval '25 hours' WHERE id=$1",
@@ -227,6 +270,8 @@ it("ограничивает адрес возврата на трассу по�
         404,
       );
       expect((await post(b, path)).statusCode).toBe(404);
+      for (const suffix of ["", "/card", "/image.png"])
+        expect((await get("", link + suffix)).statusCode).toBe(404);
     });
 
     it("требует текущую версию, источник, браузер, время и подтверждённый финиш", async () => {
@@ -444,9 +489,30 @@ it("ограничивает адрес возврата на трассу по�
           rank: 1,
           mine: true,
         });
-        const { token } = (
-          await post(signed, "/api/race/" + id + "/challenge")
-        ).json();
+        // Ранее отправленный UUID сохраняется при первом получении короткой ссылки.
+        const oldLink = await pool.query(
+          "UPDATE playne_race_runs SET challenge_id=gen_random_uuid() WHERE id=$1 RETURNING challenge_id",
+          [id],
+        );
+        const share = () => post(signed, "/api/race/" + id + "/challenge");
+        const [one, two] = await Promise.all([share(), share()]);
+        const { token, url } = one.json();
+        expect(token).toBe(oldLink.rows[0].challenge_id);
+        expect(two.json()).toEqual(one.json());
+        const short = new URL(url).pathname;
+        const landing = await get("", short);
+        expect(landing.body).toContain(
+          origin +
+            "/race/?" +
+            (snow ? "mode=snow&amp;" : "") +
+            "challenge=" +
+            token,
+        );
+        expect((await get("", short + "/card")).json()).toMatchObject({
+          vehicle,
+          ms,
+          city: !snow,
+        });
         const incoming = await get("", "/api/race/challenges/" + token);
         expect(incoming.json()).toMatchObject({ vehicle, version, ms });
         const earlier = await start(signed, true, { version: older, vehicle });

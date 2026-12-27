@@ -1,0 +1,342 @@
+/* Проезд после финишной черты. Машина всё время остаётся в 3D. */
+[data-state='flag'] #arrival {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+}
+#arrival {
+  --award: var(--lilac);
+  --offset: calc(var(--safe-l) + clamp(24px, 6.6vw, 134px));
+}
+#arrival.winner {
+  --award: var(--mint);
+}
+#arrival::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(0deg, #0d0e25b3, transparent 19%, transparent 84%, #10102199),
+    linear-gradient(101deg, #101121f2 4%, #141327dc 18%, #1a1b396e 30%, transparent 48%);
+}
+#arrival::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-block: clamp(7px, 3.8vh, 64px) solid #0e0e19;
+}
+.placement {
+  position: absolute;
+  top: 50%;
+  left: var(--offset);
+  transform: translateY(-50%);
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  font: 900 min(22.8vw, 42.5vh) / 0.94 var(--display);
+  letter-spacing: -0.08em;
+  text-shadow: 0 0.018em 0.096em #0d0e1e44;
+}
+.across {
+  display: flex;
+  align-items: center;
+  gap: 0.66em;
+  margin-left: 0.34em;
+  letter-spacing: 0.14em;
+  color: var(--white);
+  font:
+    780 clamp(14px, 1.52vw, 28px) / 1.2 Inter,
+    system-ui,
+    sans-serif;
+  text-transform: uppercase;
+}
+.across svg {
+  width: 1.55em;
+  height: 1.55em;
+  color: var(--peach);
+}
+.across::after {
+  content: '';
+  width: 5.5em;
+  height: 0.99em;
+  color: var(--award);
+  transform: skewX(-11deg);
+  background: conic-gradient(currentColor 25%, transparent 25% 50%, currentColor 50% 75%, transparent 75%) 0
+    0/0.66em 0.66em;
+  mask-image: linear-gradient(90deg, black, transparent);
+}
+.finishPlace {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  transform: skew(-11deg);
+  margin: 0.005em 0 0.11em;
+  color: var(--award);
+}
+#arrivalRank {
+  display: block;
+  font-weight: inherit;
+  letter-spacing: -0.09em;
+  font-variant-numeric: proportional-nums;
+  margin-left: -0.035em;
+  text-shadow:
+    0.013em 0.014em 0 #16162a,
+    0.02em 0.023em 0 #ffffff66;
+}
+.finishPlace span {
+  font-size: 0.203em;
+  color: var(--white);
+  letter-spacing: -0.048em;
+  text-transform: uppercase;
+  position: relative;
+  margin-left: 0.26em;
+}
+.finishPlace span::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: -8%;
+  bottom: -0.23em;
+  height: 0.085em;
+  background: linear-gradient(
+    90deg,
+    var(--award) 0 75%,
+    transparent 75% 78%,
+    var(--lilac) 78% 88%,
+    transparent 88% 91%,
+    var(--peach) 91%
+  );
+}
+#arrivalTime {
+  font: 900 0.096em/1.3 var(--display);
+  letter-spacing: -0.022em;
+  color: var(--white);
+}
+.slideBadge,
+#skipFinish {
+  display: flex;
+  align-items: center;
+  gap: 0.56em;
+  font-weight: 700;
+  font-size: clamp(14px, 1.24vw, 22px);
+  letter-spacing: -0.02em;
+  line-height: 1;
+  border-radius: 14px;
+}
+.slideBadge {
+  color: var(--ink);
+  background: var(--lilac);
+  margin-top: 0.86em;
+  padding: 0.63em 0.86em;
+  font-family: Inter, system-ui, sans-serif;
+  text-shadow: none;
+}
+#skipFinish {
+  pointer-events: auto;
+  position: absolute;
+  right: calc(var(--safe-r) + var(--edge));
+  bottom: calc(var(--safe-b) + max(24px, 6vh));
+  background: var(--glass);
+  border: var(--rim);
+  color: var(--white);
+  min-height: 44px;
+  padding-inline: 1.2em;
+}
+#skipFinish svg {
+  color: var(--award);
+  width: 1.18em;
+}
+#skipFinish:hover {
+  background-color: #272b3b;
+}
+.flyby {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.flyby i {
+  position: absolute;
+  left: -50%;
+  display: block;
+  width: 43%;
+  height: 102%;
+  opacity: 0;
+  background: var(--award);
+  transform: translateX(-70%) skew(-19deg);
+}
+.flyby i:nth-child(2) {
+  background: var(--lilac);
+}
+.flyby i:nth-child(3) {
+  background: var(--peach);
+}
+@media (aspect-ratio < 108/100) {
+  #arrival::before {
+    background: linear-gradient(
+      180deg,
+      #0f1022f2,
+      #191b35b0 22%,
+      transparent 44%,
+      transparent 74%,
+      #0d0e25ba
+    );
+  }
+  .placement {
+    top: calc(var(--safe-t) + 7vh);
+    left: 0;
+    width: 100%;
+    align-items: center;
+    transform: none;
+    font-size: min(32vw, 17vh);
+  }
+  .across {
+    margin: 0;
+    font-size: clamp(13px, 3.45vw, 22px);
+  }
+  .finishPlace {
+    flex-direction: row;
+    align-items: baseline;
+    margin: 0.065em 0;
+    gap: 0.1em;
+  }
+  .finishPlace span {
+    font-size: 0.305em;
+    margin: 0;
+  }
+  #arrivalTime {
+    font-size: 0.164em;
+  }
+  .slideBadge {
+    margin-top: 0.65em;
+  }
+  #skipFinish {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  .placement {
+    font-size: min(22.8vw, 36vh);
+  }
+  #arrivalTime {
+    font-size: max(15px, 0.105em);
+  }
+  .across {
+    font-size: 12px;
+  }
+  .slideBadge {
+    font-size: 12px;
+    padding: 0.5em;
+  }
+  #skipFinish {
+    bottom: calc(var(--safe-b) + 5.3vh);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes cross-sweep {
+    0% {
+      opacity: 1;
+      transform: translateX(-70%) skew(-19deg);
+    }
+    100% {
+      opacity: 1;
+      transform: translateX(430%) skew(-19deg);
+    }
+  }
+  .flyby i {
+    animation: cross-sweep 0.39s cubic-bezier(0.36, 0, 0.26, 1);
+  }
+  .flyby i:nth-child(2) {
+    animation-delay: 0.04s;
+  }
+  .flyby i:nth-child(3) {
+    animation-delay: 0.07s;
+  }
+  @keyframes land-rank {
+    0% {
+      opacity: 0;
+      transform: translateX(-20%) scale(1.7);
+    }
+    51% {
+      opacity: 1;
+      transform: translateX(1%) scale(0.94);
+    }
+    74% {
+      transform: translateX(0) scale(1.035);
+    }
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes accelerate {
+    0% {
+      opacity: 0;
+      translate: -22% 0;
+    }
+    72% {
+      opacity: 1;
+      translate: 2% 0;
+    }
+    100% {
+      translate: 0 0;
+    }
+  }
+  @keyframes speed-mask {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes frame-bars {
+    from {
+      transform: scaleY(1.09);
+    }
+    to {
+      transform: none;
+    }
+  }
+  #arrival::before {
+    animation: speed-mask 0.36s 0.13s ease-out backwards;
+  }
+  #arrival::after {
+    animation: frame-bars 0.36s var(--ease);
+  }
+  .across {
+    animation: accelerate 0.31s 0.23s var(--ease) backwards;
+  }
+  #arrivalRank {
+    transform-origin: 30% 54%;
+    animation: land-rank 0.39s 0.34s cubic-bezier(0.34, 0.38, 0.35, 1) backwards;
+  }
+  .finishPlace span {
+    animation: accelerate 0.32s 0.46s var(--ease) backwards;
+  }
+  #arrivalTime {
+    animation: accelerate 0.34s 0.64s var(--ease) backwards;
+  }
+  .slideBadge {
+    animation: accelerate 0.25s 0.84s var(--ease) backwards;
+  }
+  @keyframes reveal-skip {
+    from {
+      opacity: 0;
+      visibility: hidden;
+    }
+    to {
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+  #skipFinish {
+    animation: reveal-skip 0.2s 0.92s ease-out backwards;
+  }
+}

@@ -3,6 +3,7 @@ import * as W from './world.js';
 import { loadCar, makeCar, place, spray } from './car.js';
 import { createGhost } from './ghost.js';
 import { graphics } from './graphics.js';
+import { finishCamera } from './finish-shot.js';
 import { planarReflection } from './reflection.js';
 import { getModel, createVehicle } from './models.js';
 import { damageEffects } from './wreckage.js';
@@ -156,12 +157,18 @@ export async function createView(stage, progress) {
     damage(race, CARS);
     fill.intensity = menu ? 46 : 0;
     fill.position.set(hero.x - 2.8, hero.y + 3.1, hero.z + 2.6);
-    const pose = (tt) => {
+    const film = race?.shot;
+    const pose = (tt, previous = false) => {
       const playerZ = who(0, tt).z;
       for (let i = 0; i < NC; i++) {
         const p = who(i, tt);
         CARS[i].root.visible = (!i || (!menu && race.times[i] === null)) && Math.abs(p.z - playerZ) < 390;
         place(CARS[i], p);
+      }
+      if (film) {
+        finishCamera(cam, who(0, tt), race, previous);
+        cam.updateMatrixWorld();
+        return;
       }
       const c = menu ? portrait(hero) : camera(who, tt);
       cam.fov = menu
@@ -180,10 +187,15 @@ export async function createView(stage, progress) {
       }
       cam.updateMatrixWorld();
     };
-    pose(t - dt);
+    pose(film?.previousTime ?? t - dt, true);
     FX.cam.pVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     FX.wheelMotion(CARS);
     pose(t);
+    if (film) {
+      fill.intensity = 42;
+      fill.position.copy(cam.position).lerp(race.cars[0], 0.36);
+      fill.position.y += 1.45;
+    }
     FX.wheelMotion(CARS, dt);
     ghost(race);
     FX.MB.u.amt.value = (0.5 * (1 / 60)) / Math.max(0.001, dt);
@@ -263,7 +275,7 @@ export async function createView(stage, progress) {
     },
     render(race, dt, budget) {
       resize(budget, RT);
-      picture(race.sample, race.time, Math.max(1 / 120, dt), race.hits, false, race);
+      picture(race.sample, race.shot?.time ?? race.time, Math.max(1 / 120, dt), race.hits, false, race);
     },
   };
 }

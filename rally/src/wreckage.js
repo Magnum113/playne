@@ -81,13 +81,14 @@ export async function damageEffects(scene, winter) {
   let last, seen;
   return (race, cars) => {
     chips.clear();
-    if (race !== last) {
+    // Смена камеры после финиша не должна запускать удар и осколки заново.
+    if (race !== last && !race?.shot) {
       for (const part of debris) part.dispose();
       debris.length = 0;
       seen = new WeakSet();
-      last = race;
       particles.clear();
     }
+    last = race;
     if (!race) return;
     const me = race.cars[0];
     for (const h of race.events) {

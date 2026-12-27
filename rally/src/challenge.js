@@ -19,6 +19,9 @@ export function challenges(request) {
     send = $('sendLink'),
     retry = $('repeatShare');
   let generation = 0;
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) generation++;
+  });
   $('closeShare').onclick = () => dialog.close();
   input.onclick = () => input.select();
   dialog.addEventListener('click', (e) => {
@@ -35,12 +38,23 @@ export function challenges(request) {
     $('shareTime').textContent = time;
     actions.hidden = retry.hidden = true;
     input.value = '';
+    const preview = $('sharePreview');
+    preview.hidden = true;
+    preview.removeAttribute('src');
     status.textContent = 'Готовим ссылку…';
     if (!dialog.open) dialog.showModal();
     try {
-      const { token, expiresAt } = await request(entry.id + '/challenge', {});
+      const { token, expiresAt, url: short, imageUrl } = await request(entry.id + '/challenge', {});
       if (!dialog.open || generation !== current) return;
-      const url = location.origin + '/race/' + modePath('?challenge=' + token);
+      // Старый API ещё может отвечать во время обновления сервера.
+      const url = short || location.origin + '/race/' + modePath('?challenge=' + token);
+      if (imageUrl) {
+        preview.alt = [courseName, $('shareVehicle').textContent, time].join(' · ');
+        preview.onload = () => {
+          if (current === generation && dialog.open) preview.hidden = false;
+        };
+        preview.src = imageUrl;
+      }
       const message = {
         title: 'Вызов в гонках Playne',
         text: 'Обгони моего призрака! ' + courseName + ' · ' + time,

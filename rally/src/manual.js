@@ -248,7 +248,7 @@ export class ManualRace extends Race {
       this.driftTime = this.driftDistance = 0;
     }
   }
-  advance(input) {
+  advance(input, afterFinish = false) {
     const { world, bodies } = this.physics;
     for (let i = 0; i < 4; i++) {
       if (this.times[i] !== null) continue;
@@ -285,7 +285,9 @@ export class ManualRace extends Race {
       if (this.city && !i && this.lapTime === null && before < LAP && c.s >= LAP)
         this.lapTime = crossing(LAP);
       const end = this.city ? DISTANCE : FINISH;
-      if (c.s >= end && before < end) {
+      // В зачёте достаточно пересечения створа. Угол кузова, скорость
+      // вращения и направление колёс не ограничивают финиш.
+      if (!afterFinish && c.s >= end && before < end) {
         this.times[i] = crossing(end);
         bodies[i].setActive(false);
       } else if (i) {
@@ -301,18 +303,34 @@ export class ManualRace extends Race {
     if (!this.city)
       while (this.events.length && this.events[0].time < this.frame * DT - 2.25) this.events.shift();
   }
-  tick(input = {}) {
+  tick(input = {}, afterFinish = false) {
     if (this.done) return;
-    this.advance(input);
+    this.advance(input, afterFinish);
     this.cars.forEach((c, i) => Object.assign(this.hist[i][this.frame % HISTORY], c));
   }
-  results() {
-    if (!this.done) return null;
+  // Соперники доезжают для протокола независимо от съёмки после черты.
+  fork() {
     const sim = new ManualRace(this.city, this.vehicle, this.profile);
     sim.cars.forEach((c, i) => Object.assign(c, this.cars[i]));
     Object.assign(sim, { times: [...this.times], frame: this.frame, broken: new Set(this.broken) });
     for (let i = 0; i < 4; i++) sim.sync(i);
-    while (sim.times.includes(null) && sim.frame < this.frame + 140 * HZ) sim.advance({});
+    return sim;
+  }
+  *classification() {
+    if (!this.done) return null;
+    const sim = this.fork();
+    while (sim.times.includes(null) && sim.frame < this.frame + 140 * HZ) {
+      sim.advance({});
+      // В браузере не блокируем первые кадры на подсчёт оставшихся мест.
+      if ((sim.frame - this.frame) % 48 === 0) yield;
+    }
     return sim.order().map((i) => ({ i, time: sim.times[i] }));
+  }
+  results() {
+    const steps = this.classification();
+    let next;
+    do next = steps.next();
+    while (!next.done);
+    return next.value;
   }
 }

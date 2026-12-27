@@ -1,0 +1,626 @@
+/* Общая рамка экранов Playne. Внутренние списки прокручиваются отдельно. */
+.panel,
+dialog {
+  --inset: clamp(20px, 2.4vw, 36px);
+  --focus: var(--teal);
+  --ring-bg: var(--panel);
+  --space-x: calc(var(--safe-l) + var(--safe-r) + clamp(24px, 5vw, 64px));
+  --space-y: calc(var(--safe-t) + var(--safe-b) + clamp(24px, 5vh, 64px));
+  position: absolute;
+  inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+  margin: auto;
+  border-radius: clamp(20px, 2vw, 30px);
+  border: 1px solid var(--line);
+  padding: var(--inset);
+  max-width: calc(100vw - var(--space-x));
+  max-height: calc(100% - var(--space-y));
+  height: fit-content;
+  width: 580px;
+  overflow: auto;
+  color: var(--text);
+  color-scheme: light;
+  background: var(--panel);
+  box-shadow: 0 22px 84px #05061860;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-color: var(--muted) transparent;
+  scrollbar-width: thin;
+}
+[data-theme='dark'] :is(.panel, dialog) {
+  color-scheme: dark;
+}
+dialog::backdrop {
+  background: #080b19a8;
+  backdrop-filter: blur(9px);
+}
+dialog :is(button, a),
+.panel :is(button, a) {
+  min-height: var(--control);
+}
+.boardHead,
+.resultHead,
+.resultCourse,
+.stats,
+#results li,
+#saved,
+#versus,
+#challenge,
+#afterLeaders {
+  display: flex;
+  align-items: center;
+}
+.boardHead,
+.resultHead,
+#saved,
+.stats {
+  justify-content: space-between;
+  gap: 12px;
+}
+.boardHead h2,
+.panel h2 {
+  width: fit-content;
+  font-size: clamp(27px, min(4vw, 5.25vh), 45px);
+  margin: 0.2em 0.11em 0;
+  line-height: 1.13;
+}
+.label {
+  color: var(--teal);
+}
+.boardHead .label,
+#paused .label {
+  letter-spacing: 0.13em;
+}
+:is(#closeBoard, #closeGarage, #closeCredits, #closeShare) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--base);
+}
+:is(#closeBoard, #closeGarage, #closeCredits, #closeShare) svg {
+  width: 22px;
+}
+:is(.panel, dialog) .secondary {
+  background-color: var(--base);
+  border: 1px solid var(--line);
+}
+:is(.panel, dialog) .secondary svg {
+  color: var(--teal);
+  width: 1.18em;
+}
+:is(.panel, dialog) .primary {
+  min-height: 56px;
+  font-size: 18px;
+}
+:is(.panel, dialog) .secondary {
+  min-height: 56px;
+}
+.panel .buttons {
+  gap: 12px;
+}
+.buttons .primary {
+  flex: 1;
+}
+.buttons .secondary {
+  width: 33%;
+}
+@media (hover: hover) {
+  dialog button:not(:disabled):hover,
+  .panel .secondary:hover {
+    background-color: var(--hover);
+    border-color: var(--field-border);
+  }
+  dialog a:hover,
+  #saved a:hover {
+    color: var(--purple);
+  }
+}
+[data-state='paused'] #paused,
+[data-state='finished'] #finished {
+  display: block;
+}
+#paused {
+  width: 405px;
+  text-align: center;
+}
+#paused .label {
+  margin-top: 3px;
+}
+#paused h2 {
+  margin: 0.25em auto 0.6em;
+}
+#paused .checks {
+  font-size: 0.78em;
+}
+#paused button {
+  width: 100%;
+}
+#restart,
+#exit {
+  margin-top: 12px;
+}
+#exit {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--teal);
+  min-height: var(--control);
+}
+#finished {
+  width: 652px;
+  --inset: clamp(20px, 3.8vh, 32px);
+}
+.resultCourse {
+  font-size: 12px;
+  letter-spacing: 0.125em;
+  line-height: 1.1;
+  font-weight: 750;
+  text-transform: uppercase;
+  color: var(--teal);
+  gap: 10px;
+}
+.resultCourse .checks {
+  font-size: 22px;
+  margin-left: auto;
+  width: 4em;
+}
+.resultHead {
+  margin: 12px 0 clamp(16px, 2.4vh, 24px);
+}
+.resultHead #rank {
+  font-size: clamp(30px, min(5vw, 5.8vh), 48px);
+  white-space: nowrap;
+  margin: 0 0.11em;
+}
+.summary {
+  text-align: right;
+}
+.summary .label {
+  letter-spacing: 0.055em;
+  color: var(--muted);
+  font-size: 11px;
+}
+.summary .new {
+  color: var(--purple);
+}
+.summary strong {
+  font: 900 clamp(20px, 2.7vw, 27px) / 1.32 var(--display);
+  letter-spacing: -0.042em;
+  display: block;
+}
+#results {
+  display: grid;
+  gap: 5px;
+}
+#results li {
+  list-style: none;
+  min-height: clamp(40px, 5.4vh, 52px);
+  background: var(--base);
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  padding: 5px 16px 5px 8px;
+  gap: 10px;
+}
+#results li.mine {
+  background: var(--mint);
+  color: var(--ink);
+}
+#results b {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  font: 900 17px/1 var(--display);
+  transform: skewX(-9deg);
+}
+#results small {
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--panel);
+}
+#results .mine small {
+  background: #ffffff65;
+  color: var(--ink);
+}
+#results time {
+  margin-left: auto;
+  font-size: 17px;
+  font-weight: 730;
+}
+.stats {
+  gap: 4px;
+  padding: 12px 0;
+}
+.stats span {
+  flex: auto;
+  font-size: 13px;
+  font-weight: 520;
+  color: var(--muted);
+  text-align: center;
+}
+.stats span + span {
+  border-left: 1px solid var(--line);
+}
+.stats b {
+  display: block;
+  margin-top: 3px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+#laps {
+  border-bottom: 1px solid var(--line);
+}
+#laps b {
+  display: inline;
+  margin-left: 4px;
+  font-size: 14px;
+}
+#versus {
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 12px;
+  color: var(--teal);
+  background: var(--mint-tint);
+  border-radius: 12px;
+  margin-top: 9px;
+}
+#versus b {
+  margin-left: auto;
+  white-space: nowrap;
+}
+#versus time {
+  color: var(--text);
+}
+#saved {
+  border-top: 1px solid var(--line);
+  padding: 12px 0 14px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 630;
+}
+#saveStatus {
+  font-size: 13px;
+  line-height: 1.34;
+  min-width: 0;
+  color: var(--muted);
+  font-weight: 560;
+}
+#saveStatus a,
+#saveStatus button {
+  display: inline-flex;
+  align-items: center;
+  color: var(--teal);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 660;
+}
+#challenge,
+#afterLeaders {
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  padding-inline: 14px;
+  flex: none;
+  background-color: var(--purple-tint);
+  color: var(--purple);
+}
+#challenge {
+  margin-left: auto;
+}
+#afterLeaders {
+  background-color: var(--base);
+  border: 1px solid var(--line);
+}
+#afterLeaders svg {
+  color: var(--orange);
+}
+#challenge svg,
+#afterLeaders svg {
+  width: 18px;
+}
+#challenge:hover {
+  background-color: var(--lilac);
+  color: var(--ink);
+}
+#afterLeaders:hover {
+  background-color: var(--hover);
+}
+#finished:not(:has(#saved:not([hidden]))) .buttons {
+  margin-top: 10px;
+}
+@media (max-width: 660px) {
+  .panel,
+  dialog {
+    --inset: 18px;
+  }
+  .boardHead .label {
+    font-size: 11px;
+    letter-spacing: 0.07em;
+  }
+  .boardHead h2 {
+    font-size: clamp(25px, 6.6vw, 35px);
+  }
+  .panel .buttons {
+    gap: 8px;
+  }
+  .panel .buttons button {
+    min-height: 50px;
+    border-radius: 13px;
+    padding-inline: 10px;
+    font-size: 16px;
+  }
+  .panel .buttons .secondary {
+    font-size: 15px;
+  }
+  .resultHead {
+    gap: 3px;
+  }
+  .resultHead #rank {
+    font-size: clamp(22px, 6.2vw, 34px);
+  }
+  .resultCourse {
+    font-size: 10px;
+  }
+  .summary .label {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+  .summary strong {
+    font-size: clamp(14px, 4vw, 22px);
+  }
+  #results {
+    gap: 4px;
+  }
+  #results li {
+    font-size: clamp(13px, 3.35vw, 15px);
+    gap: 5px;
+    padding: 6px 10px 6px 4px;
+  }
+  #results time {
+    font-size: 14px;
+  }
+  #results small {
+    display: none;
+  }
+  #results b {
+    width: 26px;
+    font-size: 14px;
+  }
+  .stats {
+    padding: 10px 0;
+  }
+  .stats span {
+    font-size: 12px;
+  }
+  .stats b {
+    font-size: 14px;
+  }
+  #laps b {
+    font-size: 13px;
+  }
+  #versus {
+    flex-wrap: wrap;
+    gap: 5px 8px;
+    font-size: 13px;
+    padding: 8px;
+  }
+  #versus span {
+    max-width: calc(100% - 112px);
+  }
+  #saved {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    padding: 0 0 14px;
+    gap: 0 8px;
+  }
+  #saveStatus {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+  #challenge,
+  #afterLeaders {
+    width: 100%;
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+  #afterLeaders:only-child,
+  #challenge[hidden] + #afterLeaders {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 450px) {
+  .panel .buttons .secondary svg {
+    display: none;
+  }
+  .boardHead h2 .checks {
+    font-size: 0.7em;
+  }
+  .resultCourse .checks {
+    font-size: 17px;
+  }
+}
+@media (max-width: 370px), (max-height: 665px) {
+  .panel,
+  dialog,
+  #finished {
+    --inset: 13px;
+    --space-y: calc(16px + var(--safe-t) + var(--safe-b));
+  }
+  .resultHead {
+    margin: 6px 0 10px;
+  }
+  .stats span {
+    font-size: 11px;
+  }
+  .stats b,
+  #laps b {
+    font-size: 12px;
+  }
+  .stats {
+    padding: 7px 0;
+  }
+  #results li {
+    min-height: 32px;
+    font-size: 12px;
+  }
+  #results time {
+    font-size: 13px;
+  }
+  #results b {
+    width: 22px;
+  }
+  .summary .label {
+    font-size: 9px;
+  }
+  #challenge,
+  #afterLeaders {
+    font-size: 13px;
+  }
+  .panel .buttons button {
+    min-height: 46px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #paused {
+    width: 380px;
+  }
+  #paused h2 {
+    font-size: 31px;
+    margin: 0.15em auto 0.4em;
+  }
+  #paused :is(.primary, .secondary) {
+    min-height: 44px;
+  }
+  #paused :is(#restart, #exit) {
+    margin-top: 7px;
+  }
+  #finished {
+    width: 875px;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 4px 20px;
+    align-items: center;
+  }
+  [data-state='finished'] #finished {
+    display: grid;
+  }
+  .resultCourse {
+    grid-area: 1 / 1;
+  }
+  .resultHead {
+    grid-area: 2 / 1;
+    margin: 0;
+  }
+  .resultHead #rank {
+    font-size: clamp(19px, 2.9vw, 28px);
+  }
+  .summary strong {
+    font-size: clamp(14px, 2vw, 19px);
+  }
+  #results {
+    grid-area: 3 / 1 / span 3;
+  }
+  #results li {
+    min-height: 36px;
+  }
+  #results small {
+    display: none;
+  }
+  .stats {
+    grid-column: 2;
+    padding-block: 4px;
+  }
+  #versus {
+    grid-column: 2;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 12px;
+    margin-top: 0;
+    padding: 6px;
+  }
+  #saved {
+    grid-column: 2;
+    display: grid;
+    grid-template-columns: 1.6fr 1fr;
+    gap: 0 5px;
+    padding: 0;
+  }
+  #saveStatus {
+    grid-column: 1 / -1;
+    min-height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #challenge,
+  #afterLeaders {
+    width: 100%;
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  .panel .buttons {
+    grid-column: 2;
+    gap: 8px;
+  }
+  .panel .buttons button {
+    min-height: 46px;
+    font-size: 15px;
+    padding-inline: 6px;
+  }
+  .panel .buttons .secondary svg {
+    display: none;
+  }
+}
+/* На коротких экранах оставляем всю высоту таблице результатов. */
+@media (max-width: 1020px) and (max-height: 820px), (max-width: 1220px) and (max-height: 540px) {
+  body[data-state='finished'] #actions {
+    display: none;
+  }
+}
+@media (max-width: 680px) and (max-height: 500px) {
+  body[data-state='paused'] #actions {
+    flex-direction: column;
+    height: auto;
+    right: calc(var(--safe-r) + 10px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes open-panel {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  dialog[open],
+  [data-state='paused'] #paused,
+  [data-state='finished'] #finished {
+    animation: open-panel 0.24s var(--ease);
+  }
+  dialog[open]::backdrop {
+    animation: darken 0.18s ease-out;
+  }
+  @keyframes darken {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

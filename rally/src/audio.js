@@ -305,6 +305,15 @@ export function crash(force, at, kind, me) {
   }
 }
 
+// Двигатель идёт без разрыва при переходе от живой гонки к фронтальной камере.
+export function finish(film) {
+  if (!enabled || !ctx) return;
+  if (active && engines.length) active = film;
+  burst(out, 'bandpass', 480, 2150, 0.85, 0.42, 0.3);
+  burst(out, 'lowpass', 620, 95, 1, 0.6, 0.54, 0.23);
+  note(out, 119, 38, 0.36, 0.44, 0.23);
+}
+
 export function rev(race, waiting) {
   if (!enabled || !ctx) return;
   const me = race.cars[0],
@@ -315,7 +324,8 @@ export function rev(race, waiting) {
     lastLanding = race.time;
     engines = race.grid.map(voice);
   }
-  set(out.gain, 0.72, t, 0.028);
+  const fade = race.shot ? 1 - sm(race.shot.phase, 0.36, 0.99) : 1;
+  set(out.gain, 0.72 * fade, t, 0.028);
   for (let i = 0; i < engines.length; i++)
     engines[i].adjust(race.cars[i], me, waiting, race.times[i] !== null);
   if (!race.city && !waiting) {

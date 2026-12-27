@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="referrer" content="origin" />
-    <meta name="theme-color" content="#0a1422" />
+    <meta name="theme-color" content="#151719" />
     <title>Гонки — Порт Аврора и Снежное ралли | Playne</title>
     <meta
       name="description"
@@ -12,9 +12,12 @@
     />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23ff711d'/%3E%3Cpath d='M4 47L29 10l11 16 6-7 16 28H50l-5-10-6 7-10-15-12 18Z' fill='%23111c29'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20role%3D%22img%22%20aria-label%3D%22Playne%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22mint%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%2361d7c1%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2370dcc3%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22lilac%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23c9b3fb%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23b89af4%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22orange%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23f5b77e%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23e9a36b%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20fill%3D%22url(%23mint)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M11%205h17c16%200%2027%2010%2027%2025S44%2054%2028%2054h-3v1a9%209%200%200%201-18%200V9a4%204%200%200%201%204-4Z%20M25.3%2020.4c0-1.6%201.7-2.6%203.1-1.8l14.8%209.2a2.6%202.6%200%200%201%200%204.4l-14.8%209.2c-1.4.8-3.1-.2-3.1-1.8Z%22%2F%3E%3Cpath%20fill%3D%22url(%23lilac)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M27%205c17%200%2028%2010%2028%2025S44%2054%2028%2054h-3V33c0-13%200-22-8-28Z%20M25.3%2020.4c0-1.6%201.7-2.6%203.1-1.8l14.8%209.2a2.6%202.6%200%200%201%200%204.4l-14.8%209.2c-1.4.8-3.1-.2-3.1-1.8Z%22%2F%3E%3Crect%20x%3D%2245%22%20y%3D%2252%22%20width%3D%2212%22%20height%3D%2212%22%20rx%3D%224%22%20fill%3D%22url(%23orange)%22%2F%3E%3C%2Fsvg%3E"
     />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./instruments.css" />
+    <link rel="stylesheet" href="./panels.css" />
+    <link rel="stylesheet" href="./finish.css" />
     <link rel="stylesheet" href="./online.css" />
     <link rel="stylesheet" href="./garage.css" />
   </head>
@@ -26,12 +29,47 @@
       height="0"
       style="position: absolute"
     >
-      <symbol id="racing" viewBox="0 0 64 38">
+      <!-- Знак Playne из SiteHeader. Встроен для автономной версии. -->
+      <symbol id="playneMark" viewBox="0 0 1254 1254">
+        <defs>
+          <linearGradient id="playne-violet" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#c7adfa" />
+            <stop offset="1" stop-color="#bda1f6" />
+          </linearGradient>
+          <linearGradient id="playne-mint" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#61d6c1" />
+            <stop offset="1" stop-color="#6adac2" />
+          </linearGradient>
+          <linearGradient id="playne-peach" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#f4b77e" />
+            <stop offset="1" stop-color="#ecaa71" />
+          </linearGradient>
+        </defs>
         <path
-          stroke="none"
-          fill="currentColor"
-          d="M1 36 16 2h10L11 36zm15 0L31 2h10L26 36zm15 0L46 2h17L48 36z"
+          fill="url(#playne-violet)"
+          fill-rule="evenodd"
+          d="M334 97H545C850 97 1078 295 1078 578S850 1059 490 1059V558C490 349 435 160 334 97ZM551 365C524 348 496 368 496 400V777C496 809 524 826 551 809L849 623C877 605 877 567 849 548Z"
         />
+        <path
+          fill="url(#playne-mint)"
+          d="M232 97H334C435 160 490 349 490 558V1075C490 1176 411 1254 314 1254S137 1176 137 1075V194C137 138 174 97 232 97Z"
+        />
+        <rect x="881" y="1018" width="236" height="236" rx="82" fill="url(#playne-peach)" />
+      </symbol>
+      <symbol id="check" viewBox="0 0 24 24">
+        <path d="m5 12 4.5 4.5L19 7" stroke-width="2.7" />
+      </symbol>
+      <symbol id="homeIcon" viewBox="0 0 24 24">
+        <path d="M3 9.5 12 3l9 6.5V19a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z" />
+      </symbol>
+      <symbol id="slip" viewBox="0 0 28 24">
+        <g transform="rotate(-15 14 7)">
+          <path d="M6 9 8.5 4h11L22 9M6 9h16v6H6zM9 15v2m10-2v2m-10-5h1m8 0h1" />
+        </g>
+        <path d="M10 19q-4 0-5 3m16-5q-5 0-5 4" />
+      </symbol>
+      <symbol id="pedal" viewBox="0 0 24 24">
+        <path d="M6 6h12M6 12h12M6 18h12" stroke-width="3.1" />
       </symbol>
       <symbol id="carIcon" viewBox="0 0 24 24">
         <path
@@ -40,13 +78,6 @@
       </symbol>
       <symbol id="trackIcon" viewBox="0 0 24 24">
         <path d="M8 3 2 21M16 3l6 18M12 4v3m0 4v3m0 4v3" />
-      </symbol>
-      <symbol id="mount" viewBox="0 0 68 38">
-        <path
-          fill="currentColor"
-          stroke="none"
-          d="M0 37 28 1l11 14L49 4l19 33H55l-7-15-9 10L28 17 13 37zm19 0 9-12 9 12z"
-        />
       </symbol>
       <symbol id="sound" viewBox="0 0 24 24">
         <path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
@@ -100,16 +131,20 @@
         <path d="M9 10v2m6-2v2" stroke-width="2.5" />
       </symbol>
       <symbol id="shareIcon" viewBox="0 0 24 24">
-        <circle cx="18" cy="5" r="3" /><circle cx="18" cy="19" r="3" />
-        <circle cx="6" cy="12" r="3" /><path d="M8.6 10.5l6.8-4m-6.8 7l6.8 4" />
+        <circle cx="18" cy="5" r="3" />
+        <circle cx="18" cy="19" r="3" />
+        <circle cx="6" cy="12" r="3" />
+        <path d="M8.6 10.5l6.8-4m-6.8 7l6.8 4" />
       </symbol>
       <symbol id="turn" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" stroke-width="3" /></symbol>
     </svg>
     <canvas id="stage" aria-label="Трёхмерная гонка"></canvas>
     <div class="shade"></div>
     <section id="loading" class="center">
-      <svg class="mount"><use href="#racing" /></svg>
-      <h2>Гонки Playne</h2>
+      <div class="brand">
+        <svg aria-hidden="true"><use href="#playneMark" /></svg><span>playne<b>.</b></span>
+      </div>
+      <h2>Гонки</h2>
       <div class="loadingTrack"><i id="loadingBar"></i></div>
       <span id="loadingStatus" role="status">Подготовка трассы</span>
       <button id="retry" hidden>Повторить</button>
@@ -132,7 +167,10 @@
       </button>
     </nav>
     <header id="course">
-      <svg class="mount"><use href="#racing" /></svg>Playne <b>Гонки</b>
+      <a id="brand" class="brand">
+        <svg aria-hidden="true"><use href="#playneMark" /></svg><span>playne<b>.</b></span>
+      </a>
+      <span class="raceLogo"><i class="stripes" aria-hidden="true"></i>Гонки</span>
     </header>
     <section id="menu">
       <nav class="modes" aria-label="Режим гонки">
@@ -144,46 +182,53 @@
         >
       </nav>
       <div class="intro">
-        <h1>
-          Порт<span>Аврора<i class="checks"></i></span>
-        </h1>
-        <div class="facts">
-          <span
-            ><svg><use href="#route" /></svg><b id="distance">4 км</b></span
-          >
-          <span
-            ><svg><use href="#drivers" /></svg>4 пилота</span
-          >
-          <span
-            ><svg><use href="#flag" /></svg><b id="format">2 круга</b></span
-          >
+        <div class="headline">
+          <div class="eyebrow">
+            <svg><use href="#flag" /></svg><span id="discipline">Кольцевая гонка</span>
+          </div>
+          <h1><span id="titleFirst">Порт</span> <span id="titleLast">Аврора</span></h1>
         </div>
-        <div class="picked" id="picked" hidden>
-          <svg><use href="#ghostIcon" /></svg>
-          <span id="opponent"></span>
-          <span id="inviteError" role="status" hidden></span>
-          <time id="targetTime"></time>
-          <button id="removeOpponent" aria-label="Убрать призрака">
-            <svg><use href="#cross" /></svg>
+        <div class="setup">
+          <div class="facts">
+            <span
+              ><svg><use href="#route" /></svg><b id="distance">4 км</b></span
+            >
+            <span
+              ><svg><use href="#drivers" /></svg>4 пилота</span
+            >
+            <span
+              ><svg><use href="#flag" /></svg><b id="format">2 круга</b></span
+            >
+          </div>
+          <div class="picked" id="picked" hidden>
+            <svg><use href="#ghostIcon" /></svg>
+            <span id="opponent"></span>
+            <span id="inviteError" role="status" hidden></span>
+            <time id="targetTime"></time>
+            <button id="removeOpponent" aria-label="Убрать призрака">
+              <svg><use href="#cross" /></svg>
+            </button>
+          </div>
+          <button id="openGarage" aria-haspopup="dialog">
+            <img id="carPreview" alt="" />
+            <span><small>Гараж</small><b id="chosen"></b></span>
+            <span class="swap"
+              ><span>Сменить</span><svg><use href="#turn" /></svg
+            ></span>
           </button>
-        </div>
-        <button id="openGarage" aria-haspopup="dialog">
-          <svg><use href="#carIcon" /></svg>
-          <span><small>Гараж</small><b id="chosen"></b></span>
-          <svg><use href="#turn" /></svg>
-        </button>
-        <div class="launch">
-          <button class="primary" id="start">
-            <span>Начать гонку</span><svg><use href="#go" /></svg>
-          </button>
-          <button class="secondary" id="leaders" aria-label="Таблица лидеров" hidden>
-            <svg><use href="#cup" /></svg>Лидеры
-          </button>
+          <div class="launch">
+            <button class="primary" id="start">
+              <span>Начать гонку</span><svg><use href="#go" /></svg>
+            </button>
+            <button class="secondary" id="leaders" aria-label="Таблица лидеров" hidden>
+              <svg><use href="#cup" /></svg>Лидеры
+            </button>
+          </div>
         </div>
       </div>
       <div class="best">
-        <svg><use href="#cup" /></svg>
-        <div><span id="recordLabel">Личный рекорд</span><b id="record">--:--.---</b></div>
+        <svg><use href="#clock" /></svg>
+        <div><span id="recordLabel">Личный рекорд</span><b id="record"></b></div>
       </div>
     </section>
     <div class="help">
@@ -192,12 +237,14 @@
       ><span><kbd>Esc</kbd> Пауза</span>
     </div>
     <section id="hud" aria-label="Приборы">
-      <div class="position">
-        <div class="label">Место</div>
-        <strong id="place">4</strong><span> / 4</span>
-      </div>
-      <div class="timing">
-        <svg><use href="#clock" /></svg><b id="timer">00:00.000</b>
+      <div class="cluster">
+        <div class="position">
+          <div class="label">Место</div>
+          <strong id="place">4</strong><span> / 4</span>
+        </div>
+        <div class="timing">
+          <svg><use href="#clock" /></svg><b id="timer">00:00.000</b>
+        </div>
       </div>
       <div class="route">
         <div class="meter">
@@ -227,14 +274,26 @@
       <canvas id="map" width="400" height="480" aria-label="Ближайшие повороты и соперники"></canvas>
       <div id="speedometer">
         <svg id="dial" viewBox="0 0 240 240" aria-hidden="true">
+          <defs>
+            <linearGradient id="revs" gradientUnits="userSpaceOnUse" x1="20" y1="150" x2="221" y2="100">
+              <stop stop-color="#bba0fc" />
+              <stop offset=".46" stop-color="#86e4e6" />
+              <stop offset=".84" stop-color="#66e5c4" />
+              <stop offset="1" stop-color="#f8b579" />
+            </linearGradient>
+          </defs>
           <g id="scale"></g>
           <path id="arcBack" />
           <path id="arc" pathLength="100" />
+          <g id="notches"></g>
+          <path id="dialTip" d="M120 2l-5 12h10z" fill="currentColor" stroke="none" />
         </svg>
+        <div class="rpm" aria-hidden="true">×1000</div>
         <div id="speed">0</div>
         <div class="units">км/ч</div>
         <div id="gear" aria-label="Передача">1</div>
       </div>
+      <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
       <div id="signal" role="status"></div>
       <div id="drift" hidden><b>Дрифт</b><strong></strong><span></span></div>
       <div id="hint"></div>
@@ -245,22 +304,53 @@
         <button data-control="right" aria-label="Направо">
           <svg><use href="#turn" /></svg>
         </button>
-        <button data-control="hand" aria-label="Дрифт, ручной тормоз">Дрифт</button>
-        <button data-control="brake">Тормоз</button><button data-control="gas">Газ</button>
+        <button data-control="hand" aria-label="Дрифт, ручной тормоз">
+          <svg><use href="#slip" /></svg>Дрифт
+        </button>
+        <button data-control="brake">
+          <svg><use href="#pedal" /></svg>Тормоз
+        </button>
+        <button data-control="gas">
+          <svg><use href="#go" /></svg>Газ
+        </button>
       </div>
     </section>
-    <section id="paused" class="panel">
-      <h2>Пауза</h2>
+    <section id="paused" class="panel" aria-labelledby="pausedTitle">
+      <div class="label raceCourse">Порт Аврора</div>
+      <h2 id="pausedTitle">Пауза<i class="checks" aria-hidden="true"></i></h2>
       <button class="primary" id="resume">
         <span>Продолжить</span><svg><use href="#go" /></svg>
       </button>
-      <button class="secondary" id="restart">Начать заново</button>
-      <button class="secondary" id="exit">В меню</button>
+      <button class="secondary" id="restart">
+        <svg><use href="#resetIcon" /></svg>Начать заново
+      </button>
+      <button class="secondary" id="exit">
+        <svg><use href="#homeIcon" /></svg>В меню
+      </button>
     </section>
-    <section id="finished" class="panel">
+    <section id="arrival" aria-label="Финиш" aria-live="polite" aria-atomic="true">
+      <div class="flyby" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="placement" role="status">
+        <div class="across">
+          <svg aria-hidden="true"><use href="#flag" /></svg>Финиш
+        </div>
+        <div class="finishPlace"><strong id="arrivalRank"></strong><span>место</span></div>
+        <time id="arrivalTime"></time>
+        <div class="slideBadge" id="arrivalSlide" hidden>
+          <svg aria-hidden="true"><use href="#slip" /></svg><span></span>
+        </div>
+      </div>
+      <button id="skipFinish">
+        К итогам<svg aria-hidden="true"><use href="#go" /></svg>
+      </button>
+    </section>
+    <section id="finished" class="panel" aria-labelledby="rank">
+      <div class="resultCourse">
+        <svg><use href="#flag" /></svg><span class="raceCourse">Порт Аврора</span
+        ><i class="checks" aria-hidden="true"></i>
+      </div>
       <div class="resultHead">
         <div>
-          <div class="label">Финиш</div>
           <h2 id="rank"></h2>
         </div>
         <div class="summary">
@@ -290,7 +380,9 @@
       <div class="buttons">
         <button class="primary" id="again">
           <span>Ещё заезд</span><svg><use href="#go" /></svg></button
-        ><button class="secondary" id="home">В меню</button>
+        ><button class="secondary" id="home">
+          <svg><use href="#homeIcon" /></svg>В меню
+        </button>
       </div>
     </section>
     <dialog id="board" aria-labelledby="boardTitle">
@@ -331,12 +423,13 @@
       <div class="boardHead">
         <div>
           <div class="label" id="shareCourse"></div>
-          <h2 id="shareTitle">Вызов другу</h2>
+          <h2 id="shareTitle">Вызов другу<i class="checks" aria-hidden="true"></i></h2>
         </div>
         <button id="closeShare" aria-label="Закрыть" autofocus>
           <svg><use href="#cross" /></svg>
         </button>
       </div>
+      <img id="sharePreview" alt="" width="1200" height="630" hidden />
       <div class="challengeRun">
         <svg><use href="#ghostIcon" /></svg>
         <span id="shareVehicle"></span>
@@ -347,7 +440,9 @@
         <input id="shareUrl" aria-label="Ссылка на вызов" type="text" readonly />
         <div>
           <button id="copyLink">Скопировать ссылку</button>
-          <button id="sendLink"><svg><use href="#shareIcon" /></svg>Поделиться</button>
+          <button id="sendLink">
+            <svg><use href="#shareIcon" /></svg>Поделиться
+          </button>
         </div>
       </div>
       <div id="shareStatus" role="status"></div>
