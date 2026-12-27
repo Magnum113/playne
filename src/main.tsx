@@ -10,6 +10,7 @@ import "./game-start.css";
 import "./game-viewport.css";
 import { initTheme } from "./theme";
 import { initMetrika } from "./analytics";
+import { captureGridHome, reportGridOpen } from "./gridHome";
 
 import {
   captureEmailNavigation,
@@ -22,7 +23,9 @@ const root = document.getElementById("root")!;
 // Keep that static markup: rerendering would replace the rewritten image URLs
 // with /art/... on the service's own domain. The copy is only a game backdrop.
 if (!document.querySelector('meta[name="daw-status"]')) {
+  captureGridHome();
   initMetrika();
+  reportGridOpen();
   initEmailReturnTracking();
   initTheme();
   createRoot(root).render(

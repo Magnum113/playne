@@ -7,6 +7,7 @@ import {
   ROUTE_TARGET,
   returnDifference,
   type EntryRow,
+  type GridHomeStats,
   type RetentionData,
   type TestSnapshot,
 } from "./retentionData";
@@ -506,12 +507,74 @@ function SearchTraffic({
   );
 }
 
+function GridHomeFunnel({ stats }: { stats: GridHomeStats }) {
+  const { clicks, opens, starts, finishes } = stats;
+  const steps = [
+    { label: "Нажали на карточку", value: clicks },
+    { label: "Открыли режим", value: opens },
+    { label: "Начали игру", value: starts },
+    { label: "Прошли 5 раундов", value: finishes },
+  ];
+  return (
+    <section className="retention-grid-home" aria-labelledby="grid-home-title">
+      <h3 id="grid-home-title">«Найди лишний» с главной</h3>
+      <div className="grid-home-summary">
+        {opens ? (
+          <>
+            <strong>{pct(finishes, opens)}</strong>
+            <span>
+              Дошли до финала
+              <small>{format.format(finishes)} из {format.format(opens)} открывших режим</small>
+            </span>
+          </>
+        ) : (
+          <span>Пока нет открытий с такими фильтрами.</span>
+        )}
+      </div>
+      <table aria-labelledby="grid-home-title">
+        <thead>
+          <tr>
+            <th scope="col">Этап</th>
+            <th scope="col">Игроки</th>
+            <th scope="col" aria-label="Конверсия с предыдущего этапа">Конверсия</th>
+          </tr>
+        </thead>
+        <tbody>
+          {steps.map(({ label, value }, i) => (
+            <tr key={label}>
+              <th scope="row">
+                {label}
+                <progress aria-hidden="true" max={clicks || 1} value={value} />
+              </th>
+              <td><b>{format.format(value)}</b></td>
+              <td>{i > 0 ? pct(value, steps[i - 1].value) : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details>
+        <summary>Как считаем игроков</summary>
+        <p>
+          Конверсия в таблице — доля игроков, перешедших с предыдущего этапа.
+          Каждого учитываем один раз на этапе за выбранный период. Гостей различаем по браузеру,
+          вошедших — по аккаунту. Период и экран определяем в момент перехода, источник — при первом визите.
+        </p>
+        <p>
+          Старт засчитываем, когда сервер выдал первое поле новой партии в течение 30 минут после открытия.
+          Финал — когда принял все пять ответов, включая истечение времени. Повторные партии, вызовы друзей
+          и переходы из других мест сюда не входят.
+        </p>
+      </details>
+    </section>
+  );
+}
+
 function ShadeModes({ rows }: { rows: RetentionData["shade"] }) {
   const grid = rows.find((row) => row.mode === "grid");
   if (!rows.length) return <p>Пока нет партий с такими фильтрами.</p>;
   return (
     <>
-      <table aria-label="Режимы игры Оттенок">
+      <table className="retention-shade-modes" aria-label="Режимы игры Оттенок">
         <thead>
           <tr>
             <th>Режим</th>
@@ -701,7 +764,11 @@ export default function RetentionReport() {
           ) : tab === "search" ? (
             <SearchTraffic rows={report.search ?? []} days={Number(filters.days)} engine={engine} />
           ) : tab === "shade" ? (
-            <ShadeModes rows={report.shade ?? []} />
+            <>
+              {report.gridHome && <GridHomeFunnel stats={report.gridHome} />}
+              <h3>Все партии «Оттенка»</h3>
+              <ShadeModes rows={report.shade ?? []} />
+            </>
           ) : (
             <Daily rows={report.daily} />
           )}

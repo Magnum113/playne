@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RankedRun } from "./account";
-import { reachGoalOnce, SHADE_GOALS } from "./analytics";
+import { reachGoalOnce, SHADE_GOALS, GRID_HOME_GOALS } from "./analytics";
+import { gridHomeVisit, leaveGridHome } from "./gridHome";
 import { GRID_TIME_MS, ROUND_COUNT } from "./colorfle";
 import { SaveResult } from "./GameResult";
 import GameResultLayout from "./GameResultLayout";
@@ -75,6 +76,7 @@ export default function ShadeGrid({
   };
   const details = { ...context, round_number: index + 1, side };
   const api = useRef(ranked);
+  const fromHome = useRef(false);
   api.current = ranked;
   useGameViewport(region, final ? "final" : index);
 
@@ -89,6 +91,13 @@ export default function ShadeGrid({
     }
   }, [play.id]);
 
+  function reportHomeFinish(total: number, found: number) {
+    if (fromHome.current)
+      reachGoalOnce(GRID_HOME_GOALS.complete, play.id, {
+        ...context, source: "home_card", score: total, hits: found,
+      });
+  }
+
   useEffect(() => {
     if (final) {
       if (api.current.comparisonToken) {
@@ -96,13 +105,16 @@ export default function ShadeGrid({
         return;
       }
       summary.current?.focus({ preventScroll: true });
+      reportHomeFinish(score, hits);
       reachGoalOnce(SHADE_GOALS.resultView, play.id, { ...context, score, hits });
       return;
     }
     let active = true;
     setError(false);
+    const opening = !play.replay && !api.current.comparisonToken && index === play.answers.length;
+    const visit = opening && index === 0 ? gridHomeVisit() : undefined;
     void api.current
-      .gridReady(index)
+      .gridReady(index, opening ? visit ?? "resume" : undefined)
       .then((next) => {
         if (!active) return;
         if (next.answers) {
@@ -111,6 +123,12 @@ export default function ShadeGrid({
           return;
         }
         if (next.cells.length !== side * side || !Number.isFinite(next.deadline)) throw Error();
+        if (opening) {
+          fromHome.current = !!next.homeStage;
+          if (visit && next.homeStage === "start")
+            reachGoalOnce(GRID_HOME_GOALS.start, play.id, { ...context, source: "home_card" });
+          leaveGridHome();
+        }
         setRemaining(Math.max(0, next.deadline - Date.now()));
         setBoard(next);
         reachGoalOnce(SHADE_GOALS.roundStart, key, details);
@@ -184,6 +202,7 @@ export default function ShadeGrid({
         if (index + 1 === ROUND_COUNT) {
           const total = score + answer.score;
           onFinish(total);
+          reportHomeFinish(total, hits + Number(!!answer.score));
           reachGoalOnce(SHADE_GOALS.gameComplete, play.id, {
             ...context,
             score: total,

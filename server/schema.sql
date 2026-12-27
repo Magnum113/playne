@@ -313,6 +313,21 @@ ALTER TABLE playne_entries ADD COLUMN IF NOT EXISTS search_engine text
 ALTER TABLE playne_entries ADD COLUMN IF NOT EXISTS search_guide text
  CHECK(search_guide IS NULL OR (search_guide IN ('colorfle','naglaz','malokto') AND channel='search' AND landing='guides'));
 CREATE INDEX IF NOT EXISTS playne_entries_created ON playne_entries(created_at);
+-- One activation of the home grid card. Keep started_at even when an
+-- abandoned game expires. Completed games outlive the 90-day report.
+CREATE TABLE IF NOT EXISTS playne_grid_home (
+ visit_id uuid PRIMARY KEY,
+ browser_hash char(64) NOT NULL,
+ owner_id uuid REFERENCES playne_users(id) ON DELETE CASCADE,
+ viewport text NOT NULL CHECK(viewport IN ('compact','wide')),
+ clicked_at timestamptz NOT NULL DEFAULT now(),
+ opened_at timestamptz,
+ started_at timestamptz,
+ run_id uuid UNIQUE REFERENCES playne_games(id) ON DELETE SET NULL,
+ CHECK(started_at IS NULL OR opened_at IS NOT NULL),
+ CHECK(run_id IS NULL OR started_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS playne_grid_home_clicked ON playne_grid_home(clicked_at);
 -- The second confirmed result is the unit of allocation, not an impression.
 CREATE TABLE IF NOT EXISTS playne_route_plan (
  name text PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT now(),

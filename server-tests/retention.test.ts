@@ -97,7 +97,7 @@ const db = process.env.TEST_DATABASE_URL;
   });
   beforeEach(async () => {
     await pool.query(
-      "DELETE FROM playne_games;DELETE FROM playne_entries;DELETE FROM playne_race_runs;UPDATE playne_route_plan SET started_at=now()-interval '30 days',closed_at=NULL,final_report=NULL;",
+      "DELETE FROM playne_grid_home;DELETE FROM playne_games;DELETE FROM playne_entries;DELETE FROM playne_race_runs;UPDATE playne_route_plan SET started_at=now()-interval '30 days',closed_at=NULL,final_report=NULL;",
     );
   });
   afterAll(async () => {
@@ -105,6 +105,93 @@ const db = process.env.TEST_DATABASE_URL;
     await pool?.end();
     await main?.query("DROP SCHEMA IF EXISTS playne_retention_test CASCADE");
     await main?.end();
+  });
+
+  const gridPost = (cookie: string, url: string, payload: Record<string, unknown>) =>
+    app.inject({ method: "POST", url, headers: { origin, cookie }, payload });
+  const clickGrid = (cookie: string, id: string, viewport = "compact") =>
+    gridPost(cookie, "/api/retention/grid-home", { id, viewport });
+  const enterGrid = (cookie: string, id: string, viewport = "compact") =>
+    app.inject({ url: "/api/me", headers: { cookie, "x-playne-grid-home": id + "." + viewport } });
+  const newGrid = async (cookie: string) => {
+    const run = await gridPost(cookie, "/api/games", { game: "colorfle", mode: "grid" });
+    expect(run.statusCode, run.body).toBe(200);
+    return "/api/games/" + run.json().id;
+  };
+
+  it("counts unique card users, first fields and five accepted answers in that same game", async () => {
+    const ids = Array.from({ length: 4 }, () => randomUUID());
+    for (const [i, s] of ["j", "k", "l", "m"].entries()) {
+      const viewport = i < 2 ? "compact" : "wide";
+      await get("/api/me", guest(s), (i < 2 ? "direct" : "search") + ".home." + viewport);
+      // A late keepalive can arrive after the landing, or be dropped completely.
+      if (i > 0) await enterGrid(guest(s), ids[i], viewport);
+      if (i < 3) expect((await clickGrid(guest(s), ids[i], viewport)).statusCode).toBe(204);
+    }
+    await enterGrid(guest("k"), randomUUID());
+    await enterGrid(guest("m"), ids[3]);
+    const base = await newGrid(guest("m"));
+    expect((await read()).gridHome).toEqual({ clicks: 4, opens: 3, starts: 0, finishes: 0 });
+    const partial = await newGrid(guest("l"));
+    await gridPost(guest("l"), partial + "/ready", { index: 0, gridHome: ids[2] });
+    for (let index = 0; index < 5; index++) {
+      const payload = { index, gridHome: index === 0 ? ids[3] : "resume" };
+      const ready = await gridPost(guest("m"), base + "/ready", payload);
+      expect(ready.json().homeStage).toBe(index === 0 ? "start" : "resume");
+      if (!index) {
+        expect((await gridPost(guest("m"), base + "/ready", payload)).json().homeStage).toBe("start");
+        expect((await gridPost(guest("m"), base + "/ready", { index, gridHome: "resume" })).json().homeStage).toBe("resume");
+      }
+      const result = await gridPost(guest("m"), base + "/answers", { index, answer: { cell: 0 } });
+      expect(result.statusCode, result.body).toBe(200);
+      if (index === 3) expect((await read()).gridHome.finishes).toBe(0);
+    }
+    await finish("l", { game: "colorfle", mode: "grid" }); // Unrelated run from the same browser.
+    expect((await read()).gridHome).toEqual({ clicks: 4, opens: 3, starts: 2, finishes: 1 });
+    expect((await read("?channel=search&viewport=wide")).gridHome).toEqual({ clicks: 2, opens: 2, starts: 2, finishes: 1 });
+    expect((await read("?viewport=compact")).gridHome).toEqual({ clicks: 2, opens: 1, starts: 0, finishes: 0 });
+    await pool.query("DELETE FROM playne_games WHERE id=$1", [partial.split("/").pop()]);
+    expect((await read()).gridHome.starts).toBe(2);
+  });
+
+  it("keeps a card through login, merges a signed player on two devices and excludes the owner", async () => {
+    const id = randomUUID(), cookie = guest("n") + "; " + auth("b");
+    await enterGrid(guest("n"), id);
+    await enterGrid(cookie, id);
+    const base = await newGrid(cookie);
+    await gridPost(cookie, base + "/ready", { index: 0, gridHome: id });
+    await enterGrid(guest("p") + "; " + auth("b"), randomUUID());
+    await enterGrid(guest("q") + "; " + auth("a"), randomUUID());
+    await clickGrid(guest("r") + "; " + auth("a"), randomUUID());
+    const next = await newGrid(cookie);
+    expect((await gridPost(cookie, next + "/ready", { index: 0, gridHome: id })).json()).not.toHaveProperty("homeStage");
+    expect((await read()).gridHome).toEqual({ clicks: 1, opens: 1, starts: 1, finishes: 0 });
+    expect((await pool.query("SELECT count(run_id)::int AS n FROM playne_grid_home")).rows[0].n).toBe(1);
+    expect(JSON.stringify(await read())).not.toContain(id);
+  });
+
+  it("rejects foreign, late, unopened and reused visits and never assigns an older game", async () => {
+    expect((await clickGrid(guest("z"), "wrong")).statusCode).toBe(400);
+    expect((await clickGrid(guest("z"), randomUUID(), "mobile")).statusCode).toBe(400);
+    await enterGrid(guest("z"), randomUUID() + ".wide");
+    expect((await read()).gridHome.clicks).toBe(0);
+    for (const [s, kind] of [["c", "foreign"], ["d", "late"], ["e", "click"], ["f", "old"]]) {
+      const id = randomUUID();
+      const cookie = guest(s);
+      const base = kind === "old" ? await newGrid(cookie) : undefined;
+      await clickGrid(kind === "foreign" ? guest("w") : cookie, id);
+      if (kind !== "click") await enterGrid(cookie, id);
+      if (kind === "late")
+        await pool.query("UPDATE playne_grid_home SET clicked_at=now()-interval '31 minutes', opened_at=now()-interval '31 minutes' WHERE visit_id=$1", [id]);
+      const run = base ?? await newGrid(cookie);
+      const ready = await gridPost(cookie, run + "/ready", { index: 0, gridHome: id });
+      expect(ready.statusCode).toBe(200);
+      expect(ready.json()).not.toHaveProperty("homeStage");
+    }
+    expect((await read()).gridHome).toEqual({ clicks: 4, opens: 2, starts: 0, finishes: 0 });
+    await pool.query("UPDATE playne_grid_home SET clicked_at=now()-interval '8 days'");
+    expect((await read("?days=7")).gridHome.clicks).toBe(0);
+    expect((await read("?days=28")).gridHome.clicks).toBe(4);
   });
 
   it("freezes the personalised card independently of route assignment, login and later results", async () => {
@@ -477,7 +564,10 @@ const db = process.env.TEST_DATABASE_URL;
       "INSERT INTO playne_auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 day')",
       [hash("d"), uid],
     );
-    for (const s of ["x", "z", "y"]) await entrySeen(pool, "direct.home.compact", hash(s));
+    for (const s of ["x", "z", "y"]) {
+      await entrySeen(pool, "direct.home.compact", hash(s));
+      await enterGrid(guest(s), randomUUID());
+    }
     await finish("x", { owner: uid });
     await finish("x", { owner: uid });
     expect((await read()).test.arms.reduce((n, x) => n + x.assigned, 0)).toBe(1);
@@ -488,6 +578,7 @@ const db = process.env.TEST_DATABASE_URL;
       payload: { confirmation: "delete" },
     });
     expect(result.statusCode).toBe(200);
+    expect((await pool.query("SELECT browser_hash FROM playne_grid_home")).rows).toEqual([{ browser_hash: hash("y") }]);
     expect((await pool.query("SELECT browser_hash FROM playne_entries")).rows).toEqual([
       { browser_hash: hash("y") },
     ]);

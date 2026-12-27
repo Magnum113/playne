@@ -20,6 +20,7 @@ import {
 import FooterLinks from "./FooterLinks";
 import { loginContext, loginHref, startLogin } from "./loginAnalytics";
 import { SHADE_GOALS, reachGoal } from "./analytics";
+import { leaveGridHome } from "./gridHome";
 import { shadeTransitionGoals } from "./gameAnalytics";
 import { GameHeader } from "./SiteHeader";
 import {
@@ -353,6 +354,7 @@ export default function ColorfleGame() {
         })
       : await ranked.begin(nextMode);
     if (!online || generation !== entryGeneration.current) return;
+    if (online.mode !== "grid" || replay || invite) leaveGridHome();
     setShowFinal(false);
     if (online.mode === "grid") {
       if (access.user && !invite) {

@@ -151,5 +151,6 @@ export async function maintainRetention(pool: Pool, admin?: string) {
     }
   }
   await pool.query("DELETE FROM playne_entries WHERE created_at<now()-interval '180 days'");
+  await pool.query("DELETE FROM playne_grid_home WHERE clicked_at<now()-interval '180 days'");
   await pool.query("DELETE FROM playne_route_test WHERE assigned_at<now()-interval '180 days'");
 }

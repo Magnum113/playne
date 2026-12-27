@@ -54,7 +54,14 @@ export type ShadeRow = {
   mode: string; starts: number; finishes: number; scores: number | null;
   stages: { answers: number; hits: number; expired: number }[];
 };
+export type GridHomeStats = {
+  clicks: number;
+  opens: number;
+  starts: number;
+  finishes: number;
+};
 export type RetentionData = {
+  gridHome: GridHomeStats;
   search: SearchRow[];
   invites: InviteRow[];
   inviteBaseline: { links: number; finished: number; from: string; to: string } | null;

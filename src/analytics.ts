@@ -42,6 +42,13 @@ export const CIRCLE_GOALS = {
   retry: "circle_retry",
 } as const;
 
+export const GRID_HOME_GOALS = {
+  click: "ottenok_grid_home_click",
+  open: "ottenok_grid_home_open",
+  start: "ottenok_grid_home_start",
+  complete: "ottenok_grid_home_complete",
+} as const;
+
 export const SHADE_GOALS = {
   rulesOpen: "ottenok_rules_open",
   gameStart: "ottenok_game_start",
@@ -198,6 +205,7 @@ export type MetrikaGoal =
   | Values<typeof METRIKA_GOALS>
   | Values<typeof CIRCLE_GOALS>
   | Values<typeof SHADE_GOALS>
+  | Values<typeof GRID_HOME_GOALS>
   | Values<typeof GEO_GOALS>
   | Values<typeof ACCOUNT_GOALS>
   | Values<typeof EMAIL_GOALS>

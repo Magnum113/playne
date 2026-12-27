@@ -10,6 +10,7 @@ import FooterLinks from "./FooterLinks";
 import { DestroyWebsiteLink, PlayneBrand, ThemeToggle } from "./SiteHeader";
 import { SizePreview, CirclePreview } from "./GamePreviews";
 import { shadeCards } from "./ShadeCards";
+import { clickGridCard } from "./gridHome";
 import { readSavedShadeSession } from "./colorfle";
 export { SizePreview, CirclePreview, ColorPreview } from "./GamePreviews";
 import { readBest } from "./game";
@@ -182,6 +183,8 @@ export default function Hub() {
                     href={path}
                     aria-label={`Играть в «${name}»`}
                     data-preview-on-view={kind === "shade-grid" ? "" : undefined}
+                    onClick={kind === "shade-grid" ? clickGridCard : undefined}
+                    onAuxClick={kind === "shade-grid" ? clickGridCard : undefined}
                   >
                     <div className="card-topline">
                       <span className="card-category">

@@ -10,6 +10,7 @@ import { YandexLogin } from "./EmailPreferences";
 import { ResultHistory } from "./ResultHistory";
 import { trackEmailSignup } from "./emailSignupAnalytics";
 import { entryHeaders } from "./entrySource";
+import { gridHomeHeaders, saveGridLogin } from "./gridHome";
 import { rememberPersonalRecord } from "./recordCelebrationState";
 import {
   bindRecommendationRun,
@@ -102,7 +103,7 @@ export async function api<T = any>(
     method,
     credentials: "same-origin",
     headers: {
-      ...(path === "/me" && method === "GET" ? entryHeaders() : {}),
+      ...(path === "/me" && method === "GET" ? gridHomeHeaders() ?? entryHeaders() : {}),
       ...(path === "/me" && method === "GET" && typeof window !== "undefined" && loginStatus() === "success"
         ? { "X-Playne-Login": "return" } : {}),
       "X-Playne-Geo-Version": String(GEO_SCORE_VERSION),
@@ -370,6 +371,7 @@ export function guestLoginReturn(game: GameId, id?: string, mode?: GameMode) {
   );
 }
 export function loginToPlay(game: GameId, id?: string, mode?: GameMode, atResult = false) {
+  if (game === "colorfle" && mode === "grid" && !atResult) saveGridLogin();
   const path = guestLoginReturn(game, id, mode);
   window.location.assign(loginHref(path, startLogin(atResult ? "game_result" : "game_entry", game)));
 }
@@ -823,11 +825,15 @@ export function useRankedRun<G extends GameId>(game: G) {
       const timing = await geoRequest("ready", { index });
       return Date.now() + timing.deadline - timing.serverNow;
     },
-    gridReady: async (index: number) => {
+    gridReady: async (index: number, gridHome?: string) => {
       const active = current.current;
       try {
-        const timing = await geoRequest("ready", { index });
-        return { cells: timing.cells as string[], deadline: Date.now() + timing.deadline - timing.serverNow };
+        const timing = await geoRequest("ready", { index, gridHome });
+        return {
+          cells: timing.cells as string[],
+          deadline: Date.now() + timing.deadline - timing.serverNow,
+          homeStage: timing.homeStage as "start" | "resume" | undefined,
+        };
       } catch (error) {
         // Another tab may already have answered this round. Keep the existing
         // attempt and server clock instead of treating a stale index as offline.
