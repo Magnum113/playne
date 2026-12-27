@@ -350,8 +350,11 @@ with tarfile.open(archive, mode="r:") as bundle:
     }
     race_pages = {"naglaz/race/index.html", "naglaz/race/LICENSES.txt"}
     if race_files or race_pages.intersection(regular_files):
-        if not race_pages.issubset(regular_files) or not 1 <= len(race_files) <= 48:
-            raise SystemExit("invalid race release files")
+        max_race_files = 96
+        if not race_pages.issubset(regular_files):
+            raise SystemExit("missing race page or licenses")
+        if not 1 <= len(race_files) <= max_race_files:
+            raise SystemExit(f"invalid race asset count: {len(race_files)} (expected 1..{max_race_files})")
         for suffix in (".js", ".css", ".glb", ".hdr", ".woff2", ".webp"):
             if not any(name.endswith(suffix) for name in race_files):
                 raise SystemExit("incomplete race release")
