@@ -11,7 +11,7 @@ import {
   ghostTrack,
   validSetup,
 } from './replay.js';
-import { city, modePath, battle } from './mode.js';
+import { city, modePath, battle, circuit } from './mode.js';
 import { vehicles } from './vehicles.js';
 import { getModel } from './models.js';
 import { setAccountRecord } from './hud.js';
@@ -31,8 +31,9 @@ const [raceHome] = Object.values(
   import.meta.glob('../../src/raceHome.ts', { import: 'raceHome', eager: true }),
 );
 const home = enabled ? raceHome?.(city) : null;
+export const homeTrackHash = () => home?.trackHash() ?? '';
 const clock = (ms) => timeText(ms / 1000);
-const version = battle ? (city ? CITY_BATTLE : SNOW_BATTLE) : city ? CITY_CONTACT : SNOW_CONTACT;
+const version = circuit?.version ?? (battle ? (city ? CITY_BATTLE : SNOW_BATTLE) : city ? CITY_CONTACT : SNOW_CONTACT);
 const ranking = 'leaderboard?version=' + version;
 const login = (query = '') =>
   '/api/auth/yandex/start?surface=race&viewport=' +
@@ -92,7 +93,7 @@ function unpack(encoded) {
 async function getGhost(id, challenge = false) {
   const path = challenge ? 'challenges/' + id : id + '/ghost';
   const { frames, ms, nickname, vehicle = 0, version: format } = await request(path);
-  if (!validSetup(format, vehicle)) throw Error('Неизвестный автомобиль');
+  if (!editions(version).includes(format) || !validSetup(format, vehicle)) throw Error('Соперник с другой трассы');
   const model = vehicle ? await getModel(vehicle) : null;
   return { id, challenge, nickname, ms, model, at: ghostTrack(unpack(frames), ms, format) };
 }

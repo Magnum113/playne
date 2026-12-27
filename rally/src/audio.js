@@ -1,3 +1,4 @@
+import { createEffects } from './combat-audio.js';
 import { motors, sampleRate, motorRPM, revFraction } from './motors.js';
 import { AudioListener, PositionalAudio } from 'three';
 import { clamp, sm } from './course.js';
@@ -11,6 +12,7 @@ const expanded = Float32Array.from({ length: 256 }, (_, i) => {
   return (Math.sign(x) * (128 ** Math.abs(x) - 1)) / 127;
 });
 let ctx, out, listener, noise, road, rumble, scrub, tyre, preview, crashBus;
+let effects, enginesBus;
 let lastLanding = 0;
 let active = null;
 let engines = [];
@@ -19,18 +21,20 @@ try {
   enabled = localStorage.getItem('rally.sound') !== 'off';
 } catch {}
 export const audible = () => enabled;
+function unpack(code, rate) {
+  const bytes = atob(code);
+  const buffer = ctx.createBuffer(1, bytes.length, rate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bytes.length; i++) data[i] = expanded[bytes.charCodeAt(i)];
+  return buffer;
+}
+
 function decode(id) {
   if (!buffers.has(id)) {
     const load = banks['../sound/recordings/' + motors[id].key + '.json'];
     const pending = load()
       .then((bank) =>
-        bank.map(([rpm, code]) => {
-          const bytes = atob(code);
-          const buffer = ctx.createBuffer(1, bytes.length, sampleRate);
-          const data = buffer.getChannelData(0);
-          for (let i = 0; i < bytes.length; i++) data[i] = expanded[bytes.charCodeAt(i)];
-          return { rpm, buffer };
-        }),
+        bank.map(([rpm, code]) => ({ rpm, buffer: unpack(code, sampleRate) })),
       )
       .catch((error) => {
         buffers.delete(id);
@@ -42,8 +46,10 @@ function decode(id) {
   return buffers.get(id);
 }
 
-export function prepare(grid) {
-  if (enabled && ctx) for (const id of grid) decode(id);
+export function prepare(grid, battle = false) {
+  if (!enabled || !ctx) return;
+  effects.prepare(battle);
+  for (const id of grid) decode(id);
 }
 
 function gain(to, level = 0) {
@@ -77,8 +83,10 @@ function startAudio() {
       limit.release.value = 0.17;
       limit.connect(ctx.destination);
       out = gain(limit);
+      enginesBus = gain(out, 1);
+      effects = createEffects(ctx, out, unpack);
       listener.gain.disconnect();
-      listener.gain.connect(out);
+      listener.gain.connect(enginesBus);
       // Система координат смещается вместе с пилотом, слушатель всегда в нуле.
       listener.updateMatrixWorld(true);
       listener.timeDelta = 0.022;
@@ -119,6 +127,8 @@ export function wake() {
 export function silence() {
   if (!ctx) return;
   set(out.gain, 0, ctx.currentTime, 0.009);
+  effects.stop();
+  set(enginesBus.gain, 1, ctx.currentTime);
   for (const voice of engines) voice?.stop();
   engines = [];
   active = null;
@@ -196,7 +206,7 @@ export function beep(start = false) {
 function voice(id, index, recordings) {
   const spec = motors[id];
   const spatial = index > 0 ? positioned(4.5, 1.15) : null;
-  const bus = gain(spatial?.input ?? out);
+  const bus = gain(spatial?.input ?? enginesBus);
   const tone = filter(bus, 'lowpass', 2200, 0.65);
   // Положительные обороты — разгон, отрицательные — накат. Последний
   // фрагмент содержит настоящий сброс выхлопа, его зацикливать нельзя.
@@ -323,6 +333,7 @@ function voice(id, index, recordings) {
 let hitIndex = 0;
 export function crash(force, at, kind, me) {
   if (!ctx || !enabled || kind === 'Blast') return;
+  if (effects.crash(force, at, kind, me)) return;
   const channel = crashBus[hitIndex++ % crashBus.length];
   const dest = at && me ? channel.input : out;
   if (at && me) channel.move(me, at.x, at.y + 0.44, at.z);
@@ -342,7 +353,7 @@ export function crash(force, at, kind, me) {
 // при просевшей частоте кадров. Звук столкновений и выстрелов пространственный.
 let lastBattle,
   heard = 0;
-function battleSounds(race, me) {
+function fallbackBattleSounds(race, me) {
   const b = race.battle;
   if (b !== lastBattle) {
     lastBattle = b;
@@ -405,6 +416,12 @@ export function rev(race, waiting) {
   if (race !== active) {
     silence();
     active = race;
+    effects.prepare(!!race.battle);
+    if (race.battle) {
+      lastBattle = race.battle;
+      heard = lastBattle.seq;
+      effects.resume(lastBattle);
+    }
     lastLanding = race.time;
     const current = (engines = race.grid.map(() => null));
     race.grid.forEach((id, i) => {
@@ -413,7 +430,10 @@ export function rev(race, waiting) {
       });
     });
   }
-  if (race.battle && !waiting) battleSounds(race, me);
+  if (race.battle) {
+    if (!waiting && !effects.battle(race, me)) fallbackBattleSounds(race, me);
+    set(enginesBus.gain, effects.engineLevel(), t, 0.051);
+  }
   const fade = race.shot ? 1 - sm(race.shot.phase, 0.36, 0.99) : 1;
   set(out.gain, 0.72 * fade, t, 0.028);
   for (let i = 0; i < engines.length; i++)

@@ -1,3 +1,4 @@
+import { battleUrl } from '../battle-routes.js';
 import { setupDial } from '../dial.js';
 import { A } from '../world.js';
 import { motors, motorRPM } from '../motors.js';
@@ -99,6 +100,10 @@ export function preview(r) {
     team = c.team;
   const mode = r.formula ? 'formula' : 'asphalt';
   $(mode).setAttribute('aria-current', 'page');
+  const armed = $('battleSwitch');
+  armed.href = location.pathname + battleUrl(t.key) + (!c.single ? '&gt=' + vehicles[c.vehicle].key : '');
+  armed.setAttribute('aria-label', 'Боевая гонка · ' + t.name);
+  armed.title = armed.getAttribute('aria-label');
   document.body.dataset.mode = mode;
   document.body.toggleAttribute('data-manual', cfg.manual);
   document.body.classList.toggle('single', c.single);

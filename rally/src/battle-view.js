@@ -59,9 +59,7 @@ export function frameGarage(cam, vehicle, hero, lookHeight) {
   const setup = document.querySelector('#menu .setup');
   const left = narrow ? 0 : setup.closest('.intro').getBoundingClientRect().right;
   const right = narrow ? w : w - Math.min(27, w * 0.02);
-  const top = narrow
-    ? document.querySelector('#menu h1').getBoundingClientRect().bottom
-    : document.querySelector('#menu .modes').getBoundingClientRect().bottom;
+  const top = document.querySelector('#menu .battleTools').getBoundingClientRect().bottom;
   const bottom = narrow
     ? setup.getBoundingClientRect().top
     : document.querySelector('#menu .best').getBoundingClientRect().top;
@@ -171,9 +169,9 @@ function supplyModels(scene, models) {
     if (race)
       for (const box of race.battle.boxes) {
         const car = race.cars[0],
-          lap = supplyPass(box, car, race.city);
+          lap = race.circuit ? 0 : supplyPass(box, car, race.city);
         const d = box.s + lap * LAP - car.s;
-        if (d < -20 || d > 153 || collected(box, 0, lap) || (race.city && box.s + lap * LAP >= LAPS * LAP))
+        if (d < -20 || d > 153 || collected(box, 0, lap) || (race.city && !race.circuit && box.s + lap * LAP >= LAPS * LAP))
           continue;
         const k = Number(box.repair),
           { c, ring } = pools[k][used[k]++] ?? make(k);

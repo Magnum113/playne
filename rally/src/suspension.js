@@ -28,7 +28,7 @@ const tuning = [
   [20.7, 0.145, 0.32],
 ];
 
-export function suspensionRig(id, mass, city, contactModel = true) {
+export function suspensionRig(id, mass, city, contactModel = true, circuit) {
   const [front, back, ft, bt] = axles[id];
   const base = front + back;
   const [roadRate, height, stabilizer] = tuning[id];
@@ -81,7 +81,9 @@ export function suspensionRig(id, mass, city, contactModel = true) {
           d <= 7.83
             ? 0.006 * sm(d, 7.07, 7.13) + 0.07 * clamp((d - 7.13) / 0.7)
             : 0.076 - 0.068 * clamp((d - 7.83) / 0.46) - 0.008 * sm(d, 8.29, 8.35);
-        y = road(s).y + edge;
+        y = circuit
+          ? circuit.road(s).y + 0.026 * sm(d, circuit.half - 0.15, circuit.half + 0.26) * (1 - sm(d, circuit.half + 0.65, circuit.half + 1.15))
+          : road(s).y + edge;
       } else {
         const s = -c.z - z * cs - x * sn;
         y = surf(c.x + x * cs - z * sn - roadX(s), s);

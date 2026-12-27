@@ -22,8 +22,8 @@ const props = Array.from({ length: LAP / 10 }, (_, i) =>
   obstacles.map((o, id) => ({ ...o, id })).filter((o) => Math.abs(o.s - 10 * i - 5) <= 11),
 );
 
-function spawn(city, s, d, speed = 0) {
-  const p = track(city, s, d);
+function spawn(city, s, d, speed = 0, circuit) {
+  const p = track(city, s, d, circuit);
   return {
     s,
     d,
@@ -87,13 +87,14 @@ export class ManualRace extends Race {
     city,
     vehicle = city ? 1 : 0,
     profile = 'contact',
-    { manual = false, rivals = [], lineup } = {},
+    { manual = false, rivals = [], lineup, circuit } = {},
   ) {
     super(
       vehicle,
-      Array.from({ length: 4 }, (_, i) => spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i))),
+      Array.from({ length: 4 }, (_, i) => spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i), 0, circuit)),
     );
     this.city = city;
+    this.circuit = circuit;
     this.profile = profile;
     this.manual = manual;
     this.rivals = rivals;
@@ -107,7 +108,7 @@ export class ManualRace extends Race {
     this.lastDriftAt = -5;
     this.longestDrift = 0;
     this.events = city ? this.hits : [];
-    this.physics = dynamics(boundaries(city), true, this.cars, this.grid, (i, j, energy, point) => {
+    this.physics = dynamics(circuit?.rails ?? boundaries(city), true, this.cars, this.grid, (i, j, energy, point) => {
       const c = this.cars[i];
       if (c.cooldown > 0 || energy < 1.38) return;
       const side = j < 0 ? Math.sign(c.d) : Math.sign(this.cars[j].d - c.d);
@@ -120,6 +121,7 @@ export class ManualRace extends Race {
         point,
       );
     });
+    circuit?.filterContacts(this.physics.world, this.cars);
     if (profile !== 'manual') {
       this.rigs = this.cars.map((c, i) => {
         const rig = suspensionRig(
@@ -127,6 +129,7 @@ export class ManualRace extends Race {
           this.physics.bodies[i].getMass(),
           city,
           profile === 'contact',
+          circuit,
         );
         rig.reset(c);
         clearPanels(c);
@@ -154,7 +157,7 @@ export class ManualRace extends Race {
       kind,
       energy,
       sign,
-      s: item?.s ?? wrap(c.s),
+      s: item?.s ?? (this.circuit?.wrap ?? wrap)(c.s),
       d: item?.d ?? c.d,
       v: c.v,
       detached: before < 0.52 && c.damage >= 0.52,
@@ -210,12 +213,12 @@ export class ManualRace extends Race {
         (b, j) =>
           i === j ||
           this.times[j] !== null ||
-          Math.abs(separation(b.s - c.s, city)) > 5.3 ||
+          Math.abs(separation(b.s - c.s, city, this.circuit)) > 5.3 ||
           Math.abs(b.d - d) > 2.17,
       ),
     );
     if (lane === undefined) return;
-    const fresh = spawn(city, c.s, lane, clamp(c.forward, 0, 10));
+    const fresh = spawn(city, c.s, lane, clamp(c.forward, 0, 10), this.circuit);
     Object.assign(c, fresh, {
       shiftTime: 0,
       overrev: 0,
@@ -277,7 +280,7 @@ export class ManualRace extends Race {
         this.grid[i],
         command,
         this.city,
-        contactGrip(c, this.city),
+        contactGrip(c, this.city, this.circuit),
         c.air > 0.02,
         this.profile === 'contact',
       );
@@ -288,19 +291,19 @@ export class ManualRace extends Race {
       const c = this.cars[i],
         before = c.s;
       motion(bodies[i], c, this.grid[i], !i && this.manual);
-      locate(c, this.city);
+      locate(c, this.city, this.circuit);
       if (this.rigs) this.rigs[i].step(c);
-      if (this.city) this.obstacles(i);
-      else {
+      if (this.city && !this.circuit) this.obstacles(i);
+      if (!this.city) {
         if (!this.rigs) suspension(c, this.grid[i]);
         if (c.hit > 2) this.hits.push([(this.frame + 1) * DT, i, c.hit, true]);
       }
       c.skid =
         c.v > 6 && (!this.rigs || c.air < 0.03) ? clamp(Math.max(c.lock, (Math.abs(c.sl) - 0.072) * 4.3)) : 0;
       const crossing = (s) => (this.frame + (s - before) / (c.s - before)) * DT;
-      if (this.city && !i && this.lapTime === null && before < LAP && c.s >= LAP)
+      if (this.city && !this.circuit && !i && this.lapTime === null && before < LAP && c.s >= LAP)
         this.lapTime = crossing(LAP);
-      const end = this.city ? DISTANCE : FINISH;
+      const end = this.circuit?.length ?? (this.city ? DISTANCE : FINISH);
       // В зачёте достаточно пересечения створа. Угол кузова, скорость
       // вращения и направление колёс не ограничивают финиш.
       if (!afterFinish && c.s >= end && before < end) {
@@ -329,6 +332,7 @@ export class ManualRace extends Race {
     return new ManualRace(this.city, this.vehicle, this.profile, {
       manual: this.manual,
       rivals: this.rivals,
+      circuit: this.circuit,
     });
   }
   fork() {

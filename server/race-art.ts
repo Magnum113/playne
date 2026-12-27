@@ -112,7 +112,7 @@ export function raceArt(
     <path d="M289 53h10l-17 32h-10z" fill="#bea5f7"/><path d="M304 53h10l-17 32h-10z" fill="#61d7c1"/><path d="M319 53h10l-17 32h-10z" fill="#f4b77e"/>
     <text x="341" y="84" font-size="${card.gp?.mode==='formula'?28:33}" letter-spacing="3">${card.gp?.mode==='formula'?'ФОРМУЛА 1':'ГОНКИ'}</text>
     ${card.gp?`<text x="64" y="147" font-size="22" fill="#fffefa" letter-spacing="2">${xml(card.gp.distance.toUpperCase())}</text>`:''}
-    <text x="64" y="203" font-size="${city ? 43 : 36}" fill="${accent}" letter-spacing="1.1">${xml(course.toUpperCase())}</text>
+    <text x="64" y="203" font-size="${card.battle ? Math.min(42, Math.floor(660 / course.length)) : city ? 43 : 36}" fill="${accent}" letter-spacing="1.1">${xml(course.toUpperCase())}</text>
     <path fill="#19182e" d="M398 234h206l-48 103H398Z"/>
     <g transform="translate(49 324) skewX(-10) scale(${time.length>9?".79":".896"} 1)" font-family="Unbounded" font-weight="900" font-size="90" letter-spacing="-4">
       <text x="0" y="7" fill="#151528" stroke="#151528" stroke-width="14">${time}</text>

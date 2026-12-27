@@ -43,16 +43,16 @@ function fighter(kit, i) {
 
 // Боезапас виден каждому пилоту отдельно. На кольце одни и те же ящики
 // снова доступны на втором круге. Сдача назад не даёт бесконечного запаса.
-export function supplies(city) {
-  const count = city ? 18 : 23;
-  const length = city ? LAP : FINISH - START;
+export function supplies(city, circuit) {
+  const length = circuit?.length ?? (city ? LAP : FINISH - START);
+  const count = circuit ? Math.ceil(length / 116) : city ? 18 : 23;
   const list = [];
   for (let n = 0; n < count; n++) {
     const s = (city ? 0 : START) + 71 + n * (length / count);
     const side = (n % 4 < 2 ? 1 : -1) * (city ? 2.45 : 1.28);
     const pair = n % 3 === 1;
     const add = (d, repair) => {
-      list.push({ ...track(city, s, d), s, d, repair, taken: 0 });
+      list.push({ ...track(city, s, d, circuit), s, d, repair, taken: 0 });
     };
     add(pair || n % 4 !== 2 ? side : 0, false);
     if (pair) add(-side, true);
@@ -68,24 +68,24 @@ export function collected(box, i, lap) {
 
 // Возвращаем проекцию на ближайший участок полотна, не прыгая через стену
 // в соседнюю ветвь кольца.
-function groundAt(city, s, x, z) {
+function groundAt(city, s, x, z, circuit) {
   if (!city) s = -z;
-  let p = track(city, s);
+  let p = track(city, s, 0, circuit);
   if (city) {
     s += (x - p.x) * p.sin - (z - p.z) * p.cos;
-    p = track(true, s);
+    p = track(true, s, 0, circuit);
   }
   const d = city ? (x - p.x) * p.cos + (z - p.z) * p.sin : x - p.x;
   return { s, d, y: city ? p.y : track(false, s, d).y };
 }
 
-function clearLine(city, a, b) {
-  const ds = separation(b.s - a.s, city);
+function clearLine(city, a, b, circuit) {
+  const ds = separation(b.s - a.s, city, circuit);
   const steps = Math.ceil(Math.abs(ds) / 8);
   for (let k = 1; k < steps; k++) {
     const f = k / steps;
-    const p = groundAt(city, a.s + ds * f, a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f);
-    if (Math.abs(p.d) > (city ? EDGE + 0.6 : 5.18) || p.y > a.y + 1.23 + (b.y - a.y) * f) return false;
+    const p = groundAt(city, a.s + ds * f, a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f, circuit);
+    if (Math.abs(p.d) > (circuit ? circuit.wall(p.s, Math.sign(p.d)) : city ? EDGE + 0.6 : 5.18) || p.y > a.y + 1.23 + (b.y - a.y) * f) return false;
   }
   return true;
 }
@@ -127,7 +127,7 @@ function inLane(race, i, slot, range, width) {
     const ahead = dx * gun.dx + dz * gun.dz;
     if (ahead < 1.6 || ahead > range || ahead >= nearest || Math.abs(dx * gun.dz - dz * gun.dx) > width)
       continue;
-    if (Math.abs(separation(c.s - a.s, race.city)) <= range * 1.25 && clearLine(race.city, a, c))
+    if (Math.abs(separation(c.s - a.s, race.city, race.circuit)) <= range * 1.25 && clearLine(race.city, a, c, race.circuit))
       nearest = ahead;
   }
   return nearest;
@@ -159,12 +159,13 @@ function intersection(c, p, x, y, z, height, radius) {
 }
 
 export class BattleRace extends ManualRace {
-  constructor(city, vehicle = city ? 1 : 0, { manual = false, kit = defaultKit } = {}) {
+  constructor(city, vehicle = city ? 1 : 0, { manual = false, kit = defaultKit, circuit } = {}) {
     if (!validKit(kit)) throw Error('Неверный комплект оружия');
-    super(city, vehicle, 'contact', { manual, lineup: grid(vehicle) });
+    if (circuit && !city) throw Error('Автодром доступен только на асфальте');
+    super(city, vehicle, 'contact', { manual, lineup: grid(vehicle), circuit });
     this.battle = {
       units: [kit, [0, 3], [2, 5], [1, 4]].map(fighter),
-      boxes: supplies(city),
+      boxes: supplies(city, circuit),
       shots: [],
       events: [],
       notice: '',
@@ -185,7 +186,7 @@ export class BattleRace extends ManualRace {
     if (!this.battle.units[i].down) super.recover(i);
   }
   sibling() {
-    return new BattleRace(this.city, this.vehicle, { manual: this.manual, kit: this.battle.units[0].kit });
+    return new BattleRace(this.city, this.vehicle, { manual: this.manual, kit: this.battle.units[0].kit, circuit: this.circuit });
   }
   fork() {
     const sim = super.fork();
@@ -200,7 +201,7 @@ export class BattleRace extends ManualRace {
       u = b.units[i],
       car = this.cars[i];
     for (const box of b.boxes) {
-      const lap = supplyPass(box, car, this.city);
+      const lap = this.circuit ? 0 : supplyPass(box, car, this.city);
       if (
         Math.abs(car.s - box.s - lap * LAP) > 2.5 ||
         Math.abs(car.d - box.d) > 1.64 ||
@@ -244,7 +245,7 @@ export class BattleRace extends ManualRace {
     victim.lost++;
     victim.salvo = 0;
     killer.kills++;
-    const event = { x: c.x, y: c.y + 0.71, z: c.z, vx: c.vx, vz: c.vz, h: c.h };
+    const event = { x: c.x, y: c.y + 0.71, z: c.z, ground: c.gy, vx: c.vx, vz: c.vz, h: c.h };
     this.event('wreck', i, event);
     if (source === 0) this.notify('Соперник разбит   +1', 170);
     this.physics.bodies[i].setActive(false);
@@ -376,10 +377,14 @@ export class BattleRace extends ManualRace {
     this.fire(i, 0);
     if (!--u.salvo) u.attack = this.frame + 193 + (cycle % 5) * 36;
   }
-  impact(p, direct) {
+  impact(p, direct, ground) {
     const weapon = weapons[p.id];
     const hit = direct >= 0;
-    this.event(weapon.blast ? 'boom' : 'spark', p.owner, { x: p.x, y: p.y, z: p.z, hit, id: p.id });
+    const c = this.cars[direct];
+    this.event(weapon.blast ? 'boom' : 'spark', p.owner, {
+      x: p.x, y: p.y, z: p.z, ground, hit, target: direct, id: p.id,
+      vx: c?.vx ?? 0, vz: c?.vz ?? 0,
+    });
     if (hit) this.damage(direct, p, weapon.damage);
     if (!weapon.blast) return;
     for (let i = 0; i < 4; i++) {
@@ -418,15 +423,15 @@ export class BattleRace extends ManualRace {
     p.x += dx * ratio;
     p.y += dy * ratio;
     p.z += dz * ratio;
-    const base = groundAt(this.city, p.s, p.x, p.z);
+    const base = groundAt(this.city, p.s, p.x, p.z, this.circuit);
     p.s = base.s;
     if (
       hit >= 0 ||
       p.y <= base.y + 0.06 ||
-      Math.abs(base.d) > (this.city ? EDGE + 0.6 : 5.2) ||
+      Math.abs(base.d) > (this.circuit ? this.circuit.wall(base.s, Math.sign(base.d)) : this.city ? EDGE + 0.6 : 5.2) ||
       (weapon.blast && age >= p.life)
     ) {
-      this.impact(p, hit);
+      this.impact(p, hit, base.y);
       return false;
     }
     if (weapon.blast && age % 4 === 0) this.event('trail', p.owner, { x: p.x, y: p.y, z: p.z });

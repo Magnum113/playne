@@ -1,4 +1,7 @@
 import { A } from '../world.js';
+import { byCircuit } from '../battle-routes.js';
+import { START, LENGTH } from '../plan.js';
+import { roadX } from '../course.js';
 import { vehicles } from '../vehicles.js';
 import { teams } from './teams.js';
 import { venues } from './venues.js';
@@ -125,13 +128,24 @@ function accept(callback, value) {
   $('selection').close();
   callback(value);
 }
+function snowRoute() {
+  const values = Array.from({length: 151}, (_,i) => roadX(START + i * LENGTH / 150));
+  const lo = Math.min(...values), span = Math.max(1, Math.max(...values) - lo);
+  const path = values.map((v, i) => (10 + i * 1.2).toFixed(1) + ' ' + (18 + 88 * (v - lo) / span).toFixed(1)).join('L');
+  return '<svg class="routeDrawing" viewBox="0 0 200 124"><path stroke-width="5.6" d="M' + path + '"/></svg>';
+}
+
 export function trackPicker(mode, current, onchange) {
   const root = selection(
-    mode === 'formula' ? 'Формула 1 · 2026' : 'Гонки по асфальту',
+    mode === 'formula' ? 'Формула 1 · 2026' : mode === 'battle' ? 'Боевая гонка' : 'Гонки по асфальту',
     'Трассы',
     'trackPicker',
   );
-  const choices = circuits.filter((t) => mode !== 'formula' || t !== port);
+  const choices = circuits.filter((t) =>
+    mode === 'battle' ? t === port || byCircuit(t.key) : mode !== 'formula' || t !== port,
+  );
+  if (mode === 'battle')
+    choices.push({key:'snow', name:'Северный перевал', country:'Снежное ралли', length:LENGTH, round:0});
   const tabs = document.createElement('div');
   tabs.id = 'circuitFilters';
   tabs.className = 'gpTabs';
@@ -147,7 +161,7 @@ export function trackPicker(mode, current, onchange) {
     const b = item(
       root,
       moon +
-        routeSvg(t) +
+        (t.key === 'snow' ? snowRoute() : routeSvg(t)) +
         '<small>' +
         (t.flag || '') +
         ' ' +
@@ -157,7 +171,8 @@ export function trackPicker(mode, current, onchange) {
         '</b>' +
         '<span>' +
         distanceLabel(t.length) +
-        (t.turns ? ' · ' + t.turns + ' пов.' : '') +
+        (mode === 'battle' ? ' · ' + (t === port ? '2 круга' : t.key === 'snow' ? 'спринт' : '1 круг')
+         : t.turns ? ' · ' + t.turns + ' пов.' : '') +
         '</span>' +
         svg('check'),
       t.key === current,

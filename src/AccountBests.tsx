@@ -24,12 +24,13 @@ function RankArrow() {
 }
 
 /** The same scoreboard is used in the account and the design system. */
-export function AccountBests({ best, raceBestMs, cityBestMs, cityBattleMs, snowBattleMs }: {
+export function AccountBests({ best, raceBestMs, cityBestMs, cityBattleMs, snowBattleMs, circuitBattleBests = [] }: {
   best?: AccountBest[];
   raceBestMs?: number | null;
   cityBestMs?: number | null;
   cityBattleMs?: number | null;
   snowBattleMs?: number | null;
+  circuitBattleBests?: { key: string; name: string; ms: number }[];
 }) {
   if (!best) return <p role="status">Загружаем результаты…</p>;
   const score = (game: GameId, mode: string) => {
@@ -97,6 +98,8 @@ export function AccountBests({ best, raceBestMs, cityBestMs, cityBattleMs, snowB
       {([
         ["Бой · Порт Аврора", "/race/?battle=1#history", cityBattleMs],
         ["Бой · Северный перевал", "/race/?mode=snow&battle=1#history", snowBattleMs],
+        ...circuitBattleBests.map(({key, name, ms}) =>
+          [`Бой · ${name}`, `/race/?battle=1&circuit=${key}#history`, ms] as const),
       ] as const).map(([name, url, ms]) => ms != null && (
         <a key={url} className="account-best-card account-best-card--single" href={url}>
           <span className="account-best-title">{name}</span>

@@ -121,7 +121,7 @@ export function createGhost(scene, parts, camera) {
     const overlap = (1 - sm(Math.abs(gap), 1, 4)) * (1 - sm(Math.abs(delta), 0.15, 1.95));
     if (overlap < 0.01 || !race.time) side = (race.city ? p.d : p.x - roadX(-p.z)) < 0 ? 1 : -1;
     const shift = overlap * side * (camera.aspect < 0.7 ? 1.54 : 2.26);
-    const dir = race.city ? road(p.s) : { cos: 1, sin: 0 };
+    const dir = race.city ? (race.circuit?.road ?? road)(p.s) : { cos: 1, sin: 0 };
     const x = p.x + shift * dir.cos,
       z = p.z + shift * dir.sin;
     car.root.visible = true;

@@ -3,7 +3,7 @@ import { drivers, START, LENGTH, FINISH } from './plan.js';
 import { roadX, clamp } from './course.js';
 import { timeText } from './race.js';
 import { DISTANCE, LAP, LAPS, progress, road } from './circuit.js';
-import { city, battle } from './mode.js';
+import { city, battle, circuit as selection } from './mode.js';
 import { motors, motorRPM } from './motors.js';
 import { vehicles } from './vehicles.js';
 
@@ -27,7 +27,7 @@ const label = (id, text) => {
   if (node.textContent !== String(text)) node.textContent = text;
 };
 const storageKey = battle
-  ? 'playne.battle.' + (city ? 'city.v102' : 'snow.v101')
+  ? 'playne.battle.' + (selection ? selection.key + '.v' + selection.version : city ? 'city.v102' : 'snow.v101')
   : city
     ? 'playne.aurora.4000.v8'
     : 'rally.severny.2400.v7';
@@ -109,15 +109,30 @@ new ResizeObserver(([entry]) => {
   showMap = entry.contentRect.width > 0;
   mapDirty = true;
 }).observe(map);
-const project = ({ x, z }) => [36 + x * 0.754, 241 + z * 0.754];
+let project = ({ x, z }) => [36 + x * 0.754, 241 + z * 0.754];
+let axis = road, flag = [36, 241];
 // Контур кольца постоянен. В кадре обновляем ближайший отрезок и метки.
 const mapBase = city ? document.createElement('canvas') : null;
-if (city) {
+export function prepareMap(course) {
+  if (course) {
+    axis = course.road;
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let s = 0; s < course.length; s += 6) {
+      const {x,z} = axis(s);
+      minX = Math.min(minX,x);
+      maxX = Math.max(maxX,x);
+      minZ = Math.min(minZ,z);
+      maxZ = Math.max(maxZ,z);
+    }
+    const scale = Math.min((map.width - 72)/(maxX - minX), (map.height - 72)/(maxZ - minZ));
+    project = ({x,z}) => [map.width/2 + (x-(minX+maxX)/2)*scale, map.height/2 + (z-(minZ+maxZ)/2)*scale];
+    flag = project(axis(0));
+  }
   mapBase.width = map.width;
   mapBase.height = map.height;
   const base = mapBase.getContext('2d');
   const circuit = new Path2D();
-  for (let s = 0; s < LAP; s += 5) circuit.lineTo(...project(road(s)));
+  for (let s = 0; s < (course?.length ?? LAP); s += 5) circuit.lineTo(...project(axis(s)));
   circuit.closePath();
   base.lineJoin = ctx.lineJoin = 'round';
   base.lineWidth = 28;
@@ -133,13 +148,13 @@ function cityMap(cars, ghost) {
   ctx.drawImage(mapBase, 0, 0);
   ctx.lineWidth = 12;
   ctx.beginPath();
-  for (let s = 0; s <= 133; s += 3) ctx.lineTo(...project(road(cars[0].s + s)));
+  for (let s = 0; s <= 133; s += 3) ctx.lineTo(...project(axis(cars[0].s + s)));
   ctx.strokeStyle = '#61d7c1';
   ctx.stroke();
   for (let j = 0; j < 2; j++)
     for (let i = 0; i < 5; i++) {
       ctx.fillStyle = (j + i) % 2 ? 'white' : '#152035';
-      ctx.fillRect(16 + i * 8, 233 + j * 8, 8, 8);
+      ctx.fillRect(flag[0] - 20 + i * 8, flag[1] - 8 + j * 8, 8, 8);
     }
   for (let i = 3; i >= 0; i--) {
     const car = cars[i];
@@ -237,7 +252,7 @@ let lastSignal, mapped, mappedAt;
 export function updateHud(race, countdown, touch) {
   const me = race.cars[0],
     start = race.city ? 0 : START,
-    length = race.city ? DISTANCE : LENGTH,
+    length = race.circuit?.length ?? (race.city ? DISTANCE : LENGTH),
     distance = clamp(progress(me) - start, 0, length),
     left = Math.ceil(length - distance);
   const fraction = ((100 * distance) / length).toFixed(2) + '%';
@@ -268,7 +283,7 @@ export function updateHud(race, countdown, touch) {
     $('dialTip').setAttribute('transform', 'rotate(' + (-135 + 270 * ratio) + ' 120 120)');
   }
   $('speedometer').classList.toggle('redline', revs >= motor.redline * 0.91);
-  const lapLabel = 'Круг ' + Math.min(Math.floor(distance / LAP) + 1, LAPS) + '/' + LAPS;
+  const lapLabel = race.circuit ? '1 круг' : 'Круг ' + Math.min(Math.floor(distance / LAP) + 1, LAPS) + '/' + LAPS;
   label('remaining', race.city ? lapLabel + ' · ' + left + ' м' : left + ' м до финиша');
   if ($('condition').hidden !== me.damage <= 0.05) $('condition').hidden = me.damage <= 0.05;
   if (!$('condition').hidden) {
@@ -331,7 +346,7 @@ export function updateHud(race, countdown, touch) {
         { duration: touch && !countdown ? 700 : 790 },
       );
   }
-  const off = (Math.abs(me.d) > (race.city ? 7.47 : 3.58) && me.v < 6) || (me.rub > 0 && me.v < 1.4);
+  const off = (Math.abs(me.d) > (race.circuit?.half ?? (race.city ? 7.47 : 3.58)) && me.v < 6) || (me.rub > 0 && me.v < 1.4);
   const blocked =
     !touch &&
     race.cars.some((car, i) => {
@@ -396,8 +411,8 @@ export function finishHud(race) {
   label('maximum', Math.round(race.topSpeed * 3.6) + ' км/ч');
   $('bestSlide').hidden = !race.longestDrift;
   $('bestSlide').querySelector('b').textContent = Math.round(race.longestDrift) + ' м';
-  $('laps').hidden = !race.city;
-  if (race.city) {
+  $('laps').hidden = !race.city || !!race.circuit;
+  if (race.city && !race.circuit) {
     label('lapOne', timeText(race.lapTime));
     label('lapTwo', timeText(race.time - race.lapTime));
   }

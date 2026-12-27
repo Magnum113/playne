@@ -56,15 +56,52 @@ body:not([data-battle]) .battleOnly,
 [data-battle] .help {
   gap: clamp(10px, 1.3vw, 34px);
 }
-#inspect {
+.battleTools {
   position: absolute;
+  z-index: 2;
+  right: calc(var(--gutter) + var(--safe-r));
+  top: calc(var(--top) + var(--safe-t) + clamp(58px, 10.7vh, 96px));
+  display: flex;
+  gap: 10px;
+}
+[data-battle] #circuits {
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--glass);
+  color: var(--white);
+  border-radius: 99px;
+  border-color: #ffba68a8;
+  font-size: 15px;
+  box-shadow: var(--elevated);
+}
+[data-battle] #circuits svg {
+  color: #ffbe73;
+}
+[data-battle] #circuits:hover {
+  background: #2b2630;
+}
+[data-battle][data-circuit] #titleFirst {
+  font-size: min(var(--track-size), 9.5vh);
+  letter-spacing: -0.05em;
+}
+[data-battle][data-circuit] #titleFirst::after {
+  display: none;
+}
+[data-battle][data-circuit] #titleLast {
+  margin-top: 0.4em;
+  font-size: clamp(14px, 4.65cqw, 29px);
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+.battleTools button {
+  pointer-events: auto;
+}
+#inspect {
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  top: calc(var(--top) + var(--safe-t) + clamp(58px, 10.7vh, 96px));
-  right: calc(var(--gutter) + var(--safe-r));
   border-radius: 99px;
   background: var(--glass);
   box-shadow: var(--elevated);
@@ -123,13 +160,11 @@ body:not([data-battle]) .battleOnly,
   }
 }
 @media (aspect-ratio<108/100) {
-  #inspect {
-    top: calc(var(--top) + var(--safe-t) + 157px + min(31vw, 12.9vh));
-  }
-}
-@media (aspect-ratio<108/100) and (max-height: 715px) {
-  #inspect {
-    top: calc(var(--top) + var(--safe-t) + 128px + min(31vw, 12vh));
+  .battleTools {
+    position: static;
+    justify-content: space-between;
+    pointer-events: none;
+    margin-top: clamp(9px, 1.4vh, 16px);
   }
 }
 @media (max-height: 520px), (max-width: 375px) {
@@ -509,7 +544,7 @@ body:not([data-battle]) .battleOnly,
     font-size: min(18cqw, 7.2vh);
   }
   [data-battle][data-mode='snow'] h1 {
-    font-size: min(14cqw, 6.5vh);
+    font-size: min(12.75cqw, 6.5vh);
   }
   [data-battle] #openGarage {
     height: clamp(50px, 7.2vh, 86px);

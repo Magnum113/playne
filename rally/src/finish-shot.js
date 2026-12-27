@@ -23,6 +23,7 @@ export function createFinishShot(race, input, reduced = false) {
     start,
     runTime,
     city: race.city,
+    circuit: race.circuit,
     vehicle: race.vehicle,
     elapsed: 0,
     phase: 0,
@@ -79,18 +80,18 @@ export function finishCamera(cam, car, film, previous = false) {
   const orbit = sm(u, 0.29, 0.95);
   const pull = sm(u, 0.83, 1);
   const portrait = cam.aspect < 1.08;
-  const pole = track(shot.city, car.s);
+  const pole = track(shot.city, car.s, 0, shot.circuit);
   const ride = shot.vehicle === 10 ? 0.41 : shot.vehicle === 0 ? 0.79 : 0.63;
   const radius = 5.9 + 2.45 * (1 - settle) + 0.8 * orbit - 0.73 * pull + (shot.vehicle === 10 ? 0.63 : 0);
   const slip = Math.asin(Math.sin(car.offAngle));
   const sweep = shot.side * (0.13 + 0.46 * (1 - settle) + 0.57 * orbit);
   const bearing = clamp(slip * 0.8 + sweep * shot.direction, -1.32, 1.32);
-  const side = shot.city ? 8.44 : 4.02;
   const lateral = car.d + radius * Math.sin(bearing);
+  const side = shot.circuit ? shot.circuit.wall(car.s, Math.sign(lateral)) - 0.46 : shot.city ? 8.44 : 4.02;
   const offset = clamp(lateral, -side, side);
   // Сохраняем дистанцию до объектива при проходе вплотную к стене.
   const along = Math.sqrt(Math.max(0, radius * radius - (offset - car.d) ** 2));
-  const eye = track(shot.city, car.s + shot.direction * along * (shot.city ? 1 : pole.cos), offset);
+  const eye = track(shot.city, car.s + shot.direction * along * (shot.city ? 1 : pole.cos), offset, shot.circuit);
   const ground = shot.city ? eye.y : surf(eye.x - roadX(-eye.z), -eye.z);
   const rise = shot.reduced ? 1.26 : 0.86 + (1 - settle) * 0.65 + orbit * 0.79 - pull * 0.63;
   // Если стенка ограничила дугу объектива, берём машину чуть выше борта.

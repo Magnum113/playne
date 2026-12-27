@@ -17,6 +17,7 @@ import {
   SNOW_CONTACT,
   CITY_CONTACT,
   CITY_BATTLE,
+  byCircuit,
   SNOW_BATTLE,
   ghostTrack,
   verifyRun,
@@ -37,6 +38,9 @@ it("ограничивает адрес возврата на трассу по�
     "/race/?mode=snow&view=history",
     "/race/?mode=snow&battle=1",
     "/race/?battle=1&view=history",
+    "/race/?battle=1&circuit=monaco",
+    "/race/?battle=1&circuit=monaco&view=history",
+    ghost.replace("?", "?battle=1&circuit=singapore&"),
     ghost.replace("?", "?battle=1&"),
     ghost.replace("?", "?mode=snow&battle=1&"),
     ghost.replace("?", "?mode=snow&"),
@@ -45,6 +49,9 @@ it("ограничивает адрес возврата на трассу по�
   ])
     expect(safeReturn(path)).toBe(path);
   expect(safeReturn("/race/?mode=snow&view=//example.org")).toBe("/account/");
+  for (const route of ["unknown", "port", "snow", "monaco&next=//example.org", "monaco&circuit=spa"]) {
+    expect(safeReturn("/race/?battle=1&circuit=" + route)).toBe("/account/");
+  }
   expect(safeReturn("/race/?battle=1&mode=snow")).toBe("/account/");
   expect(safeReturn("/race/?battle=1&battle=1")).toBe("/account/");
   expect(safeReturn("/race/?battle=1&next=//example.org")).toBe("/account/");
@@ -84,10 +91,12 @@ it("ограничивает адрес возврата на трассу по�
       claim?: string,
       snow = false,
       battle = false,
+      circuit = "",
     ) => {
       const params = new URLSearchParams();
       if (snow) params.set("mode", "snow");
       if (battle) params.set("battle", "1");
+      if (circuit) params.set("circuit", circuit);
       if (claim) params.set("claim", claim);
       const target = "/race/" + (params.size ? "?" + params : "");
       const flow = await get(
@@ -905,6 +914,38 @@ it("ограничивает адрес возврата на трассу по�
         expect(retry.json().rivals).toEqual([]);
       }
     );
+
+    it("бой на автодромах сохраняет трассу при входе, в профиле, в таблице и в вызове", async () => {
+      const browser = await guest();
+      const version = byCircuit("monaco")!.version;
+      const vehicle = 1, ms = 92406;
+      const id = await start(browser, true, { version, vehicle, grid: true });
+      const recording = readFileSync(new URL("../rally/test/input/monaco-battle.txt", import.meta.url), "utf8").trim();
+      const result = await post(browser, "/api/race/" + id + "/finish", { version, recording });
+      expect(result.json()).toMatchObject({ version, vehicle, ms, place: 1, saved: false });
+      const path = "/api/race/leaderboard?version=";
+      await login(browser, "Traces", id, false, true, "spa");
+      expect((await get("", path + version)).json().total).toBe(0);
+      const signed = await login(browser, "Traces", id, false, true, "monaco");
+      expect((await get(signed, path + version)).json().best).toMatchObject({ id, vehicle, ms, mine: true });
+      for (const other of [CITY_CONTACT, CITY_BATTLE, SNOW_BATTLE, byCircuit("spa")!.version]) {
+        expect((await get(signed, path + other + "&mine=1")).json().total).toBe(0);
+      }
+      expect((await get(signed, "/api/account")).json()).toMatchObject({
+        cityBattleMs: null, snowBattleMs: null, cityBestMs: null,
+        circuitBattleBests: [{ key: "monaco", name: "Монако", ms }],
+      });
+      const share = await post(signed, "/api/race/" + id + "/challenge");
+      const { token, url } = share.json();
+      const short = new URL(url).pathname;
+      const landing = await get("", short);
+      expect(landing.body).toContain("/race/?battle=1&amp;circuit=monaco&amp;challenge=" + token);
+      expect(landing.body).toContain("Монако · Бой · 1 круг");
+      expect((await get("", short + "/card")).json()).toMatchObject({
+        city: true, battle: true, gp: { track: "monaco", course: "Монако", distance: "Бой · 1 круг" }, vehicle, ms,
+      });
+      expect((await get("", "/api/race/challenges/" + token)).json()).toMatchObject({ version, ms, vehicle });
+    });
 
     it("проверяет модель на старте и разделяет лучшие времена и повторы двух трасс", async () => {
       const b = await guest();

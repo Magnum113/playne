@@ -15,12 +15,11 @@ import { moisture } from './asphalt.js';
 import { road, wrap } from './circuit.js';
 
 const az = road(0).angle + Math.PI / 12;
-const sunDir = V(Math.sin(az), Math.tan(Math.PI / 18), -Math.cos(az)).normalize();
-const sx = V(0, 1, 0).cross(sunDir).normalize(),
-  sy = sunDir.clone().cross(sx).normalize();
-const heroAt = 223;
-const axis = road(heroAt);
-const hero = {
+const harborSun = V(Math.sin(az), Math.tan(Math.PI / 18), -Math.cos(az)).normalize();
+function garagePose(circuit) {
+const heroAt = circuit ? -12 : 223;
+const axis = (circuit?.road ?? road)(heroAt);
+return {
   ...axis,
   s: heroAt,
   d: 0,
@@ -33,7 +32,8 @@ const hero = {
   v: 0,
   damage: 0,
 };
-function portrait(camera, vehicle) {
+}
+function portrait(camera, vehicle, hero) {
   const ratio = camera.aspect;
   const narrow = ratio < 1.08;
   const angle = hero.h - 0.82;
@@ -70,16 +70,18 @@ function chase(cam, me, t, shake, race) {
   const norm = Math.max(1e-4, Math.hypot(dx, dz));
   dx /= norm;
   dz /= norm;
-  const base = road(me.s);
+  const axis = race.circuit?.road ?? road;
+  const base = axis(me.s);
   const heading = dx * base.sin - dz * base.cos;
-  const back = road(me.s - heading * behind);
+  const back = axis(me.s - heading * behind);
   let ex = me.x - dx * behind,
     ez = me.z - dz * behind;
   const offset = (ex - back.x) * back.cos + (ez - back.z) * back.sin;
-  const correction = clamp(offset, -7.94, 7.94) - offset;
+  const edge = race.circuit ? race.circuit.wall(me.s - heading * behind, Math.sign(offset)) - 0.6 : 7.94;
+  const correction = clamp(offset, -edge, edge) - offset;
   ex += correction * back.cos;
   ez += correction * back.sin;
-  const front = road(me.s + heading * 13);
+  const front = axis(me.s + heading * 13);
   const jitter = shake + 0.011 * fast;
   const fx = (noise(t * 53, 84) - 0.5) * jitter;
   const fy = (noise(31, t * 48) - 0.5) * jitter;
@@ -101,11 +103,12 @@ function chase(cam, me, t, shake, race) {
   }
 }
 
-export async function cityView(stage, progress) {
-  const { scene, cam, FX, shot, resize, R, effects, prepareEffects } = graphics(stage, true);
-  cam.far = 1850;
+export async function cityView(stage, progress, circuit) {
+  const hero = garagePose(circuit);
+  const { scene, cam, FX, shot, resize, R, effects, prepareEffects } = graphics(stage, circuit ? 'circuit' : true);
+  cam.far = circuit ? 2400 : 1850;
   cam.near = 0.11;
-  U.sunD.value.copy(sunDir);
+  U.sunD.value.copy(harborSun);
   U.sunC.value.set(10, 5.6, 2.7);
   const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.57, 0.29), 11.6);
   sun.castShadow = true;
@@ -125,10 +128,17 @@ export async function cityView(stage, progress) {
     scene.add(light, light.target);
     return light;
   });
-  await progress(18, 'Порт Аврора');
-  const world = await harbor(scene, R, FX);
-  world.near(cam.position.set(hero.x, hero.y, hero.z));
-  await progress(63, 'Городское кольцо');
+  await progress(18, circuit?.venue.name ?? 'Порт Аврора');
+  const venue = circuit
+    ? await (await import('./battle-venue.js')).buildVenue(scene,R,circuit.venue,mobile,sun,fill) : null;
+  const world = venue ? null : await harbor(scene, R, FX);
+  const sunDir = venue?.dir ?? harborSun;
+  const sx = V(0,1,0).cross(sunDir).normalize(), sy = sunDir.clone().cross(sx).normalize();
+  if (venue) {
+    venue.update(hero.s);
+    for (const mat of FX.MX.u.cars.value) mat.makeTranslation(0,999,0);
+  } else world.near(cam.position.set(hero.x, hero.y, hero.z));
+  await progress(63, venue ? 'Свет и отражения' : 'Городское кольцо');
   // Панорама улицы для лака, стекла и металла. Снимаем один раз до
   // расстановки машин, чтобы не рендерить шесть видов на каждом кадре.
   const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
@@ -142,9 +152,9 @@ export async function cityView(stage, progress) {
   const reflection = pmrem.fromCubemap(target.texture).texture;
   pmrem.dispose();
   target.dispose();
-  const mirror = planarReflection(R, scene, cam, world.strip);
+  const mirror = world ? planarReflection(R, scene, cam, world.strip) : null;
   const wetZones = [];
-  for (const [a, b] of [
+  if (world) for (const [a, b] of [
     [-80, 130],
     [164, 257],
     [1176, 1405],
@@ -175,7 +185,7 @@ export async function cityView(stage, progress) {
   const damage = await damageEffects(effects, false);
   const ghost = createGhost(scene, null, cam);
   const combat = battle ? battleView(effects, cam, reflection) : null;
-  const trail = spray(effects, moisture),
+  const trail = world ? spray(effects, moisture) : null,
     noLandings = [];
   let cars = [];
   async function select(id, lineup = [id]) {
@@ -243,7 +253,7 @@ export async function cityView(stage, progress) {
           (!!race && race.times[i] === null && temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
         combat?.pose(car, i, race, when);
       }
-      if (!race) portrait(cam, cars[0].vehicle);
+      if (!race) portrait(cam, cars[0].vehicle, hero);
       else if (film) finishCamera(cam, current, race, previous);
       else chase(cam, current, when, shake, race);
       cam.updateMatrixWorld();
@@ -254,25 +264,25 @@ export async function cityView(stage, progress) {
     pose(t);
     FX.wheelMotion(cars, dt);
     ghost(race);
-    trail.o.visible =
+    if (trail) trail.o.visible =
       !!race &&
       trail.set(race.sample, cars.length, t, cam.position, mobile ? 0.39 : 0.77, noLandings, race.grid) > 0;
     U.time.value = t;
     cars.forEach((car, i) => {
-      const inv = U.cars.value[i];
+      const inv = FX.MX.u.cars.value[i];
       if (car.root.visible) inv.copy(car.root.matrix).invert();
       else inv.makeTranslation(0, 999, 0);
     });
     const pos = wrap(me.s);
-    const tunnel = sm(pos, 584, 600) * (1 - sm(pos, 711, 737));
+    const tunnel = venue ? 0 : sm(pos, 584, 600) * (1 - sm(pos, 711, 737));
     headlights(tunnel);
-    fill.intensity = !race ? 22 : film ? 12 : tunnel * 13;
+    fill.intensity = venue?.night ? (!race ? 54 : film ? 32 : 4) : !race ? 22 : film ? 12 : tunnel * 13;
     if (film) {
       fill.position.copy(cam.position).lerp(me, 0.4);
       fill.position.y += 1.68;
     } else fill.position.set(me.x + (race ? 0 : 1.75), me.y + 2.72, me.z - 2.55);
     combat?.frame(race, cars, fill, t);
-    const target = road(me.s + (race ? 23 : 0), me.d);
+    const target = (circuit?.road ?? road)(me.s + (race ? 23 : 0), me.d);
     sun.target.position.set(target.x, target.y + 4, target.z);
     // Сдвиг камеры тени на целое число текселей в координатах солнца.
     const u = 150 / n,
@@ -285,24 +295,25 @@ export async function cityView(stage, progress) {
     sun.target.updateMatrixWorld();
     sun.updateMatrixWorld();
     FX.FN.u.seed.value = Math.round(t * 60) % 997;
-    FX.FN.u.ex.value = (race ? 0.76 : 0.82) * (1 + 0.42 * tunnel);
+    FX.FN.u.ex.value = (venue?.night ? 0.92 : race ? 0.76 : 0.82) * (1 + 0.42 * tunnel);
     FX.MB.u.amt.value = race ? 0.0065 / Math.max(0.001, dt) : 0;
     FX.VO.u.gy.value = me.gy;
     FX.MX.u.me.value.set(me.x, me.gy, me.z);
-    const reflect = visiblePuddles(me.s);
+    const reflect = world ? visiblePuddles(me.s) : null;
     sun.shadow.updateMatrices(sun);
-    world.near(cam.position, frustum, reflect ? mirror.frustum : null, sun.shadow.getFrustum());
+    if (venue) venue.update(me.s);
+    else world.near(cam.position, frustum, reflect ? mirror.frustum : null, sun.shadow.getFrustum());
     shot(sun, reflect);
     if (race) prepareEffects();
   }
   return {
     select,
     menu() {
-      resize(2410000, mirror.target);
+      resize(2410000, mirror?.target);
       picture(null, 1 / 60);
     },
     render(race, dt, budget) {
-      resize(budget, mirror.target);
+      resize(budget, mirror?.target);
       picture(race, Math.max(1 / 120, dt));
     },
   };

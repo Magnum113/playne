@@ -11,7 +11,7 @@ import { clamp } from './course.js';
 
 // У отделившихся частей есть собственные масса, скорость и момент инерции.
 // Их трёхмерная физика визуальная и не меняет серверное время или траекторию.
-function tearOff(scene, h, car, wing, winter) {
+function tearOff(scene, h, car, wing, winter, circuit) {
   const part = wing
     ? { frame: car.wing.clone(true), offset: car.wing.position }
     : car.shell.detached(h.bumper);
@@ -28,7 +28,8 @@ function tearOff(scene, h, car, wing, winter) {
   world.defaultContactMaterial.restitution = 0.29;
   world.addBody(ground);
   if (!winter && h.kind === 'Wall') {
-    const p = road(h.s, Math.sign(h.d) * 9.13);
+    const side = Math.sign(h.d);
+    const p = circuit ? circuit.road(h.s, side * circuit.wall(h.s, side)) : road(h.s, side * 9.13);
     const barrier = new Body({
       shape: new Box(new Vec3(0.14, 0.41, 18)),
       position: new Vec3(p.x, p.y + 0.41, p.z),
@@ -101,8 +102,8 @@ export async function damageEffects(scene, winter) {
           particles.impact(h);
           crash(h.energy, h, h.glass ? 'Glass' : h.kind, me);
           const car = cars[h.i];
-          if (h.detached && car.wing) debris.push(tearOff(scene, h, car, true, winter));
-          if (h.bumper && car.shell) debris.push(tearOff(scene, h, car, false, winter));
+          if (h.detached && car.wing) debris.push(tearOff(scene, h, car, true, winter, race.circuit));
+          if (h.bumper && car.shell) debris.push(tearOff(scene, h, car, false, winter, race.circuit));
         }
       }
       if (h.glass || h.kind === 'Window') chips.show(h, age);

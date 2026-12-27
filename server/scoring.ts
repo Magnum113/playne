@@ -1,3 +1,4 @@
+import { byCircuit } from "../rally/src/battle-routes.js";
 import { evaluateMalokto } from "./malokto-bank";
 import { evaluatePerception, perceptionMinimumMs, type PerceptionTask } from "../src/perception";
 import {
@@ -423,6 +424,10 @@ export function safeReturn(value: unknown) {
     /^\/race\/\?mode=(?:formula|asphalt)&circuit=(?:port|monza|spa|silverstone|spielberg|suzuka|interlagos|austin|melbourne|shanghai|miami|montreal|monaco|barcelona|hungaroring|zandvoort|madrid|baku|sepang|singapore|mexico|vegas|lusail|yasmarina)&car=(?:[1-9]|1\d|2[01])(?:&(?:gpclaim|duel|ghost)=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?$/.test(value)
   ) return value;
   if (typeof value === "string" && /^\/race\/\?(?:mode=snow&)?battle=1(?:&view=history)?$/.test(value)) return value;
+  if (typeof value === "string" && value.startsWith("/race/?battle=1&circuit=")) {
+    const target = /^\/race\/\?battle=1&circuit=([a-z]+)(?:&(?:view=history|(?:claim|ghost|challenge)=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/.exec(value);
+    if (target && byCircuit(target[1])) return value;
+  }
   if (value === "/race/?view=history" || value === "/race/?mode=snow" ||
     value === "/race/?mode=snow&view=history") return value;
   if (

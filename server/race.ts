@@ -4,12 +4,14 @@ import { setImmediate as giveTime } from "node:timers/promises";
 import { randomBytes } from "node:crypto";
 import {
   racePage,
+  type RaceCard,
   raceLink,
   racePagePolicy,
   renderRacePng,
 } from "./race-preview";
 import { entrySeen, entryFinish } from "./retention";
 import { registerGrandPrix, publicGrandPrix } from "./gp";
+import { labelCar } from "../rally/src/gp/spec.js";
 import { homeVisit } from "./home-card";
 import { bindHomeRace, verifiedHomeRace } from "./race-home";
 import {
@@ -17,6 +19,9 @@ import {
   SNOW_CONTACT,
   CITY_CONTACT,
   CITY_BATTLE,
+  battleCircuits,
+  byVersion,
+  byCircuit,
   SNOW_BATTLE,
   isBattle,
   versions,
@@ -36,6 +41,8 @@ const limit = (max: number) => ({
   config: { rateLimit: { max, timeWindow: "1 minute" } },
 });
 const bestOrder = "elapsed_ms, completed_at, id";
+const asphalt = (version: number) =>
+  isBattle(version) ? version !== SNOW_BATTLE : editions(CITY_CONTACT).includes(version);
 
 // Результат перехода по ссылке «Войти и сохранить» относится только
 // к завершённому гостевому заезду этого браузера в пределах суток.
@@ -56,16 +63,18 @@ export async function claimRace(
     );
     return;
   }
-  const match = /^\/race\/\?(mode=snow&)?(battle=1&)?claim=([\da-f-]+)$/i.exec(path);
-  if (!match || !uuid.test(match[3])) return;
+  const match = /^\/race\/\?(mode=snow&)?(battle=1&(?:circuit=([a-z]+)&)?)?claim=([\da-f-]+)$/i.exec(path);
+  if (!match || !uuid.test(match[4])) return;
+  const circuit = byCircuit(match[3]);
+  if (match[3] && (match[1] || !circuit)) return;
   // Для старых ссылок без mode допустим также обычный зимний заезд.
-  const allowed = match[2] ? [match[1] ? SNOW_BATTLE : CITY_BATTLE]
+  const allowed = circuit ? [circuit.version] : match[2] ? [match[1] ? SNOW_BATTLE : CITY_BATTLE]
     : match[1] ? editions(SNOW_CONTACT) : versions.filter(v => !isBattle(v));
   await client.query(
     `UPDATE playne_race_runs SET owner_id=$1
       WHERE id=$2 AND version=ANY($3::int[]) AND browser_hash=$4 AND owner_id IS NULL
         AND completed_at IS NOT NULL AND started_at > now() - interval '24 hours'`,
-    [userId, match[3], allowed, browserHash],
+    [userId, match[4], allowed, browserHash],
   );
 }
 
@@ -79,10 +88,19 @@ export async function accountRaceBest(pool: Pool, owner: string) {
         WHERE owner_id=$1 AND version=ANY($3::int[]) AND completed_at IS NOT NULL
         ORDER BY version DESC,elapsed_ms LIMIT 1) AS "cityBestMs",
        (SELECT min(elapsed_ms) FROM playne_race_runs WHERE owner_id=$1 AND version=$4 AND completed_at IS NOT NULL) AS "snowBattleMs",
-       (SELECT min(elapsed_ms) FROM playne_race_runs WHERE owner_id=$1 AND version=$5 AND completed_at IS NOT NULL) AS "cityBattleMs"`,
-    [owner, editions(SNOW_CONTACT), editions(CITY_CONTACT), SNOW_BATTLE, CITY_BATTLE],
+       (SELECT min(elapsed_ms) FROM playne_race_runs WHERE owner_id=$1 AND version=$5 AND completed_at IS NOT NULL) AS "cityBattleMs",
+       (SELECT jsonb_object_agg(version,ms) FROM (
+          SELECT version, min(elapsed_ms) AS ms FROM playne_race_runs
+          WHERE owner_id=$1 AND version=ANY($6::int[]) AND completed_at IS NOT NULL
+          GROUP BY version
+        ) records) AS circuits`,
+    [owner, editions(SNOW_CONTACT), editions(CITY_CONTACT), SNOW_BATTLE, CITY_BATTLE,
+      battleCircuits.map(c => c.version)],
   );
-  return rows[0];
+  const { circuits, ...records } = rows[0];
+  if (!circuits) return records;
+  return { ...records, circuitBattleBests: battleCircuits.flatMap(({key, name, version}) =>
+    circuits[version] == null ? [] : [{ key, name, ms: circuits[version] }]) };
 }
 
 type Player = { id: string; nickname: string } | null;
@@ -316,7 +334,7 @@ export function registerRaceRoutes(
     );
     reply.header("Cache-Control", "private, no-store");
     const home = !invite && typeof visit === "string" && uuid.test(visit) && (!player || player.id !== admin)
-      && await bindHomeRace(pool, visit, rows[0].id, (version === CITY_BATTLE || editions(CITY_CONTACT).includes(version)) ? "city" : "snow");
+      && await bindHomeRace(pool, visit, rows[0].id, asphalt(version) ? "city" : "snow");
     return {
       id: rows[0].id,
       ...(home ? { home: true } : {}),
@@ -495,12 +513,18 @@ export function registerRaceRoutes(
     );
     if (!rows[0]) return (await publicGrandPrix(pool, code)) ?? missing();
     const { token, nickname, ms, version, vehicle } = rows[0];
-    const card = {
+    const circuit = byVersion(version);
+    const card: RaceCard = {
       code,
       nickname,
       ms,
       vehicle,
-      city: version === CITY_BATTLE || editions(CITY_CONTACT).includes(version),
+      city: asphalt(version),
+      // Те же открытые поля читает рендерер превью автодромов на go.playne.ru.
+      ...(circuit ? { gp: {
+        mode: "asphalt" as const, track: circuit.key, course: circuit.name,
+        car: labelCar(vehicle), distance: "Бой · 1 круг",
+      } } : {}),
       ...(isBattle(version) ? { battle: true } : {}),
     };
     return { token, card };

@@ -4,7 +4,7 @@ const circuit = q.get('mode') === 'asphalt' && (q.has('circuit') || q.has('duel'
 // Keep separate dynamic entry points. Otherwise the bundler can preload
 // the city bundle on a race that only needs the circuit renderer.
 async function start() {
-  if (championship || circuit) {
+  if ((championship || circuit) && q.get('battle') !== '1') {
     await import('./gp/game.js');
     return;
   }

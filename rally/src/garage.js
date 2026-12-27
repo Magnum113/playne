@@ -1,4 +1,5 @@
-import { city, courseName, preference, modePath, battle } from './mode.js';
+import { battleUrl } from './battle-routes.js';
+import { city, courseName, preference, modePath, battle, circuit, trackKey } from './mode.js';
 import { vehicles } from './vehicles.js';
 import { motors } from './motors.js';
 import { previewEngine, stopPreview } from './audio.js';
@@ -44,7 +45,24 @@ transmission.onclick = () => {
   } catch {}
 };
 
-export function createGarage(swap) {
+function circuitTitle(name) {
+  const title = $('titleFirst');
+  title.textContent = name;
+  // «Шанхай» при той же длине гораздо шире «Сузуки» в Unbounded.
+  // Один замер на загрузке, дальше ширину пересчитывает сам контейнер.
+  const text = name.toUpperCase();
+  const font = '900 100px Unbounded';
+  title.style.setProperty('--track-size', Math.min(17, 86 / text.length) + 'cqw');
+  document.fonts.load(font, text).then(() => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return;
+    ctx.font = font;
+    const width = ctx.measureText(text).width - 5 * text.length;
+    title.style.setProperty('--track-size', Math.min(17, 9200 / width) + 'cqw');
+  }).catch(() => {});
+}
+
+export function createGarage(swap, trackHash) {
   $(city ? 'asphalt' : 'snow').setAttribute('aria-current', 'page');
   $('asphalt').href = location.pathname + modePath('', true);
   $('snow').href = location.pathname + modePath('', false);
@@ -87,6 +105,32 @@ export function createGarage(swap) {
   for (const label of document.querySelectorAll('.raceCourse')) label.textContent = courseName;
   if (battle) {
     document.body.dataset.battle = 'on';
+    const switcher = $('circuits');
+    const tools = document.createElement('div');
+    tools.className = 'battleTools';
+    tools.append(switcher, $('inspect'));
+    const portrait = matchMedia('(aspect-ratio < 108/100)');
+    const placeTools = () => {
+      if (portrait.matches) document.querySelector('.headline').append(tools);
+      else document.querySelector('.intro').before(tools);
+    };
+    placeTools();
+    portrait.addEventListener('change', placeTools);
+    switcher.hidden = false;
+    switcher.onclick = async () => {
+      const { trackPicker } = await import('./gp/pickers.js');
+      trackPicker('battle', trackKey, key => {
+        if (key === trackKey) return;
+        const carry = key === 'snow' || !city ? '' : '&gt=' + chosen.key;
+        location.href = location.pathname + battleUrl(key) + carry + trackHash();
+      });
+    };
+    if (circuit) {
+      document.body.dataset.circuit = trackKey;
+      circuitTitle(courseName);
+      $('titleLast').textContent = '1 круг';
+      $('loading').querySelector('h2').textContent = courseName;
+    }
     $('discipline').textContent = 'Боевая гонка';
     $('start').querySelector('span').textContent = 'Начать бой';
     $('courseName').textContent = 'Бой · ' + courseName;
@@ -96,6 +140,7 @@ export function createGarage(swap) {
   note.textContent = suggestion;
   const tiles = [];
   function reflect() {
+    if (circuit) $('battleSwitch').href = location.pathname + '?mode=asphalt&circuit=' + trackKey + '&car=' + chosen.id;
     $('chosen').textContent = chosen.name;
     $('carPreview').src = A('show-' + chosen.key + '.webp');
     for (const [button, v] of tiles) button.setAttribute('aria-pressed', String(v === chosen));

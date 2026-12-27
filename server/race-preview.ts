@@ -60,7 +60,7 @@ export function racePage(origin: string, token: string, card: RaceCard) {
   const { url } = raceLink(origin, card.code);
   const image = `${url}/image.png?v=${edition}`;
   const play = new URL("/race/", origin);
-  if (card.gp) {
+  if (card.gp && !card.battle) {
     play.searchParams.set("mode",card.gp.mode);
     play.searchParams.set("circuit",card.gp.track);
     play.searchParams.set("car",String(card.vehicle));
@@ -68,6 +68,7 @@ export function racePage(origin: string, token: string, card: RaceCard) {
   } else {
     if (!card.city) play.searchParams.set("mode", "snow");
     if (card.battle) play.searchParams.set("battle", "1");
+    if (card.gp) play.searchParams.set("circuit", card.gp.track);
     play.searchParams.set("challenge", token);
   }
   const title = xml(`${card.nickname} · ${time} — Побьёшь моё время?`);

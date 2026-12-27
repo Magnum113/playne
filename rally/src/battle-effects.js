@@ -176,12 +176,18 @@ export function battleEffects(scene, models) {
         panel = big && j >= 2 && j < 14;
       const vx = Math.sin(a) * s,
         vz = Math.cos(a) * s;
+      // Колёса сохраняют больше скорости машины, лёгкие искры быстро тормозятся.
+      const carry = wheel ? 0.73 : panel ? 0.54 : 0.29;
+      const vy = wheel ? 4.4 + random() * 2.8 : 0.8 + random() * s * (panel ? 0.58 : 0.94);
+      const above = Math.max(0, e.y - (e.ground ?? e.y - 0.7) - (wheel ? 0.33 : 0.06));
+      const fall = Math.sqrt(vy * vy + 19.62 * above);
       list.push({
-        vx: vx + (e.vx || 0) * 0.24,
-        vz: vz + (e.vz || 0) * 0.24,
-        vy: wheel ? 7 + random() * 3.26 : 1 + random() * s * 1.04,
+        vx: vx + (e.vx || 0) * carry,
+        vz: vz + (e.vz || 0) * carry,
+        vy, above, land: (vy + fall) / 9.81,
+        rebound: fall * (wheel ? 0.51 : panel ? 0.25 : 0.12),
         k: random(),
-        g: 12 + random() * 7,
+        drag: wheel ? 0.35 : panel ? 0.89 : 4.7,
         wheel,
         panel,
         life: wheel
@@ -258,18 +264,17 @@ export function battleEffects(scene, models) {
         t = age,
         fade = 1 - sm(t, p.life * 0.65, p.life);
       if (fade <= 0 || (reduced && i > 10)) continue;
-      let h = t * (p.vy - t * p.g);
-      const land = (p.vy + Math.sqrt(p.vy * p.vy + p.g * 2.2)) / (p.g * 2);
-      if (t > land) {
-        const elapsed = t - land;
-        h = -0.55 + Math.max(0, elapsed * (p.vy * 0.45 - p.g * elapsed));
-      }
-      const tx = x + p.vx * t,
+      const after = t - p.land;
+      const h = after <= 0
+        ? t * (p.vy - 4.905 * t)
+        : -p.above + Math.max(0, after * (p.rebound - 4.905 * after));
+      const drift = (1 - Math.exp(-p.drag * t)) / p.drag;
+      const tx = x + p.vx * drift,
         ty = y + h,
-        tz = z + p.vz * t;
+        tz = z + p.vz * drift;
       if (p.panel || p.wheel) {
         rot.setFromEuler(euler.set(t * (5 + p.k * 7), p.k * TAU + t * 9, t * (3 + 0.4 * i)));
-        if (p.wheel) tyres.mark(tx, ty + 0.265, tz, fade, fade, fade, rot, 0.019, 0.016, 0.026);
+        if (p.wheel) tyres.mark(tx, ty, tz, fade, fade, fade, rot, 0.019, 0.016, 0.026);
         else
           scrap.mark(
             tx,
@@ -290,9 +295,9 @@ export function battleEffects(scene, models) {
           ty,
           tz,
           p.vx,
-          p.vy - t * p.g * 1.9,
+          after <= 0 ? p.vy - 9.81 * t : p.rebound - 9.81 * after,
           p.vz,
-          (0.17 + p.k * 0.54) * fade,
+          (0.15 + p.k * 0.5) * fade * Math.exp(-1.9 * t),
           width,
           12,
           2 + 5 * p.k,
@@ -303,7 +308,9 @@ export function battleEffects(scene, models) {
     }
   }
 
-  function exhaust(car, pose, unit, time) {
+  const origin = { x: 0, y: 0, z: 0, vx: 0, vz: 0, h: 0 };
+  function exhaust(race, i, pose, time) {
+    const car = race.cars[i], unit = race.battle.units[i];
     if (!pose.root.visible || unit.down) return;
     const id = pose.vehicle || 0,
       color = boost[unit.kit[0]];
@@ -357,21 +364,26 @@ export function battleEffects(scene, models) {
       );
       gas.add(car.x, car.y + 1, car.z, 4.7, 0.09, 1, 2.7, 0.21);
     }
-    if (unit.hp < 39) {
-      const count = unit.hp < 17 ? 8 : 4;
+    if (unit.hp < 58) {
+      // Берём место выброса из истории машины, чтобы шлейф огибал поворот.
+      // При лёгком повреждении виден пар, при критическом — густой тёмный дым.
+      const heat = sm(58 - unit.hp, 0, 51);
+      const count = reduced ? 4 : 11;
+      const side = car.backL + car.sideL > car.backR + car.sideR ? -0.62 : 0.62;
+      const shade = 0.46 - heat * 0.41;
       for (let j = 0; j < count; j++) {
-        const t = (time + j / count) % 0.72;
+        const t = (time + (j / count) * 0.81) % 0.81;
+        const past = race.sample(i, time - t, origin);
+        const drift = (1 - Math.exp(-4.3 * t)) * 0.205;
+        const offset = side + t * 0.38 * Math.sin(9 * t + j);
         soot.add(
-          car.x - car.vx * t * 0.46 + 0.23 * Math.sin(10 * t + j),
-          car.y + 0.86 + t * 2.18,
-          car.z - car.vz * t * 0.46,
-          0.73 + t * 1.4,
-          0.087,
-          0.075,
-          0.09,
-          0.43 * (1 - t / 0.72),
-          j * 61,
-          time * 1.11,
+          past.x + past.vx * drift + offset * Math.cos(past.h) - Math.sin(past.h),
+          past.y + 0.78 + t * (1.66 + 0.73 * heat),
+          past.z + past.vz * drift + offset * Math.sin(past.h) + Math.cos(past.h),
+          (0.52 + t * 1.76) * (0.87 + heat * 0.31),
+          shade, shade * 0.96, shade * 0.94,
+          (0.058 + 0.39 * heat) * (1 - sm(t, 0.06, 0.81)),
+          j * 61 + i, time * 1.11,
         );
       }
     }
@@ -396,7 +408,7 @@ export function battleEffects(scene, models) {
     if (race) {
       const b = race.battle,
         me = race.cars[0];
-      cars.forEach((car, i) => exhaust(race.cars[i], car, b.units[i], time));
+      cars.forEach((car, i) => exhaust(race, i, car, time));
       for (const p of b.shots) {
         const { x, y, z, vx, vy, vz } = p;
         if (p.id < 3) {

@@ -5,7 +5,8 @@ import { START, FINISH } from './plan.js';
 import { DT } from './race.js';
 import { axles, steerLimit } from './tyres.js';
 
-export function track(city, s, d = 0) {
+export function track(city, s, d = 0, circuit) {
+  if (circuit) return circuit.road(s, d);
   if (city) return road(s, d);
   const angle = heading(s);
   return { x: roadX(s) + d, z: -s, y: surf(d, s), angle, sin: Math.sin(angle), cos: Math.cos(angle) };
@@ -30,22 +31,23 @@ export const boundaries = (city) => (city ? cityRails : snowRails);
 
 // Проекция только измеряет пройденный путь. Она не корректирует ни
 // положение кузова, ни направление скорости, ни угол руля игрока.
-export function locate(c, city) {
+export function locate(c, city, circuit) {
   if (!city) {
     c.s = -c.z;
     c.d = c.x - roadX(c.s);
     c.offAngle = c.h - heading(c.s);
     return;
   }
+  const axis = circuit?.road ?? road;
   let at = c.s;
   for (let j = 0; j < 3; j++) {
-    const p = road(at),
+    const p = axis(at),
       x = c.x - p.x,
       z = c.z - p.z;
     const d = x * p.cos + z * p.sin;
-    at += clamp((x * p.sin - z * p.cos) / clamp(1 - d * curve(at), 0.55, 1.45), -1.6, 1.6);
+    at += clamp((x * p.sin - z * p.cos) / clamp(1 - d * (p.curvature ?? curve(at)), 0.55, 1.45), -1.6, 1.6);
   }
-  const p = road(at);
+  const p = axis(at);
   c.d = (c.x - p.x) * p.cos + (c.z - p.z) * p.sin;
   c.s = at;
   c.offAngle = c.h - p.angle;
@@ -57,7 +59,8 @@ export function locate(c, city) {
   c.y = c.gy + 0.012 + 0.05 * sm(Math.abs(c.d), 6.2, 7.15);
 }
 
-export function contactGrip(c, city) {
+export function contactGrip(c, city, circuit) {
+  if (circuit) return 1 - 0.39 * sm(Math.abs(c.d), circuit.half, circuit.half + 1.4);
   if (city) return 1 - 0.22 * sm(Math.abs(c.d), 6.22, 7.36);
   if (c.s > LAKE.a && c.s < LAKE.b) return 0.7;
   return 1 - 0.47 * sm(Math.abs(c.d), 2.6, 4.2);
@@ -103,7 +106,7 @@ export function suspension(c, id) {
   c.q += c.qv * DT;
 }
 
-export const separation = (s, city) => (city ? wrap(s + LAP / 2) - LAP / 2 : s);
+export const separation = (s, city, circuit) => circuit ? circuit.separation(s) : city ? wrap(s + LAP / 2) - LAP / 2 : s;
 const outlook = [0, 12, 24, 39, 55, 72, 93, 117];
 const cityLanes = [2.4, -2.4, 2.4, -2.4];
 const snowLanes = [1.28, -1.28, 1.28, -1.28];
@@ -116,6 +119,7 @@ const combatPace = [0, 0.909, 0.945, 0.984];
 export function computer(race, i) {
   const c = race.cars[i],
     city = race.city;
+  const bend = race.circuit?.curve ?? curve;
   const v = c.v,
     s = c.s;
   // В бою пилоты держатся группой. Корректируется только их желаемый темп,
@@ -123,7 +127,7 @@ export function computer(race, i) {
   const gap = c.s - race.cars[0].s;
   // На финишном участке прекращают форсировать погоню. Отрыв, заработанный
   // попаданием перед финишем, можно довезти до черты.
-  const remaining = (city ? DISTANCE : FINISH) - s;
+  const remaining = (race.circuit?.length ?? (city ? DISTANCE : FINISH)) - s;
   const pursuit = race.battle ? sm(-gap, -1, 36) * sm(remaining, 118, 380) : 0;
   const factor = !race.battle
     ? pace[i]
@@ -131,7 +135,7 @@ export function computer(race, i) {
   let cap = (city ? 58 : 45) * factor + pursuit * (city ? 9 : 7);
   for (const ds of outlook) {
     const spot = s + ds;
-    const k = city ? curve(spot) : (heading(spot + 2) - heading(spot - 2)) * 0.25;
+    const k = city ? bend(spot) : (heading(spot + 2) - heading(spot - 2)) * 0.25;
     const limit = city ? 19.5 : spot > LAKE.a && spot < LAKE.b ? 8.2 : 11;
     cap = Math.min(
       cap,
@@ -140,17 +144,17 @@ export function computer(race, i) {
   }
   const ahead = (city ? 6.85 : 5.7) + v * (city ? 0.378 : 0.34);
   let lane = startLane(city, i) + (city ? 0.34 : 0.105) * Math.sin(0.034 * s + i);
-  if (city) lane = lane * 0.78 + clamp(curve(s + ahead) * 68, -1, 1);
+  if (city) lane = lane * 0.78 + clamp(bend(s + ahead) * 68, -1, 1);
   for (let j = 0; j < 4; j++) {
     if (j === i || race.times[j] !== null || race.battle?.units[j].down) continue;
     const b = race.cars[j],
-      gap = separation(b.s - c.s, city);
+      gap = separation(b.s - c.s, city, race.circuit);
     if (gap < -0.6 || gap > 23 || Math.abs(b.d - lane) > 2.35 || (gap > 8 && b.v > v + 1)) continue;
     const side = Math.abs(b.d) > 0.95 ? -Math.sign(b.d) : Math.sign(c.d - b.d || lane);
     lane = b.d + side * (city ? 2.8 : 2.45);
   }
   lane = clamp(lane, city ? -3.52 : -1.55, city ? 3.52 : 1.55);
-  const tx = city ? road(s + ahead, lane) : { x: roadX(s + ahead) + lane, z: -s - ahead };
+  const tx = city ? (race.circuit?.road ?? road)(s + ahead, lane) : { x: roadX(s + ahead) + lane, z: -s - ahead };
   const dx = tx.x - c.x,
     dz = tx.z - c.z;
   const want = Math.atan2(dx, -dz);

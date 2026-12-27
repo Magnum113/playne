@@ -3,6 +3,8 @@ export { MAX_TICKS, MAX_RECORDING, recordingTicks, validRecording, encodeInput }
 import { HZ, Race } from './race.js';
 import { CityRace } from './city-race.js';
 import { BattleRace } from './battle.js';
+import { battleCircuits, byVersion } from './battle-routes.js';
+export { battleCircuits, byCircuit, byVersion } from './battle-routes.js';
 import { ManualRace } from './manual.js';
 import { vehicles } from './vehicles.js';
 import { panels } from './panels.js';
@@ -20,7 +22,7 @@ export const CITY_CONTACT = 8;
 // Независимая ветка физики боя. 9 и следующие свободны для обычных гонок.
 export const SNOW_BATTLE = 101;
 export const CITY_BATTLE = 102;
-export const isBattle = (v) => v === SNOW_BATTLE || v === CITY_BATTLE;
+export const isBattle = (v) => v === SNOW_BATTLE || v === CITY_BATTLE || !!byVersion(v);
 export const versions = [
   VERSION,
   CITY_VERSION,
@@ -32,11 +34,12 @@ export const versions = [
   CITY_CONTACT,
   SNOW_BATTLE,
   CITY_BATTLE,
+  ...battleCircuits.map(c => c.version),
 ];
 export const editions = (version) =>
-  versions.filter((v) => v <= version && isBattle(v) === isBattle(version) && v % 2 === version % 2);
+  isBattle(version) ? [version] : versions.filter((v) => !isBattle(v) && v <= version && v % 2 === version % 2);
 export const legacy = (version) =>
-  versions.includes(version) ? (version % 2 ? VERSION : CITY_VERSION) : version;
+  byVersion(version) ? CITY_VERSION : versions.includes(version) ? (version % 2 ? VERSION : CITY_VERSION) : version;
 export { HZ };
 const INTERVAL = HZ / 20;
 const FIELDS = ['x', 'y', 'z', 'h', 'p', 'q', 'gy', 'st', 'dist', 'v'];
@@ -69,8 +72,11 @@ export async function verifyRun(recording, yieldThread, version = VERSION, vehic
   if (version < SNOW_CONTACT && (recording[0] === '!' || rivals.length)) return null;
   if (recording.startsWith('!B') !== isBattle(version) || (isBattle(version) && rivals.length)) return null;
   const read = reader(recording);
+  const venue = byVersion(version);
+  const circuit = venue ? (await import('./battle-course.js')).battleCourse(venue.key) : undefined;
   const race = isBattle(version)
-    ? new BattleRace(version === CITY_BATTLE, vehicle, {
+    ? new BattleRace(version !== SNOW_BATTLE, vehicle, {
+        circuit,
         manual: recording[2] === 'M',
         kit: recordedKit(recording),
       })

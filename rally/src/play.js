@@ -1,15 +1,15 @@
 import { DT } from './race.js';
 import { ManualRace } from './manual.js';
-import { city, battle } from './mode.js';
+import { city, battle, circuit as selectedCircuit } from './mode.js';
 import { BattleRace } from './battle.js';
 import { battleControls, selectedKit, updateBattle, battleStats } from './battle-hud.js';
 import { createGarage, vehicle, manual } from './garage.js';
 import { cityView } from './city-view.js';
 import { touchControls } from './controller.js';
 import { resolution } from './resolution.js';
-import { createOnline } from './online.js';
+import { createOnline, homeTrackHash } from './online.js';
 import { createView } from './view.js';
-import { updateHud, finishHud, finishOrder } from './hud.js';
+import { updateHud, finishHud, finishOrder, prepareMap } from './hud.js';
 import { createFinishShot } from './finish-shot.js';
 import * as audio from './audio.js';
 
@@ -17,7 +17,7 @@ const $ = (id) => document.getElementById(id);
 createGarage(async (id) => {
   await view.select(id);
   view.menu();
-});
+}, homeTrackHash);
 const online = createOnline(menu);
 const stage = $('stage'),
   coarse = matchMedia('(pointer:coarse)');
@@ -25,6 +25,7 @@ const touch = () => coarse.matches || innerWidth <= 760;
 const keys = new Set();
 const driving = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
 let view,
+  circuit,
   race,
   ending,
   state = 'loading',
@@ -89,12 +90,12 @@ async function go() {
   transition('staging');
   const id = vehicle(),
     useManual = manual();
-  audio.prepare([id]);
+  audio.prepare([id], battle);
   const kit = battle ? selectedKit() : undefined;
   const { rivals, ghost } = await online.start(id, useManual, kit);
   if (state !== 'staging') return;
   race = battle
-    ? new BattleRace(city, id, { manual: useManual, kit })
+    ? new BattleRace(city, id, { manual: useManual, kit, circuit })
     : new ManualRace(city, id, 'contact', { manual: useManual, rivals });
   audio.prepare(race.grid);
   race.ghost = ghost;
@@ -326,11 +327,16 @@ function failure() {
 }
 stage.addEventListener('webglcontextlost', failure);
 async function boot() {
+  if (selectedCircuit) {
+    circuit = (await import('./battle-course.js')).battleCourse(selectedCircuit.key);
+    $('titleLast').textContent = '1 круг · ' + (circuit.length / 1000).toFixed(2).replace('.', ',') + ' км';
+  }
+  if (city) prepareMap(circuit);
   view = await (city ? cityView : createView)(stage, (percent, text) => {
     $('loadingBar').style.width = percent + '%';
     $('loadingStatus').textContent = text;
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  }, circuit);
   await view.select(vehicle());
   if (online.prepare) {
     $('loadingStatus').textContent = 'Загрузка призрака…';

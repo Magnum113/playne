@@ -15,7 +15,7 @@ const fragments = {
 export function impacts(scene, city) {
   const props = new Map(),
     tmp = new THREE.Object3D();
-  const propMeshes = obstacles.map((item) => {
+  const propMeshes = (city ? obstacles : []).map((item) => {
     if (!props.has(item.type)) {
       const o = new THREE.InstancedMesh(
         city.meshes[item.type],
@@ -44,7 +44,7 @@ export function impacts(scene, city) {
     scene.add(mesh);
     pieces.set(key, mesh);
   }
-  for (const name of pieceTypes) batch(name, city.meshes[name], city.common, 48, true);
+  if (city) for (const name of pieceTypes) batch(name, city.meshes[name], city.common, 48, true);
   const object = new THREE.Object3D();
   const trail = tyres(scene);
   const v = V(0, 0, 0);
@@ -71,7 +71,7 @@ export function impacts(scene, city) {
     for (const hit of race?.hits || []) {
       const { time, energy, i, kind, sign } = hit;
       const age = Math.max(0, t - time);
-      const p = road(hit.s, hit.d);
+      const p = (race.circuit?.road ?? road)(hit.s, hit.d);
       v.set(p.x, p.y, p.z);
       if (eye.distanceToSquared(v) > 128 ** 2) continue;
       if (!i) shake += energy * Math.exp(-age * 8);

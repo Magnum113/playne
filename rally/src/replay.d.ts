@@ -8,6 +8,7 @@ export const SNOW_CONTACT: number;
 export const CITY_CONTACT: number;
 export const SNOW_BATTLE: number;
 export const CITY_BATTLE: number;
+export { battleCircuits, byCircuit, byVersion } from "./battle-routes.js";
 export function isBattle(version: number): boolean;
 export function editions(version: number): number[];
 export const versions: number[];

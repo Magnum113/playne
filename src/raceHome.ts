@@ -63,11 +63,12 @@ export function raceHome(city: boolean) {
   try { initMetrika("race"); } catch { /* The server can count without the tag. */ }
   reachGoalOnce(RACE_HOME_GOALS.open, id, params);
   const active = () => validVisit(visit);
+  const trackHash = () => active() ? SWITCH + id + "." + at + "." + viewport : "";
   const handoff = (e: MouseEvent) => {
     if (e.defaultPrevented || (e.type === "auxclick" ? e.button !== 1 : e.button !== 0) || !active()) return;
     const link = e.currentTarget as HTMLAnchorElement;
     if (link.id === "asphalt" || link.id === "snow" || link.id === "battleSwitch") {
-      markLink(link, SWITCH + id + "." + at + "." + viewport);
+      markLink(link, trackHash());
     } else if (link.pathname === "/api/auth/yandex/start") {
       try { sessionStorage.setItem(RETURN, JSON.stringify(visit)); } catch { /* Optional. */ }
     }
@@ -79,6 +80,7 @@ export function raceHome(city: boolean) {
   }
 
   return {
+    trackHash,
     headers: { "X-Playne-Race-Home": id + "." + viewport },
     ready(initial: Promise<unknown>) {
       if (!active()) return;
