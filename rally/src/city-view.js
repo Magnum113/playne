@@ -2,15 +2,20 @@ import * as THREE from 'three';
 import { graphics } from './graphics.js';
 import { V, U, sm, clamp, noise } from './world.js';
 import { harbor } from './harbor.js';
+import { planarReflection } from './reflection.js';
 import { impacts } from './impacts.js';
 import { damageEffects } from './wreckage.js';
 import { createVehicle, getModel } from './models.js';
 import { grid } from './vehicles.js';
 import { createGhost } from './ghost.js';
-import { place } from './car.js';
+import { place, spray } from './car.js';
+import { moisture } from './asphalt.js';
 import { road, wrap } from './circuit.js';
 
-const sunDir = V(-0.88, 1, -0.47).normalize();
+const az = road(0).angle + Math.PI / 12;
+const sunDir = V(Math.sin(az), Math.tan(Math.PI / 18), -Math.cos(az)).normalize();
+const sx = V(0, 1, 0).cross(sunDir).normalize(),
+  sy = sunDir.clone().cross(sx).normalize();
 const heroAt = 223;
 const axis = road(heroAt);
 const hero = {
@@ -41,15 +46,16 @@ function portrait(camera) {
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
+const direction = { h: 0, sl: 0, forward: 0 };
 function chase(cam, me, t, shake, race) {
-  const fast = sm(me.v, 32, 72);
+  const fast = sm(me.v, 110 * 0.44704, 65);
   const behind = 8.05 + fast * 0.58;
   // Камера следует движению, оставляя кузов видимым боком в заносе.
   // К геометрии трассы обращаемся только для высоты и границ ограждения.
   let dx = 0,
     dz = 0;
   for (let i = 0; i < 7; i++) {
-    const sample = race.sample(0, t - i * 0.028);
+    const sample = race.sample(0, t - i * 0.028, direction);
     const angle = sample.h + 0.82 * sample.sl * sm(sample.forward, 2, 11);
     dx += Math.sin(angle);
     dz -= Math.cos(angle);
@@ -73,29 +79,37 @@ function chase(cam, me, t, shake, race) {
   cam.position.set(ex + fx, back.y + 2.86 + fast * 0.24 + fy + Math.abs(correction) * 0.36, ez);
   cam.lookAt(me.x + dx * 9 + fx, me.y * 0.38 + front.y * 0.62 + 0.24 + fy, me.z + dz * 9);
   cam.rotateZ(-me.q * 0.51 - me.st * 0.09 + fx * 0.09);
-  cam.fov = Math.max(45 + fast * 7, THREE.MathUtils.radToDeg(2 * Math.atan(0.373 / cam.aspect)));
+  cam.fov = Math.max(50 + fast * 5, THREE.MathUtils.radToDeg(2 * Math.atan(0.373 / cam.aspect)));
   cam.updateProjectionMatrix();
 }
 
 export async function cityView(stage, progress) {
-  const { scene, cam, FX, shot, resize, R } = graphics(stage);
+  const { scene, cam, FX, shot, resize, R, effects, prepareEffects } = graphics(stage, true);
   cam.far = 1850;
   cam.near = 0.11;
   U.sunD.value.copy(sunDir);
-  U.sunC.value.set(5.2, 4.54, 3.8);
-  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.9, 0.74), 7.3);
+  U.sunC.value.set(10, 5.6, 2.7);
+  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.57, 0.29), 11.6);
   sun.castShadow = true;
-  const n = matchMedia('(pointer:coarse)').matches ? 1536 : 2048;
+  const mobile = matchMedia('(pointer:coarse)').matches;
+  const n = Math.min(R.capabilities.maxTextureSize, mobile ? 2048 : 4096);
   sun.shadow.mapSize.set(n, n);
-  sun.shadow.bias = -0.00023;
-  sun.shadow.normalBias = 0.036;
-  sun.shadow.radius = 1.69;
-  Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 40, bottom: -40, near: 1, far: 306 });
+  sun.shadow.bias = -0.00015;
+  sun.shadow.normalBias = 0.042;
+  sun.shadow.radius = 2;
+  Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 28, bottom: -28, near: 1, far: 450 });
   sun.shadow.camera.updateProjectionMatrix();
   const fill = new THREE.PointLight(0xfff0d7, 0, 9);
-  scene.add(sun, sun.target, fill, new THREE.HemisphereLight(0xf7fbff, 0xd7b697, 1.08));
+  // Заполняющий свет включаем только в гараже и у потолочных ламп тоннеля.
+  scene.add(sun, sun.target, fill);
+  const lamps = [0, 1].map(() => {
+    const light = new THREE.SpotLight(new THREE.Color(1, 0.86, 0.66), 0, 58, 0.28, 0.59, 1.58);
+    scene.add(light, light.target);
+    return light;
+  });
   await progress(18, 'Порт Аврора');
-  const world = await harbor(scene);
+  const world = await harbor(scene, R, FX);
+  world.near(cam.position.set(hero.x, hero.y, hero.z));
   await progress(63, 'Городское кольцо');
   // Панорама улицы для лака, стекла и металла. Снимаем один раз до
   // расстановки машин, чтобы не рендерить шесть видов на каждом кадре.
@@ -103,16 +117,47 @@ export async function cityView(stage, progress) {
   const probe = new THREE.CubeCamera(0.11, 1050, target);
   probe.position.set(hero.x, hero.y + 1.35, hero.z);
   sun.target.position.set(hero.x, hero.y + 1, hero.z);
-  sun.position.copy(sun.target.position).addScaledVector(sunDir, 149);
+  sun.position.copy(sun.target.position).addScaledVector(sunDir, 211);
   R.shadowMap.needsUpdate = true;
   probe.update(R, scene);
   const pmrem = new THREE.PMREMGenerator(R);
   const reflection = pmrem.fromCubemap(target.texture).texture;
   pmrem.dispose();
   target.dispose();
-  const collision = impacts(scene, world);
-  const damage = await damageEffects(scene, false);
+  const mirror = planarReflection(R, scene, cam, world.strip);
+  const wetZones = [];
+  for (const [a, b] of [
+    [-80, 130],
+    [164, 257],
+    [1176, 1405],
+  ]) {
+    for (let s = a; s < b; s += 16) {
+      const centre = road(s + 8);
+      wetZones.push(new THREE.Sphere(V(centre.x, centre.y, centre.z), 12.5));
+    }
+  }
+  const frustum = new THREE.Frustum(),
+    vp = new THREE.Matrix4();
+  function visiblePuddles(s) {
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    let nearest = Infinity;
+    for (const pool of wetZones) {
+      const d = pool.center.distanceToSquared(cam.position);
+      if (d < nearest && d < 83 ** 2 && frustum.intersectsSphere(pool)) nearest = d;
+    }
+    world.visibleWater.value = 1 - sm(nearest, 55 ** 2, 83 ** 2);
+    if (!world.visibleWater.value) return;
+    const r = road(s);
+    mirror.planePoint.set(r.x, r.y, r.z);
+    mirror.normal.set(-r.sin * r.slope, 1, r.cos * r.slope).normalize();
+    mirror.prepare();
+    return mirror.render;
+  }
+  const collision = impacts(effects, world);
+  const damage = await damageEffects(effects, false);
   const ghost = createGhost(scene, null, cam);
+  const trail = spray(effects, moisture),
+    noLandings = [];
   let cars = [];
   async function select(id) {
     const models = await Promise.all(grid(id).map(getModel));
@@ -129,10 +174,35 @@ export async function cityView(stage, progress) {
     cars.forEach((car, i) => FX.MX.u.bounds.value[i].copy(car.bounds));
   }
   await progress(78, 'Гараж');
-  FX.VO.u.dk0.value = 9000;
-  FX.VO.u.dk1.value = 9200;
-  for (const dir of FX.lamps.ld.value) dir.set(0, 0, -1, 0.962);
-  const temp = V(0, 0, 0);
+  const temp = V(0, 0, 0),
+    origin = V(0, 0, 0),
+    beam = V(0, 0, 0);
+  function headlights(tunnel) {
+    const { lp, ld } = FX.lamps;
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i],
+        matrix = car.root.matrix;
+      for (let j = 0; j < 2; j++) {
+        const side = j ? 1 : -1,
+          k = i * 2 + j;
+        origin
+          .set(side * car.bounds.x * 0.63, car.vehicle === 10 ? 0.35 : 0.58, -car.bounds.y + 0.18)
+          .applyMatrix4(matrix);
+        beam.set(side * 0.072, -0.054, -1).transformDirection(matrix);
+        const intensity = car.root.visible
+          ? (1 - sm(origin.distanceToSquared(cam.position), 55 ** 2, 84 ** 2)) * (i ? 1.26 : 2.4)
+          : 0;
+        lp.value[k].set(origin.x, origin.y, origin.z, intensity);
+        ld.value[k].set(beam.x, beam.y, beam.z, 0.97);
+        if (!i) {
+          const spot = lamps[j];
+          spot.intensity = 108 + 175 * tunnel;
+          spot.position.copy(origin);
+          spot.target.position.copy(origin).addScaledVector(beam, 20);
+        }
+      }
+    }
+  }
   function picture(race, dt) {
     const t = race?.time || 0;
     const me = race?.cars[0] ?? hero;
@@ -146,9 +216,7 @@ export async function cityView(stage, progress) {
         place(car, p);
         car.root.visible =
           !i ||
-          (!!race &&
-            race.times[i] === null &&
-            temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
+          (!!race && race.times[i] === null && temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
       }
       if (!race) portrait(cam);
       else chase(cam, current, when, shake, race);
@@ -160,7 +228,9 @@ export async function cityView(stage, progress) {
     pose(t);
     FX.wheelMotion(cars, dt);
     ghost(race);
-    world.near(cam.position);
+    trail.o.visible =
+      !!race &&
+      trail.set(race.sample, cars.length, t, cam.position, mobile ? 0.39 : 0.77, noLandings, race.grid) > 0;
     U.time.value = t;
     cars.forEach((car, i) => {
       const inv = U.cars.value[i];
@@ -169,30 +239,40 @@ export async function cityView(stage, progress) {
     });
     const pos = wrap(me.s);
     const tunnel = sm(pos, 584, 600) * (1 - sm(pos, 711, 737));
-    fill.intensity = !race ? 36 : tunnel * 26;
+    headlights(tunnel);
+    fill.intensity = !race ? 22 : tunnel * 13;
     fill.position.set(me.x + (race ? 0 : 1.75), me.y + 2.72, me.z - 2.55);
     const target = road(me.s + (race ? 23 : 0), me.d);
     sun.target.position.set(target.x, target.y + 4, target.z);
-    const snap = 104 / n;
-    sun.target.position.divideScalar(snap).round().multiplyScalar(snap);
-    sun.position.copy(sun.target.position).addScaledVector(sunDir, 149);
+    // Сдвиг камеры тени на целое число текселей в координатах солнца.
+    const u = 150 / n,
+      v = 56 / n,
+      p = sun.target.position;
+    const a = p.dot(sx),
+      b = p.dot(sy);
+    p.addScaledVector(sx, Math.round(a / u) * u - a).addScaledVector(sy, Math.round(b / v) * v - b);
+    sun.position.copy(p).addScaledVector(sunDir, 211);
     sun.target.updateMatrixWorld();
     sun.updateMatrixWorld();
     FX.FN.u.seed.value = Math.round(t * 60) % 997;
-    FX.FN.u.ex.value = (race ? 0.67 : 0.72) * (1 + 0.52 * tunnel);
+    FX.FN.u.ex.value = (race ? 0.76 : 0.82) * (1 + 0.42 * tunnel);
     FX.MB.u.amt.value = race ? 0.0065 / Math.max(0.001, dt) : 0;
     FX.VO.u.gy.value = me.gy;
     FX.MX.u.me.value.set(me.x, me.gy, me.z);
-    shot(sun);
+    const reflect = visiblePuddles(me.s);
+    sun.shadow.updateMatrices(sun);
+    world.near(cam.position, frustum, reflect ? mirror.frustum : null, sun.shadow.getFrustum());
+    shot(sun, reflect);
+    if (race) prepareEffects();
   }
   return {
     select,
     menu() {
-      resize(2410000);
+      resize(2410000, mirror.target);
       picture(null, 1 / 60);
     },
     render(race, dt, budget) {
-      resize(budget);
+      resize(budget, mirror.target);
       picture(race, Math.max(1 / 120, dt));
     },
   };

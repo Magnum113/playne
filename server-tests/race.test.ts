@@ -11,6 +11,8 @@ import {
   CITY_MANUAL,
   SNOW_SUSPENSION,
   CITY_SUSPENSION,
+  SNOW_CONTACT,
+  CITY_CONTACT,
   ghostTrack,
 } from "../rally/src/replay.js";
 
@@ -28,6 +30,8 @@ it("ограничивает адрес возврата на трассу по�
     "/race/?mode=snow",
     "/race/?mode=snow&view=history",
     ghost.replace("?", "?mode=snow&"),
+    ghost.replace("ghost", "challenge"),
+    ghost.replace("ghost", "mode=snow&challenge"),
   ])
     expect(safeReturn(path)).toBe(path);
   expect(safeReturn("/race/?mode=snow&view=//example.org")).toBe("/account/");
@@ -37,6 +41,10 @@ it("ограничивает адрес возврата на трассу по�
   expect(safeReturn("/race/?ghost=abc")).toBe("/account/");
   expect(safeReturn("/race/?return=//example.org")).toBe("/account/");
   expect(safeReturn("/race/?claim=abc")).toBe("/account/");
+  expect(safeReturn("/race/?challenge=abc")).toBe("/account/");
+  expect(safeReturn(ghost.replace("ghost", "challenge") + "&next=evil")).toBe(
+    "/account/",
+  );
 });
 
 (database ? describe : describe.skip)(
@@ -146,6 +154,79 @@ it("ограничивает адрес возврата на трассу по�
       await pool?.end();
       await admin?.query("DROP SCHEMA " + schema + " CASCADE");
       await admin?.end();
+    });
+
+    it("открывает по ссылке только выбранный финиш, в том числе после смены рекорда", async () => {
+      const browser = await guest();
+      const id = await start(browser);
+      const create = "/api/race/" + id + "/challenge";
+      const read = "/api/race/challenges/";
+      const outsider = await login(await guest(), "Rival");
+      expect((await post(browser, create)).statusCode).toBe(404);
+      expect((await finish(browser, id, slower)).statusCode).toBe(200);
+      expect((await post(outsider, create)).statusCode).toBe(404);
+      expect((await get("", read + id)).statusCode).toBe(404);
+      const first = await post(browser, create);
+      expect(first.statusCode).toBe(200);
+      const { token, expiresAt } = first.json();
+      expect(token).toBeTruthy();
+      expect(token).not.toBe(id);
+      expect(Date.parse(expiresAt)).toBeGreaterThan(Date.now());
+      const replay = await get("", read + token);
+      expect(replay.headers["cache-control"]).toContain("no-store");
+      expect(replay.json()).toEqual({
+        nickname: "Гость",
+        ms: 61140,
+        vehicle: 0,
+        version: VERSION,
+        frames: expect.any(String),
+      });
+      expect((await get("", "/api/race/" + id + "/ghost")).statusCode).toBe(
+        404,
+      );
+      const owner = await login(browser, "Pilot", id);
+      expect((await post(browser, create)).statusCode).toBe(404);
+      expect((await post(outsider, create)).statusCode).toBe(404);
+      expect((await post(owner, create)).json()).toMatchObject({
+        token,
+        expiresAt: null,
+      });
+      const next = await start(owner);
+      expect((await finish(owner, next, recording)).json().best.id).toBe(next);
+      expect(
+        (await get(outsider, "/api/race/" + id + "/ghost")).statusCode,
+      ).toBe(404);
+      expect((await get("", read + token)).json()).toEqual({
+        ...replay.json(),
+        nickname: (await get(owner, "/api/race/leaderboard")).json().nickname,
+      });
+      expect((await get("", read + next)).statusCode).toBe(404);
+      expect((await get("", read + "invalid")).statusCode).toBe(404);
+      expect(
+        (await post(outsider, "/api/race/" + next + "/challenge")).statusCode,
+      ).toBe(404);
+      await pool.query(
+        "DELETE FROM playne_users WHERE id=(SELECT owner_id FROM playne_race_runs WHERE id=$1)",
+        [id],
+      );
+      expect((await get("", read + token)).statusCode).toBe(404);
+    });
+
+    it("закрывает гостевой вызов через сутки даже до фоновой очистки", async () => {
+      const b = await guest(),
+        id = await start(b);
+      await finish(b, id, recording);
+      const path = "/api/race/" + id + "/challenge";
+      const { token } = (await post(b, path)).json();
+      expect(token).toBeTruthy();
+      await pool.query(
+        "UPDATE playne_race_runs SET started_at=now()-interval '25 hours' WHERE id=$1",
+        [id],
+      );
+      expect((await get("", "/api/race/challenges/" + token)).statusCode).toBe(
+        404,
+      );
+      expect((await post(b, path)).statusCode).toBe(404);
     });
 
     it("требует текущую версию, источник, браузер, время и подтверждённый финиш", async () => {
@@ -322,11 +403,14 @@ it("ограничивает адрес возврата на трассу по�
       });
     });
 
-    it("восстанавливает новый гостевой заезд после входа и отдаёт физику кузова призраку", async () => {
-      for (const [mode, version, vehicle, ms, older] of [
-        ["port", CITY_SUSPENSION, 1, 92627, CITY_MANUAL],
-        ["snow", SNOW_SUSPENSION, 5, 55448, SNOW_MANUAL],
-      ] as const) {
+    it.each([
+      ["port", CITY_SUSPENSION, 1, 92627, CITY_MANUAL],
+      ["snow", SNOW_SUSPENSION, 5, 55448, SNOW_MANUAL],
+      ["port", CITY_CONTACT, 1, 92627, CITY_MANUAL],
+      ["snow", SNOW_CONTACT, 5, 55448, SNOW_MANUAL],
+    ] as const)(
+      "сохраняет заезд %s v%i после входа и открывает вызов с физикой кузова",
+      async (mode, version, vehicle, ms, older) => {
         const path = "/api/race/leaderboard?version=" + version;
         const browser = await guest();
         const id = await start(browser, true, { version, vehicle });
@@ -339,7 +423,7 @@ it("ограничивает адрес возврата на трассу по�
           version,
           ms: 1,
           vehicle: 10,
-          recording: read(mode + "-v" + version),
+          recording: read(mode === "snow" ? "snow-v5" : "port-v6"),
         });
         expect(run.json()).toMatchObject({
           version,
@@ -350,7 +434,7 @@ it("ограничивает адрес возврата на трассу по�
         });
         const replay = "/api/race/" + id + "/ghost";
         expect((await get("", replay)).statusCode).toBe(404);
-        const snow = version === SNOW_SUSPENSION;
+        const snow = mode === "snow";
         const signed = await login(browser, "Pilot" + version, id, snow);
         const board = (await get(signed, path)).json();
         expect(board.best).toMatchObject({
@@ -360,6 +444,11 @@ it("ограничивает адрес возврата на трассу по�
           rank: 1,
           mine: true,
         });
+        const { token } = (
+          await post(signed, "/api/race/" + id + "/challenge")
+        ).json();
+        const incoming = await get("", "/api/race/challenges/" + token);
+        expect(incoming.json()).toMatchObject({ vehicle, version, ms });
         const earlier = await start(signed, true, { version: older, vehicle });
         const previous = await post(
           signed,
@@ -396,8 +485,8 @@ it("ограничивает адрес возврата на трассу по�
           expect(at(5.3).buttons & 16).toBe(16);
           expect(at(ms / 1000).sideR).toBeGreaterThan(0.1);
         }
-      }
-    });
+      },
+    );
 
     it("проверяет модель на старте и разделяет лучшие времена и повторы двух трасс", async () => {
       const b = await guest();

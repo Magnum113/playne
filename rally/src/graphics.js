@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { chain } from './fx.js';
 
 // Один WebGL-контекст и одна цепочка обработки для выбранной трассы.
-export function graphics(stage) {
+export function graphics(stage, city = false) {
   const R = new THREE.WebGLRenderer({ canvas: stage, antialias: false, powerPreference: 'high-performance' });
   if (!R.extensions.has('EXT_color_buffer_float') && !R.extensions.has('EXT_color_buffer_half_float'))
     throw new Error('float framebuffer');
@@ -15,7 +15,16 @@ export function graphics(stage) {
     FH = 1;
   const scene = new THREE.Scene(),
     cam = new THREE.PerspectiveCamera(50, 1, 0.15, 14000);
-  const FX = chain(R, FW, FH);
+  const FX = chain(R, FW, FH, scene, cam, city);
+  const effects = new THREE.Group();
+  scene.add(effects);
+  let warmed = false;
+  function prepareEffects() {
+    if (warmed) return;
+    // Пускаем сборку скрытых материалов на стартовой решётке.
+    R.compile(effects, cam, scene);
+    warmed = true;
+  }
   function resize(budget, mirrorTarget) {
     const ratio = Math.min(devicePixelRatio, Math.sqrt(budget / (innerWidth * innerHeight)));
     const w = Math.max(2, Math.round(innerWidth * ratio)),
@@ -47,5 +56,5 @@ export function graphics(stage) {
     FX.draw();
   }
 
-  return { R, FX, scene, cam, resize, shot };
+  return { R, FX, scene, cam, resize, shot, effects, prepareEffects };
 }

@@ -140,11 +140,13 @@ export function place(c, p) {
     else w.rotation.z = 0;
   }
   c.update?.(p);
-  c.root.updateMatrixWorld(true);
+  // matrix задаётся вручную. Потомки обновятся при отрисовке текущей
+  // позы, предыдущая нужна только для размытия в движении.
+  c.root.matrixWorldNeedsUpdate = true;
 }
 // ---------------------------------------------------------------- snow from the wheels
-export function spray(scene) {
-  const N = 16000,
+export function spray(scene, moisture) {
+  const N = moisture ? 12000 : 16000,
     g = new THREE.InstancedBufferGeometry(),
     q = new THREE.PlaneGeometry(1, 1);
   g.index = q.index;
@@ -153,6 +155,7 @@ export function spray(scene) {
   const A = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4),
     B = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4),
     C = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
+  for (const attr of [A, B, C]) attr.setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('a', A);
   g.setAttribute('b', B);
   g.setAttribute('c', C);
@@ -171,6 +174,21 @@ export function spray(scene) {
         'attribute vec4 a, b; attribute vec3 c; varying vec2 vU; varying vec4 vB; varying vec3 vW; void main() { vU = uv; vB = b; vec4 p = viewMatrix * vec4(a.xyz, 1.0); vec2 q = position.xy; if (b.w > 0.5 && b.w < 1.5) { vec3 v = (viewMatrix * vec4(c, 0.0)).xyz; vec2 d = v.xy; float l = length(d); d = l > 0.01 ? d / l : vec2(1.0, 0.0); q = d * q.x * (1.0 + min(l * 0.25, 2.2)) + vec2(-d.y, d.x) * q.y; } else { float k = cos(b.y), s = sin(b.y); q = mat2(k, s, -s, k) * q; } p.xy += q * a.w; vW = a.xyz; gl_Position = projectionMatrix * p; }',
       fragmentShader: `varying vec2 vU; varying vec4 vB; varying vec3 vW; uniform vec3 sunD, sunC, lampP, lampD; uniform float dim, lampK; float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
     void main() { vec2 q = vU * 2.0 - 1.0; float r = length(q); vec3 v = normalize(vW - cameraPosition); float back = pow(max(dot(v, sunD), 0.0), 5.0); vec3 amb = vec3(0.60, 0.70, 0.86) * dim, su = vec3(3.2, 2.7, 2.3) * dim; vec3 lr = vW - lampP; float ld = length(lr); vec3 lamp = vec3(1.0, 0.86, 0.66) * lampK * smoothstep(0.86, 0.97, dot(lr / ld, lampD)) / (1.0 + 0.05 * ld * ld);
+      #ifdef ROAD_SPRAY
+        float water=step(.0,vB.z);
+        vec3 base=mix(vec3(.24,.17,.12),vec3(.66,.83,1.08),water);
+        vec3 scatter=vec3(1.44,.95,.53)*back;
+        float fall=1.-smoothstep(.22,1.,r);
+        if(vB.w<.5) {
+          float turbulence=vn(vU*5.+abs(vB.z)*23.);
+          float grains=vn(vU*36.+abs(vB.z)*63.);
+          float a=fall*vB.x*smoothstep(.22,.81,turbulence+grains*.42);
+          gl_FragColor=vec4(base+scatter,a*(.29+grains));return;
+        }
+        float glint=vB.w<1.5?water:0.;
+        gl_FragColor=vec4(base*(.52+2.41*glint)+scatter*(.34+glint),fall*vB.x);
+        return;
+      #endif
       if (vB.w > 1.5) { float e = 0.80 + 0.25 * vn(vU * 4.0 + vB.z * 19.0); float a = smoothstep(e, e - 0.18, r); vec3 nn = normalize(vec3(q, sqrt(max(1.0 - r * r, 0.05)))); float up = 0.5 + 0.5 * nn.y, rim = pow(r, 3.0) * back; gl_FragColor = vec4((amb * (0.45 + 0.9 * up) + su * (0.10 + rim) + lamp) * (0.75 + 0.4 * vn(vU * 9.0 + vB.z)), a * vB.x); return; }
       if (vB.w > 0.5) { float a = smoothstep(1.0, 0.45, r) * vB.x; gl_FragColor = vec4(amb * 1.25 + su * (0.12 + 0.9 * back) + lamp, a); return; }
       float body = vn(vU * 2.6 + vB.z * 31.0) * 0.6 + vn(vU * 6.0 + vB.z * 17.0) * 0.4, grain = smoothstep(0.52, 0.86, vn(vU * 34.0 + vB.z * 7.0) * 0.65 + 0.35 * vn(vU * 71.0 + vB.z * 3.0)), a = smoothstep(1.0, 0.30, r + (body - 0.5) * 1.3) * smoothstep(0.32, 0.70, body + 0.15 * (1.0 - r)); a *= (0.16 + 1.25 * grain) * vB.x; gl_FragColor = vec4(amb * (0.85 + 0.6 * body) + su * (0.12 + 0.85 * back) * (0.4 + 0.9 * body) + lamp, clamp(a, 0.0, 1.0)); }`,
@@ -178,83 +196,99 @@ export function spray(scene) {
     o = new THREE.Mesh(g, m);
   o.frustumCulled = false;
   o.renderOrder = 10;
+  if (moisture) m.defines.ROAD_SPRAY = 1;
   scene.add(o);
   const p = V(0, 0, 0);
-  const source = {
+  const touched = ['touchRR', 'touchRL', 'touchFR', 'touchFL'];
+  const floors = ['floorRR', 'floorRL', 'floorFR', 'floorFL'];
+  const sources = floors.map((floor, i) => ({
     x: 0,
     z: 0,
     v: 0,
     sl: 0,
     h: 0,
     air: 0,
-    floorFL: 0,
-    floorFR: 0,
-    floorRL: 0,
-    floorRR: 0,
-    touchFL: 0,
-    touchFR: 0,
-    touchRL: 0,
-    touchRR: 0,
-  };
-  const touched = ['touchRR', 'touchRL', 'touchFR', 'touchFL'];
-  const floors = ['floorRR', 'floorRL', 'floorFR', 'floorFL'];
+    ...(moisture ? { s: 0, d: 0, offAngle: 0, rub: 0, st: 0 } : {}),
+    [floor]: 0,
+    [touched[i]]: 0,
+  }));
+  const pool = [],
+    L = [];
+  const jobs = moisture
+    ? [
+        [0, 157, 0.54],
+        [1, 570, 0.46],
+        [2, 34, 0.39],
+      ]
+    : [
+        [0, 330, 0.85],
+        [1, 1150, 0.6],
+        [2, 120, 0.62],
+      ];
+  const clouds = Array.from({ length: 4 }, () => []);
+  const spare = [];
+  let previousRace,
+    previousTime = -1;
   // race(i, t) = car i at second t; lands = [[second, car, how hard], ...]; k = share of the flakes (1 = film)
   return {
     o,
     m,
     set(race, cars, t, cam, k, lands, grid) {
-      const L = [];
-      const put = (c, id, r, a, life, kind, x0, y0, z0, vx, vy, vz, size, al) => {
+      L.length = 0;
+      if (previousRace !== race || t < previousTime) {
+        for (const cloud of clouds) while (cloud.length) spare.push(cloud.pop());
+        previousRace = race;
+        previousTime = -1;
+      }
+      const put = (c, angle, spin, seed, a, kind, x0, y0, z0, vx, vy, vz, size, al) => {
         const drag = kind === 0 ? 3.4 : kind === 1 ? 1.3 : 0.5,
           gr = kind === 0 ? 1.9 : 9.8,
-          q = (1 - Math.exp(-drag * a)) / drag;
+          e = Math.exp(-drag * a),
+          q = (1 - e) / drag;
         p.set(x0 + vx * q, y0 + vy * q - 0.5 * gr * a * a, z0 + vz * q);
         if (p.y < y0 - 0.12) return;
-        const e = Math.exp(-drag * a);
         const d2 = p.distanceToSquared(cam);
         if (d2 < 2.2) return;
-        L.push([
-          d2,
-          p.x,
-          p.y,
-          p.z,
-          size,
-          al,
-          r(7) * 6.28 + a * (kind === 2 ? 14 : 2) * (r(8) - 0.5),
-          r(5),
-          kind,
-          vx * e - c.vx * 0.85,
-          vy * e - gr * a,
-          vz * e - c.vz * 0.85,
-        ]);
+        const row = (pool[L.length] ??= new Float64Array(12));
+        row[0] = d2;
+        row[1] = p.x;
+        row[2] = p.y;
+        row[3] = p.z;
+        row[4] = size;
+        row[5] = al;
+        row[6] = angle + a * spin;
+        row[7] = seed;
+        row[8] = kind;
+        row[9] = vx * e - c.vx * 0.85;
+        row[10] = vy * e - gr * a;
+        row[11] = vz * e - c.vz * 0.85;
+        L.push(row);
       };
       for (let ci = 0; ci < cars; ci++) {
         const now = race(ci, t);
         const [front, back, ft, rt] = axles[grid[ci]];
-        if (!now || now.z > cam.z + 6) continue;
+        if (!now || (moisture ? (now.x - cam.x) ** 2 + (now.z - cam.z) ** 2 > 65 ** 2 : now.z > cam.z + 6))
+          continue;
         const far = Math.max(1, Math.hypot(now.x - cam.x, now.z - cam.z) / 14),
           cv = { vx: Math.sin(now.h) * now.v, vz: -Math.cos(now.h) * now.v };
-        const jobs = [
-          [0, 330 / far, 0.85],
-          [1, 1150 / far, 0.6],
-          [2, 120 / far, 0.62],
-        ];
+        const cloud = clouds[ci];
+        // Начальные условия каждой частицы вычисляем один раз в момент
+        // отрыва от колеса. При смене расстояния до соперника уже поднятый
+        // снег не прыгает между разными точками его траектории.
         for (let w = 0; w < 4; w++)
           for (const [kind, rate0, life] of jobs) {
-            const rate = rate0 * k * (w < 2 ? 1 : 0.45),
-              i1 = Math.floor(t * rate),
-              n = Math.floor(life * rate);
-            for (let i = i1 - n; i <= i1; i++) {
+            const rate = rate0 * k * (w < 2 ? 1 : 0.45);
+            const first = Math.max(0, Math.floor(Math.max(previousTime, t - life) * rate));
+            for (let i = first; i <= t * rate; i++) {
               const id = i * 7 + w * 3 + ci * 1009 + kind * 511,
                 r = (q) => hash(id * 1.37 + q * 17.7),
-                tb = (i + 0.3 * r(9)) / rate,
-                a = t - tb;
-              if (a < 0 || a > life) continue;
-              const q = race(ci, tb, source);
+                tb = (i + 0.3 * r(9)) / rate;
+              if (tb <= previousTime || tb > t || (far > 1 && r(10) * far > 1)) continue;
+              const q = race(ci, tb, sources[w]);
               if (q.v < 1 || q.air > 0.02 || q[touched[w]] < 0.5) continue;
               const s = -q.z,
                 ice = s > LAKE.a && s < LAKE.b;
-              if (ice && r(12) > 0.35) continue;
+              if (!moisture && ice && r(12) > 0.35) continue;
               const rear = w < 2,
                 h = q.h,
                 sx = (w % 2 ? -1 : 1) * (rear ? rt : ft) + (r(1) - 0.5) * 0.24,
@@ -266,8 +300,7 @@ export function spray(scene) {
                 slide = Math.min(1, Math.abs(q.sl) * 7),
                 x0 = q.x + fx * -sz + rx * sx,
                 z0 = q.z + fz * -sz + rz * sx,
-                y0 = q[floors[w]] - 0.02,
-                f = a / life;
+                y0 = q[floors[w]] + 0.02;
               const fwd =
                   q.v *
                   (kind === 0 ? 0.62 + 0.22 * r(2) : kind === 1 ? 0.5 + 0.32 * r(2) : 0.45 + 0.35 * r(2)),
@@ -282,32 +315,89 @@ export function spray(scene) {
                   (w % 2 ? -1 : 1) * 0.8 -
                   Math.sign(q.sl) * slide * 8 * r(5);
 
-              put(
-                cv,
-                id,
-                r,
-                a,
-                life,
-                kind,
-                x0,
-                y0 + 0.04,
-                z0,
-                fx * fwd + rx * sd,
-                up,
-                fz * fwd + rz * sd,
+              let water = 0,
+                force = 1;
+              if (moisture) {
+                // Контакт шины при повёрнутом кузове, в координатах покрытия.
+                const c = Math.cos(q.offAngle),
+                  s = Math.sin(q.offAngle);
+                const d = q.d + sx * c - sz * s;
+                water = moisture(q.s - sz * c - sx * s, d);
+                const shoulder = clamp((Math.abs(d) - 6.3) * 0.84);
+                const splash = water * 0.94 + shoulder * 0.34 + q.rub * 2.8;
+                force =
+                  clamp(q.v / 21) *
+                  clamp(splash * (0.88 + 0.67 * slide + Math.abs(q.st) * 0.44) + 0.026 + 0.1 * slide);
+                if (r(14) > force || (kind === 2 && !shoulder && water < 0.3)) continue;
+              }
+              const flake = spare.pop() ?? {};
+              flake.birth = tb;
+              flake.life = life;
+              flake.kind = kind;
+              flake.angle = r(7) * 6.28;
+              flake.spin = (kind === 2 ? 14 : 2) * (r(8) - 0.5);
+              flake.seed = r(5);
+              flake.x = x0;
+              flake.y = y0;
+              flake.z = z0;
+              flake.vx = fx * fwd + rx * sd;
+              flake.vy = up;
+              flake.vz = fz * fwd + rz * sd;
+              flake.growth = kind === 0 ? (rear ? 1 : 0.7) * Math.sqrt(far) : 0;
+              flake.size =
                 kind === 0
-                  ? (0.14 + 1.05 * f + 0.14 * r(6)) * (rear ? 1 : 0.7) * Math.sqrt(far)
+                  ? (0.14 + 0.14 * r(6)) * flake.growth
                   : kind === 1
                     ? (0.012 + 0.034 * r(6) ** 3) * Math.min(2.4, far)
-                    : (0.018 + 0.075 * r(6) ** 4) * Math.min(2, far),
-                kind === 0
-                  ? Math.min(1, a / 0.03) * (1 - f) ** 1.2 * (rear ? 0.62 : 0.25) * (0.5 + 0.8 * r(8))
-                  : kind === 1
-                    ? 0.95 * (1 - f ** 4)
-                    : 1,
-              );
+                    : (0.018 + 0.075 * r(6) ** 4) * Math.min(2, far);
+              flake.opacity = (rear ? 0.62 : 0.25) * (0.5 + 0.8 * r(8));
+              if (moisture) {
+                flake.seed = (0.01 + flake.seed) * (water > 0.18 ? 1 : -1);
+                const fan = (w % 2 ? -1 : 1) * water * (0.62 + r(16) * 1.41);
+                flake.vx += rx * fan;
+                flake.vz += rz * fan;
+                flake.vy *= 0.46 + 0.52 * force;
+                flake.growth *= 0.53 + 0.63 * water;
+                flake.size *= kind === 2 ? 0.65 : kind === 0 ? 0.73 + 0.78 * water : 0.84 + 0.44 * water;
+                flake.opacity =
+                  (kind === 0 ? 0.32 + 0.29 * water : kind === 1 ? 0.91 : 0.54) * (0.76 + 0.24 * force);
+              }
+              cloud.push(flake);
             }
           }
+        let live = 0;
+        for (const flake of cloud) {
+          const a = t - flake.birth;
+          if (a > flake.life) {
+            spare.push(flake);
+            continue;
+          }
+          cloud[live++] = flake;
+          const f = a / flake.life;
+          const opacity =
+            flake.kind === 0
+              ? Math.min(1, a / 0.03) * (1 - f) ** 1.2 * flake.opacity
+              : flake.kind === 1
+                ? 0.95 * (1 - f ** 4)
+                : 1;
+          put(
+            cv,
+            flake.angle,
+            flake.spin,
+            flake.seed,
+            a,
+            flake.kind,
+            flake.x,
+            flake.y,
+            flake.z,
+            flake.vx,
+            flake.vy,
+            flake.vz,
+            flake.size + 1.05 * f * flake.growth,
+            moisture && flake.kind !== 0 ? opacity * flake.opacity : opacity,
+          );
+        }
+        cloud.length = live;
         for (const [tl, cl, hard] of lands) {
           const a = t - tl;
           if (cl !== ci || a < 0 || a > 1.1) continue;
@@ -328,10 +418,10 @@ export function spray(scene) {
               f = a / life;
             put(
               cv,
-              id,
-              r,
+              r(7) * 6.28,
+              (kind === 2 ? 14 : 2) * (r(8) - 0.5),
+              r(5),
               a,
-              life,
               kind,
               q.x - fx * sz + Math.cos(q.h) * sx,
               q.gy + 0.03,
@@ -345,6 +435,7 @@ export function spray(scene) {
           }
         }
       }
+      previousTime = t;
       L.sort((a, b) => b[0] - a[0]);
       const n = Math.min(N, L.length),
         off = L.length - n;
@@ -355,7 +446,12 @@ export function spray(scene) {
         C.setXYZ(i, e[9], e[10], e[11]);
       }
       g.instanceCount = n;
-      A.needsUpdate = B.needsUpdate = C.needsUpdate = true;
+      if (n)
+        for (const attr of [A, B, C]) {
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(0, n * attr.itemSize);
+          attr.needsUpdate = true;
+        }
       return n;
     },
   };

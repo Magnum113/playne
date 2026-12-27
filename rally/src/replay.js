@@ -12,14 +12,21 @@ export const SNOW_MANUAL = 3;
 export const CITY_MANUAL = 4;
 export const SNOW_SUSPENSION = 5;
 export const CITY_SUSPENSION = 6;
-export const versions = [VERSION, CITY_VERSION, SNOW_MANUAL, CITY_MANUAL, SNOW_SUSPENSION, CITY_SUSPENSION];
+export const SNOW_CONTACT = 7;
+export const CITY_CONTACT = 8;
+export const versions = [
+  VERSION,
+  CITY_VERSION,
+  SNOW_MANUAL,
+  CITY_MANUAL,
+  SNOW_SUSPENSION,
+  CITY_SUSPENSION,
+  SNOW_CONTACT,
+  CITY_CONTACT,
+];
 export const editions = (version) => versions.filter((v) => v <= version && v % 2 === version % 2);
 export const legacy = (version) =>
-  version === SNOW_MANUAL || version === SNOW_SUSPENSION
-    ? VERSION
-    : version === CITY_MANUAL || version === CITY_SUSPENSION
-      ? CITY_VERSION
-      : version;
+  versions.includes(version) ? (version % 2 ? VERSION : CITY_VERSION) : version;
 export { HZ };
 export const MAX_TICKS = HZ * 300;
 const BUTTONS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -75,7 +82,11 @@ export async function verifyRun(recording, yieldThread, version = VERSION, vehic
       ? new Race(vehicle)
       : version === CITY_VERSION
         ? new CityRace(vehicle)
-        : new ManualRace(legacy(version) === CITY_VERSION, vehicle, version >= SNOW_SUSPENSION);
+        : new ManualRace(
+            legacy(version) === CITY_VERSION,
+            vehicle,
+            version >= SNOW_CONTACT ? 'contact' : version >= SNOW_SUSPENSION ? 'suspension' : 'manual',
+          );
   const fields = frameFields(version);
   const data = new Float32Array((Math.ceil(recording.length / INTERVAL) + 1) * (fields.length + 1));
   let index = 0;

@@ -112,6 +112,18 @@ export function createVehicle(model, override, winter = false, reflection) {
       }
       if (name === 'lens') m.depthWrite = false;
       if (name === 'glass') m.envMapIntensity = 1.28;
+      if (!winter && reflection) {
+        if (name === 'paint' || name === 'livery') {
+          m.roughness = 0.25;
+          m.clearcoat = 1;
+          m.clearcoatRoughness = 0.095;
+        } else if (name === 'tyre') m.roughness = 0.9;
+        else if (name === 'glass') m.roughness = 0.05;
+        else if (name === 'alloy' || name === 'hardware') {
+          m.metalness = 1;
+          m.roughness = 0.2;
+        }
+      }
       if (reflection && ['glass', 'alloy', 'paint', 'livery', 'trim', 'black', 'lens'].includes(name)) {
         m.envMap = reflection;
         m.envMapIntensity = name === 'glass' ? 1.13 : 0.93;

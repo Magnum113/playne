@@ -82,14 +82,13 @@ function driver(input) {
 }
 
 export class ManualRace extends Race {
-  constructor(city, vehicle = city ? 1 : 0, current = true) {
+  constructor(city, vehicle = city ? 1 : 0, profile = 'contact') {
     super(
       vehicle,
-      Array.from({ length: 4 }, (_, i) =>
-        spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i)),
-      ),
+      Array.from({ length: 4 }, (_, i) => spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i))),
     );
     this.city = city;
+    this.profile = profile;
     this.grid = city ? grid(vehicle) : [vehicle, 0, 0, 0];
     this.broken = new Set();
     this.lapTime = null;
@@ -112,9 +111,14 @@ export class ManualRace extends Race {
         point,
       );
     });
-    if (current) {
+    if (profile !== 'manual') {
       this.rigs = this.cars.map((c, i) => {
-        const rig = suspensionRig(this.grid[i], this.physics.bodies[i].getMass(), city);
+        const rig = suspensionRig(
+          this.grid[i],
+          this.physics.bodies[i].getMass(),
+          city,
+          profile === 'contact',
+        );
         rig.reset(c);
         clearPanels(c);
         this.hist[i].forEach((h) => Object.assign(h, c));
@@ -251,7 +255,16 @@ export class ManualRace extends Race {
       const c = this.cars[i];
       c.cooldown = Math.max(0, c.cooldown - DT);
       const command = i ? computer(this, i) : driver(input);
-      traction(bodies[i], c, this.grid[i], command, this.city, contactGrip(c, this.city), c.air > 0.02);
+      traction(
+        bodies[i],
+        c,
+        this.grid[i],
+        command,
+        this.city,
+        contactGrip(c, this.city),
+        c.air > 0.02,
+        this.profile === 'contact',
+      );
     }
     world.step(DT, 6, 3);
     for (let i = 0; i < 4; i++) {
@@ -267,9 +280,7 @@ export class ManualRace extends Race {
         if (c.hit > 2) this.hits.push([(this.frame + 1) * DT, i, c.hit, true]);
       }
       c.skid =
-        c.v > 6 && (!this.rigs || c.air < 0.03)
-          ? clamp(Math.max(c.lock, (Math.abs(c.sl) - 0.072) * 4.3))
-          : 0;
+        c.v > 6 && (!this.rigs || c.air < 0.03) ? clamp(Math.max(c.lock, (Math.abs(c.sl) - 0.072) * 4.3)) : 0;
       const crossing = (s) => (this.frame + (s - before) / (c.s - before)) * DT;
       if (this.city && !i && this.lapTime === null && before < LAP && c.s >= LAP)
         this.lapTime = crossing(LAP);
@@ -297,7 +308,7 @@ export class ManualRace extends Race {
   }
   results() {
     if (!this.done) return null;
-    const sim = new ManualRace(this.city, this.vehicle, !!this.rigs);
+    const sim = new ManualRace(this.city, this.vehicle, this.profile);
     sim.cars.forEach((c, i) => Object.assign(c, this.cars[i]));
     Object.assign(sim, { times: [...this.times], frame: this.frame, broken: new Set(this.broken) });
     for (let i = 0; i < 4; i++) sim.sync(i);

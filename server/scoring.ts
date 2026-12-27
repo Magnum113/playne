@@ -415,7 +415,7 @@ export function safeReturn(value: unknown) {
     value === "/race/?mode=snow&view=history") return value;
   if (
     typeof value === "string" &&
-    /^\/race\/\?(?:mode=snow&)?(?:claim|ghost)=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
+    /^\/race\/\?(?:mode=snow&)?(?:claim|ghost|challenge)=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
   ) return value;
   if (
     typeof value !== "string" ||

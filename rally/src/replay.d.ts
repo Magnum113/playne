@@ -4,6 +4,8 @@ export const SNOW_MANUAL: number;
 export const CITY_MANUAL: number;
 export const SNOW_SUSPENSION: number;
 export const CITY_SUSPENSION: number;
+export const SNOW_CONTACT: number;
+export const CITY_CONTACT: number;
 export function editions(version: number): number[];
 export const versions: number[];
 export function legacy(version: number): number;

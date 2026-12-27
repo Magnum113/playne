@@ -76,33 +76,36 @@ const fragmentShader = `
   }`;
 export function glassShower(scene) {
   const shapes = [-0.53, 0, 0.53].map((x, i) => split(x, 19, 531 + 17 * i));
-  const pool = [];
+  // Первый комплект готовим на старте, чтобы компиляция шейдера
+  // не задерживала кадр первого разбитого стекла.
+  const pool = [pane(shapes[0])];
   let used = 0;
+  function pane(geo) {
+    const o = new THREE.Mesh(
+      geo,
+      new THREE.ShaderMaterial({
+        vertexShader,
+        fragmentShader,
+        uniforms: {
+          floorY: { value: 0 },
+          age: { value: 0 },
+          smallPane: { value: 0 },
+          carry: { value: new THREE.Vector3() },
+          stretch: { value: new THREE.Vector3() },
+        },
+        side: THREE.DoubleSide,
+        transparent: true,
+        depthWrite: false,
+        forceSinglePass: true,
+      }),
+    );
+    o.frustumCulled = o.visible = false;
+    scene.add(o);
+    return o;
+  }
   function one(geo, x, y, z, yaw, age, ground, vx, vz, small) {
     if (used >= 12) return;
-    if (used === pool.length) {
-      const o = new THREE.Mesh(
-        geo,
-        new THREE.ShaderMaterial({
-          vertexShader,
-          fragmentShader,
-          uniforms: {
-            floorY: { value: 0 },
-            age: { value: 0 },
-            smallPane: { value: 0 },
-            carry: { value: new THREE.Vector3() },
-            stretch: { value: new THREE.Vector3() },
-          },
-          side: THREE.DoubleSide,
-          transparent: true,
-          depthWrite: false,
-          forceSinglePass: true,
-        }),
-      );
-      o.frustumCulled = false;
-      scene.add(o);
-      pool.push(o);
-    }
+    if (used === pool.length) pool.push(pane(geo));
     const o = pool[used++];
     o.geometry = geo;
     o.position.set(x, y, z);

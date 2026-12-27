@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS playne_race_runs (
 -- Машина 0 сохраняет старые зимние повторы и их физику.
 ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS vehicle smallint NOT NULL DEFAULT 0
  CHECK (vehicle BETWEEN 0 AND 10);
+-- Ссылка указывает на выбранный заезд, даже если позже изменился рекорд.
+ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS challenge_id uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS playne_race_challenge
+ ON playne_race_runs(challenge_id) WHERE challenge_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS playne_race_best
  ON playne_race_runs(version,owner_id,elapsed_ms,completed_at,id)
  WHERE owner_id IS NOT NULL AND completed_at IS NOT NULL;

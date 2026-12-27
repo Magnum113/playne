@@ -2,7 +2,7 @@
 // свободы. Применяем усилия пружин только один раз. Вращение вокруг оси Y
 // и положение вдоль маршрута никогда не вычисляются по высоте полотна.
 import { Body, Box, Vec3, RaycastVehicle } from 'cannon-es';
-import { clamp, sm, roadX, surf } from './course.js';
+import { clamp, sm, roadX, roadY, surf } from './course.js';
 import { DT } from './race.js';
 import { axles } from './tyres.js';
 import { road } from './circuit.js';
@@ -28,7 +28,7 @@ const tuning = [
   [20.7, 0.145, 0.32],
 ];
 
-export function suspensionRig(id, mass, city) {
+export function suspensionRig(id, mass, city, contactModel = true) {
   const [front, back, ft, bt] = axles[id];
   const base = front + back;
   const [roadRate, height, stabilizer] = tuning[id];
@@ -119,6 +119,10 @@ export function suspensionRig(id, mass, city) {
     const before = c.gy,
       ground = scan(c);
     const floorV = clamp((ground - before) / DT, -11, 11);
+    // В сугробе короткие бугры сминаются. Отделяем подъём дороги от
+    // скачков высоты отдельных колёс, не меняя траекторию уже начатого прыжка.
+    const bank = contactModel && !city && Math.abs(c.d) > 2.35;
+    const gradeV = bank ? (-c.vz * (roadY(c.s + 1.5) - roadY(c.s - 1.5))) / 3 : 0;
     c.gy = ground;
     // Вертикальные лучи пересекают аналитическую поверхность. Меш города и
     // текстуры снега не требуются серверу, расчёт тот же при любой частоте кадров.
@@ -175,7 +179,8 @@ export function suspensionRig(id, mass, city) {
       support[n] = w.isInContact ? clamp(c[loads[n]], 0, 2.1) ** 0.8 : 0;
     }
     body.integrate(DT, true, false);
-    c.vy = clamp(body.velocity.y, -15, 14);
+    const rebound = bank ? Math.max(c.vy, gradeV + 1.5) : 14;
+    c.vy = clamp(body.velocity.y, -15, Math.min(14, rebound));
     c.y = body.position.y;
     c.pv = clamp(body.angularVelocity.x, -2.1, 2.1);
     c.qv = clamp(body.angularVelocity.z, -2.6, 2.6);
@@ -183,7 +188,7 @@ export function suspensionRig(id, mass, city) {
     c.q = clamp(c.q + c.qv * DT, -0.23, 0.23);
     if (c.y < ground - bump) {
       c.y = ground - bump;
-      c.vy = Math.max(c.vy, floorV);
+      c.vy = Math.max(c.vy, bank ? Math.min(floorV, gradeV * 0.65) : floorV);
     }
     c.hit = 0;
     if (clearance < -droop || (total < mass * 0.12 && c.y > ground + rest)) c.air += DT;

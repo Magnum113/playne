@@ -3,6 +3,7 @@ import { ManualRace } from './manual.js';
 import { city } from './mode.js';
 import { createGarage, vehicle } from './garage.js';
 import { cityView } from './city-view.js';
+import { resolution } from './resolution.js';
 import { createOnline } from './online.js';
 import { createView } from './view.js';
 import { updateHud, finishHud } from './hud.js';
@@ -19,17 +20,7 @@ const stage = $('stage'),
 const touch = () => coarse.matches || innerWidth <= 760;
 const keys = new Set(),
   pointers = new Map();
-const driving = [
-  'KeyW',
-  'KeyS',
-  'KeyA',
-  'KeyD',
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  'Space',
-];
+const driving = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
 let view,
   race,
   state = 'loading',
@@ -38,9 +29,9 @@ let view,
   last = 0,
   recover = false,
   acc = 0;
-let budget = coarse.matches ? 750000 : 1550000,
-  sampleTime = 0,
-  frames = 0;
+const quality = resolution(coarse.matches);
+const displayPixels = () => innerWidth * innerHeight * devicePixelRatio ** 2;
+let nativePixels = displayPixels();
 const active = () => state === 'racing' || state === 'countdown';
 function transition(next) {
   if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
@@ -74,9 +65,10 @@ function go() {
   race = new ManualRace(city, vehicle());
   recover = false;
   online.start(race);
-  acc = frames = sampleTime = 0;
+  acc = 0;
+  quality.reset();
   countdown = 3;
-  view.render(race, DT, budget);
+  view.render(race, DT, quality.pixels);
   transition('countdown');
   updateHud(race, countdown, touch());
   audio.rev(race, true);
@@ -202,26 +194,16 @@ let resizing;
 addEventListener('resize', () => {
   cancelAnimationFrame(resizing);
   resizing = requestAnimationFrame(() => {
+    nativePixels = displayPixels();
+    quality.reset();
     if (!view || state === 'loading') return;
     if (state === 'menu') view.menu();
     else {
-      view.render(race, DT, budget);
+      view.render(race, DT, quality.pixels);
       if (active()) updateHud(race, countdown, touch());
     }
   });
 });
-
-// Масштабируем только буферы WebGL, все эффекты остаются включёнными.
-function adapt(dt) {
-  sampleTime += dt;
-  frames++;
-  if (sampleTime < 1.6) return;
-  const fps = frames / sampleTime;
-  if (fps < 36)
-    budget = Math.max(410000, Math.min(innerWidth * innerHeight * devicePixelRatio ** 2, budget) * 0.74);
-  else if (fps > 56) budget = Math.min(1750000, budget * 1.1);
-  frames = sampleTime = 0;
-}
 
 function frame(now) {
   if (active()) {
@@ -248,8 +230,8 @@ function frame(now) {
         acc -= DT;
       }
       race.ghostPose = race.ghost?.at(race.time);
-      adapt(dt);
-      view.render(race, dt, budget);
+      quality.sample(dt, nativePixels);
+      view.render(race, dt, quality.pixels);
     }
     audio.rev(race, !!countdown);
     updateHud(race, countdown, touch());
@@ -280,6 +262,10 @@ async function boot() {
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
   await view.select(vehicle());
+  if (online.prepare) {
+    $('loadingStatus').textContent = 'Загрузка призрака…';
+    await online.prepare;
+  }
   menu();
   online.ready();
   requestAnimationFrame(frame);

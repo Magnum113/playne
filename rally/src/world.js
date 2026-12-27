@@ -1,5 +1,6 @@
 // The place: noise, the road, snow, forest, rocks, mountains, sky. Everything is worked out from numbers, so the same race looks the same every time.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { LEN, Z } from './plan.js';
 export { LEN };
@@ -344,7 +345,7 @@ export function lake() {
 }
 
 // ================================================================ spruces: a trunk and many drooping branches, the same branch pictures bent in 3D
-function spruce(seed, H, slim) {
+function spruce(seed, H, slim, seg = 3) {
   const R = rnd(seed * 7919 + 13),
     P = [],
     N = [],
@@ -366,7 +367,6 @@ function spruce(seed, H, slim) {
       twin = 2;
     for (let t = 0; t < twin; t++) {
       const base = P.length / 3,
-        seg = 3,
         roll = t ? 1.15 * (R() < 0.5 ? 1 : -1) : 0.15 * (R() - 0.5),
         LL = t ? L * 0.86 : L;
       for (let a = 0; a <= seg; a++) {
@@ -401,6 +401,61 @@ function spruce(seed, H, slim) {
   g.setIndex(I);
   return g;
 }
+// Компактные списки для инстансов. В GPU отправляем только изменившийся
+// участок буфера, а положение каждого объекта в мире остаётся постоянным.
+export function batch(mesh) {
+  const keys = new Int32Array(mesh.count).fill(-1);
+  let count = 0,
+    first = Infinity,
+    last = -1;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  return {
+    add(index, matrix) {
+      if (keys[count] !== index) {
+        keys[count] = index;
+        mesh.setMatrixAt(count, matrix);
+        first = Math.min(first, count);
+        last = count;
+      }
+      count++;
+    },
+    finish() {
+      mesh.visible = count > 0;
+      mesh.count = count;
+      if (last >= 0) {
+        const buffer = mesh.instanceMatrix;
+        buffer.clearUpdateRanges();
+        buffer.addUpdateRange(first * 16, (last - first + 1) * 16);
+        buffer.needsUpdate = true;
+        first = Infinity;
+        last = -1;
+      }
+      count = 0;
+    },
+  };
+}
+
+// Отражение в озере видит часть деревьев выше верхней границы кадра.
+export function visibility() {
+  const frustum = new THREE.Frustum(),
+    reflected = new THREE.Frustum();
+  const vp = new THREE.Matrix4();
+  const flip = new THREE.Matrix4().makeScale(1, -1, 1).setPosition(0, 2 * LAKE.y, 0);
+  let mirror;
+  return {
+    update(camera, ice) {
+      mirror = ice;
+      vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(vp);
+      if (mirror) reflected.setFromProjectionMatrix(vp.multiply(flip));
+    },
+    includes(sphere) {
+      return frustum.intersectsSphere(sphere) || (mirror && reflected.intersectsSphere(sphere));
+    },
+  };
+}
+
 export async function forest(scene, SUN) {
   const bc = await tex('branch_c.webp', true, false),
     bn = await tex('branch_n.webp', false, false),
@@ -444,7 +499,13 @@ export async function forest(scene, SUN) {
       [13, 0.225],
       [17, 0.165],
       [9, 0.215],
-    ].map(([H, sl], i) => ({ H, slim: sl, g: spruce(i + 1, H, sl) })),
+    ].map(([H, sl], i) => ({
+      H,
+      slim: sl,
+      g: spruce(i + 1, H, sl),
+      mid: spruce(i + 1, H, sl, 2),
+      far: spruce(i + 1, H, sl, 1),
+    })),
     R = rnd(4242);
   const CH = 90,
     NC = Math.ceil((LEN + 40) / CH),
@@ -513,15 +574,18 @@ export async function forest(scene, SUN) {
         k.H * 0.485 - 0.2,
         0,
       ),
-      cone: [0, 1, 2].map((q) =>
-        new THREE.ConeGeometry(k.H * (0.23 - 0.05 * q), k.H * 0.42, 9).translate(
-          0,
-          k.H * (0.34 + 0.23 * q),
-          0,
+      cone: mergeGeometries(
+        [0, 1, 2].map((q) =>
+          new THREE.ConeGeometry(k.H * (0.23 - 0.05 * q), k.H * 0.42, 9).translate(
+            0,
+            k.H * (0.34 + 0.23 * q),
+            0,
+          ),
         ),
       ),
     }));
   cell.forEach((c, ci) => {
+    c.crowns = [];
     c.R = new THREE.Group();
     c.B = new THREE.Group();
     c.mid = -(ci * CH - 30 + CH / 2);
@@ -530,31 +594,32 @@ export async function forest(scene, SUN) {
       const L = c.near[ki],
         n = L.length;
       if (!n) return;
-      const a = new THREE.InstancedMesh(k.g, needles, n),
-        b = new THREE.InstancedMesh(GT[ki].bark, bark, n),
-        all = [a, b];
+      const b = new THREE.InstancedMesh(GT[ki].bark, bark, n);
+      if (!k.g.boundingSphere) k.g.computeBoundingSphere();
+      const crowns = [];
+      // Те же ветки, текстуры и край кроны. Вдали меньше сегментов на ветку.
+      const levels = [k.g, k.mid, k.far].map((geometry) => {
+        const a = new THREE.InstancedMesh(geometry, needles, n);
+        a.receiveShadow = true;
+        c.R.add(a);
+        return batch(a);
+      });
+      c.crowns.push({ crowns, levels });
       L.forEach(([p, s, r, z], i) => {
         Q.setFromAxisAngle(Y, r);
         S.set(s, s * (0.92 + 0.2 * z), s);
         M.compose(p, Q, S);
-        for (const o of all) o.setMatrixAt(i, M);
+        b.setMatrixAt(i, M);
+        crowns.push({ matrix: M.clone(), bounds: k.g.boundingSphere.clone().applyMatrix4(M) });
       });
-      for (const o of [a, b]) {
-        o.castShadow = o.receiveShadow = true;
-        c.R.add(o);
-      }
-      {
-        a.castShadow = false;
-        for (const g of GT[ki].cone) {
-          const o = new THREE.InstancedMesh(g, SHD, n);
-          o.instanceMatrix = a.instanceMatrix;
-          o.castShadow = true;
-          o.boundingSphere = null;
-          o.computeBoundingSphere();
-          c.R.add(o);
-        }
-      }
-      all.forEach((o) => o.computeBoundingSphere());
+      b.castShadow = b.receiveShadow = true;
+      b.computeBoundingSphere();
+      // Упрощённая тень кроны не зависит от того, попала ли хвоя в кадр.
+      const shadow = new THREE.InstancedMesh(GT[ki].cone, SHD, n);
+      shadow.instanceMatrix = b.instanceMatrix;
+      shadow.castShadow = true;
+      shadow.computeBoundingSphere();
+      c.R.add(b, shadow);
     });
   });
   scene.add(real);
@@ -564,14 +629,23 @@ export async function forest(scene, SUN) {
     cell,
     needles,
     count: [nn, nf],
-    near(z, r = 230) {
+    near(eye, r, view) {
+      const z = eye.z;
       for (const c of cell) {
-        const d = Math.abs(c.mid - z),
-          f = d < r;
-        c.R.visible = f;
+        const f = Math.abs(c.mid - z) < r;
         if (c.B2) c.B2.visible = !f;
         c.R.visible = f && c.mid < z + 90;
         c.B.visible = c.mid < z + 90;
+        if (!c.R.visible) continue;
+        for (const { crowns, levels } of c.crowns) {
+          for (let i = 0; i < crowns.length; i++) {
+            const tree = crowns[i];
+            if (!view.includes(tree.bounds)) continue;
+            const distance = eye.distanceToSquared(tree.bounds.center);
+            levels[distance < 34 ** 2 ? 0 : distance < 68 ** 2 ? 1 : 2].add(i, tree.matrix);
+          }
+          for (const level of levels) level.finish();
+        }
       }
     },
   };
@@ -694,8 +768,9 @@ export function rocks(scene) {
         g.computeVertexNormals();
         return g;
       }),
-    G = mk(24),
-    G8 = mk(8),
+    // Сохраняем исходную сетку у камеры. Для мелких силуэтов вдали
+    // выбираем детализацию по отношению размера валуна к расстоянию.
+    levels = [24, 9, 4, 2, 1].map(mk),
     groups = [];
   const L = [[], [], [], []];
   for (let i = 0; i < 1150; i++) {
@@ -717,32 +792,42 @@ export function rocks(scene) {
     M.compose(V(p.x, p.y + z * 0.12, p.z), Q, S);
     return M;
   };
-  L.forEach((l, k) => {
-    const by = new Map();
-    l.forEach((e, i) => {
-      const c = Math.floor(-e[0].z / 90);
-      if (!by.has(c)) by.set(c, []);
-      by.get(c).push(e);
+  L.forEach((list, k) => {
+    const batches = levels.map((level, i) => {
+      const o = new THREE.InstancedMesh(level[k], m, list.length);
+      o.castShadow = i < 4;
+      o.receiveShadow = true;
+      real.add(o);
+      return batch(o);
     });
-    by.forEach((q, c) => {
-      const P2 = [G, G8].map((g) => {
-        const o = new THREE.InstancedMesh(g[k], m, q.length);
-        q.forEach((e, i) => o.setMatrixAt(i, put(e)));
-        o.castShadow = o.receiveShadow = true;
-        o.computeBoundingSphere();
-        real.add(o);
-        return o;
-      });
-      groups.push([-(c + 0.5) * 90, ...P2]);
+    const rocks = list.map((item) => {
+      const matrix = put(item).clone();
+      const bounds = new THREE.Sphere(V(0, 0, 0), 1.2).applyMatrix4(matrix);
+      return { matrix, bounds, size: item[1] };
     });
+    groups.push({ rocks, batches });
   });
   scene.add(real);
   return {
     real,
-    near(z, r = 200) {
-      for (const [mid, a, a8] of groups) {
-        a.visible = Math.abs(mid - z) < r;
-        a8.visible = !a.visible;
+    near(eye, view) {
+      for (const { rocks, batches } of groups) {
+        for (let i = 0; i < rocks.length; i++) {
+          const { matrix, bounds, size } = rocks[i];
+          const distance = eye.distanceToSquared(bounds.center);
+          let level;
+          if (!view.includes(bounds)) {
+            // До края карты теней оставляем дешёвую геометрию даже за камерой.
+            if (distance > 175 ** 2) continue;
+            level = 3;
+          } else {
+            const ratio = distance / (size * size);
+            level =
+              ratio < 11 ** 2 ? 0 : ratio < 38 ** 2 ? 1 : ratio < 100 ** 2 ? 2 : ratio < 265 ** 2 ? 3 : 4;
+          }
+          batches[level].add(i, matrix);
+        }
+        for (const b of batches) b.finish();
       }
     },
   };
@@ -760,9 +845,17 @@ export async function mountains(scene) {
     x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(im, 0, 0);
   const px = x.getImageData(0, 0, N, N).data,
-    g = new THREE.PlaneGeometry(12000, 12000, N - 1, N - 1).rotateX(-Math.PI / 2),
+    // Дальняя горная гряда. Сохраняем исходную карту нормалей, высоты
+    // читаем с шагом в два текселя и доходим точно до края текстуры.
+    segments = Math.ceil((N - 1) / 2),
+    g = new THREE.PlaneGeometry(12000, 12000, segments, segments).rotateX(-Math.PI / 2),
     p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, ((px[i * 4] * 256 + px[i * 4 + 1]) / 65535) * 4000 * 0.42 - 40);
+  for (let i = 0; i < p.count; i++) {
+    const x = Math.min(N - 1, 2 * (i % (segments + 1)));
+    const y = Math.min(N - 1, 2 * Math.floor(i / (segments + 1)));
+    const q = 4 * (y * N + x);
+    p.setY(i, ((px[q] * 256 + px[q + 1]) / 65535) * 4000 * 0.42 - 40);
+  }
   g.computeVertexNormals();
   g.computeBoundingSphere();
   const m = dress(new THREE.MeshStandardMaterial({ color: '#dfe6ee', roughness: 0.9 }), {

@@ -1,7 +1,7 @@
 import { timeText } from './race.js';
 import {
-  SNOW_SUSPENSION,
-  CITY_SUSPENSION,
+  SNOW_CONTACT,
+  CITY_CONTACT,
   editions,
   MAX_TICKS,
   encodeInput,
@@ -12,6 +12,7 @@ import { city, modePath } from './mode.js';
 import { vehicles } from './vehicles.js';
 import { getModel } from './models.js';
 import { setAccountRecord } from './hud.js';
+import { challenges } from './challenge.js';
 
 const $ = (id) => document.getElementById(id);
 const enabled = import.meta.env.VITE_PLAYNE_RACE === '1' && location.protocol !== 'file:';
@@ -24,7 +25,7 @@ const [entryHeaders] = Object.values(
   }),
 );
 const clock = (ms) => timeText(ms / 1000);
-const version = city ? CITY_SUSPENSION : SNOW_SUSPENSION;
+const version = city ? CITY_CONTACT : SNOW_CONTACT;
 const ranking = 'leaderboard?version=' + version;
 const login = (query = '') =>
   '/api/auth/yandex/start?surface=race&viewport=' +
@@ -66,22 +67,28 @@ async function request(path, data) {
   if (
     result.version !== undefined &&
     result.version !== version &&
-    !(path.endsWith('/ghost') && editions(version).includes(result.version))
+    !(
+      (path.endsWith('/ghost') || path.endsWith('/challenge') || path.startsWith('challenges/')) &&
+      editions(version).includes(result.version)
+    )
   )
     throw Object.assign(new Error('Трасса обновилась. Перезагрузите игру.'), { status: 409 });
   return result;
 }
 
-async function getGhost(id) {
-  const { frames, ms, nickname, vehicle = 0, version: format } = await request(id + '/ghost');
+async function getGhost(id, challenge = false) {
+  const path = challenge ? 'challenges/' + id : id + '/ghost';
+  const { frames, ms, nickname, vehicle = 0, version: format } = await request(path);
   if (!validSetup(format, vehicle)) throw Error('Неизвестный автомобиль');
   const bytes = Uint8Array.from(atob(frames), (ch) => ch.charCodeAt(0));
   const model = vehicle ? await getModel(vehicle) : null;
-  return { id, nickname, ms, model, at: ghostTrack(new Float32Array(bytes.buffer), ms, format) };
+  return { id, challenge, nickname, ms, model, at: ghostTrack(new Float32Array(bytes.buffer), ms, format) };
 }
 
 export function createOnline(menu) {
   if (!enabled) return { start() {}, finish() {}, ready() {}, record() {} };
+  const share = challenges(request);
+  const challenge = $('challenge');
   const profile = $('profile'),
     account = $('boardAccount'),
     notice = $('boardNotice');
@@ -99,7 +106,11 @@ export function createOnline(menu) {
   $('leaders').hidden = $('saved').hidden = profile.hidden = false;
   board.querySelector('.tabs').hidden = false;
   function accountLinks() {
-    const query = guestResult ? '?claim=' + guestResult : selected ? '?ghost=' + selected.id : '';
+    const query = guestResult
+      ? '?claim=' + guestResult
+      : selected
+        ? (selected.challenge ? '?challenge=' : '?ghost=') + selected.id
+        : '';
     profile.href = signedIn ? '/account/' : login(query);
     account.href = !signedIn && historyMode && !guestResult ? login('?view=history') : profile.href;
   }
@@ -134,7 +145,12 @@ export function createOnline(menu) {
     .catch(() => null);
 
   function choose(ghost) {
+    if (!ghost?.challenge && new URL(location.href).searchParams.has('challenge'))
+      history.replaceState(null, '', location.pathname + modePath());
     selected = ghost;
+    $('start').querySelector('span').textContent = ghost?.challenge ? 'Принять вызов' : 'Начать гонку';
+    $('removeOpponent').setAttribute('aria-label', 'Убрать призрака');
+    $('inviteError').hidden = true;
     accountLinks();
     $('picked').hidden = $('noGhost').hidden = !ghost;
     document.querySelector('.facts').hidden = !!ghost;
@@ -180,8 +196,7 @@ export function createOnline(menu) {
     const details = node('div', '');
     const vehicle = vehicles[entry.vehicle ?? 0];
     const car =
-      (entry.version && entry.version !== version ? 'Архив · ' : '') +
-      (vehicle?.id ? vehicle.name : 'Ралли');
+      (entry.version && entry.version !== version ? 'Архив · ' : '') + (vehicle?.id ? vehicle.name : 'Ралли');
     const detailLine =
       (historyMode ? entry.place + ' место · ' : entry.mine ? 'Вы · ' : '') +
       car +
@@ -193,12 +208,17 @@ export function createOnline(menu) {
     const button = node('button', entry.id === selected?.id ? 'Выбран' : 'Выбрать');
     button.setAttribute('aria-label', 'Выбрать призрака · ' + name.textContent + ' · ' + clock(entry.ms));
     button.onclick = () => pick(entry, button);
-    el.append(
-      node('b', historyMode ? ordinal : entry.rank),
-      details,
-      node('time', clock(entry.ms)),
-      button,
-    );
+    el.append(node('b', historyMode ? ordinal : entry.rank), details, node('time', clock(entry.ms)), button);
+    if (entry.mine) {
+      const invite = node('button', '');
+      invite.className = 'invite';
+      invite.title = 'Бросить вызов другу';
+      invite.setAttribute('aria-label', invite.title + ' · ' + clock(entry.ms));
+      invite.setAttribute('aria-haspopup', 'dialog');
+      invite.append(challenge.querySelector('svg').cloneNode(true), node('span', 'Вызов'));
+      invite.onclick = () => share(entry);
+      el.append(invite);
+    }
     return el;
   }
 
@@ -214,7 +234,7 @@ export function createOnline(menu) {
     pages.hidden = true;
     notice.textContent = 'Загрузка…';
     $('boardHint').textContent = personal
-      ? 'Выберите заезд, чтобы посоревноваться со своим призраком.'
+      ? 'Чтобы бросить вызов другу, нажмите на значок отправки рядом с нужным заездом.'
       : 'Выберите соперника. Его призрак повторит лучший заезд, не мешая вам на трассе.';
     if (personal && !signedIn) {
       notice.replaceChildren(
@@ -287,8 +307,29 @@ export function createOnline(menu) {
   });
 
   const ghostId = route.searchParams.get('ghost');
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const token = route.searchParams.get('challenge');
+  // Загружаем запись параллельно с трассой. Кнопки запуска и клавиши газа
+  // становятся доступны только после выбора соперника.
+  const prepare =
+    token === null
+      ? null
+      : (async () => {
+          try {
+            if (!uuid.test(token)) throw Object.assign(new Error(), { status: 404 });
+            choose(await getGhost(token, true));
+          } catch (error) {
+            document.querySelector('.facts').hidden = true;
+            $('picked').hidden = $('inviteError').hidden = false;
+            $('removeOpponent').setAttribute('aria-label', 'Закрыть сообщение');
+            $('inviteError').textContent =
+              error.status === 404
+                ? 'Вызов недоступен или истёк'
+                : 'Не удалось загрузить вызов. Обновите страницу.';
+          }
+        })();
   const restored =
-    route.searchParams.has('auth') && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(ghostId)
+    token === null && route.searchParams.has('auth') && uuid.test(ghostId)
       ? getGhost(ghostId).catch(() => null)
       : null;
 
@@ -315,7 +356,11 @@ export function createOnline(menu) {
     }
     window.addEventListener('hashchange', visitTab);
     if (visitTab() || !auth) return;
-    history.replaceState(null, '', route.pathname + modePath());
+    history.replaceState(
+      null,
+      '',
+      route.pathname + modePath(selected?.challenge ? '?challenge=' + selected.id : ''),
+    );
     if (route.searchParams.get('view') === 'history' || (auth === 'success' && claim && data?.nickname)) {
       open(true);
     } else if (claim && incomplete) {
@@ -329,6 +374,8 @@ export function createOnline(menu) {
   }
 
   function start(race) {
+    challenge.hidden = true;
+    challenge.onclick = null;
     const run = { record: '', attempt: null };
     lastRun = run;
     race.ghost = selected;
@@ -359,6 +406,8 @@ export function createOnline(menu) {
     try {
       const result = await request(attempt.id + '/finish', { recording: run.record });
       if (run !== lastRun) return;
+      challenge.hidden = false;
+      challenge.onclick = () => share(result);
       if (result.saved) {
         guestResult = null;
         accountView(result.best.nickname, result.best);
@@ -385,5 +434,5 @@ export function createOnline(menu) {
       status.replaceChildren(node('span', 'Заезд не сохранён. '), retry);
     }
   }
-  return { start, record, finish, ready };
+  return { start, record, finish, ready, prepare };
 }

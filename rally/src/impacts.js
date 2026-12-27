@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { road, obstacles } from './circuit.js';
-import { V, hash } from './world.js';
+import { V, hash, batch as instances } from './world.js';
 import { axles } from './tyres.js';
 
 const fragments = {
@@ -13,14 +13,25 @@ const fragments = {
 };
 
 export function impacts(scene, city) {
+  const props = new Map(),
+    tmp = new THREE.Object3D();
   const propMeshes = obstacles.map((item) => {
-    const mesh = new THREE.Mesh(city.meshes[item.type], city.common);
+    if (!props.has(item.type)) {
+      const o = new THREE.InstancedMesh(
+        city.meshes[item.type],
+        city.common,
+        obstacles.filter((entry) => entry.type === item.type).length,
+      );
+      o.castShadow = o.receiveShadow = true;
+      o.name = item.type;
+      scene.add(o);
+      props.set(item.type, instances(o));
+    }
     const p = road(item.s, item.d);
-    mesh.position.set(p.x, p.y + 0.024, p.z);
-    mesh.rotation.y = -p.angle - (item.type === 'Window' ? (Math.sign(item.d) * Math.PI) / 2 : 0);
-    mesh.castShadow = mesh.receiveShadow = true;
-    scene.add(mesh);
-    return mesh;
+    tmp.position.set(p.x, p.y + 0.024, p.z);
+    tmp.rotation.y = -p.angle - (item.type === 'Window' ? (Math.sign(item.d) * Math.PI) / 2 : 0);
+    tmp.updateMatrix();
+    return { matrix: tmp.matrix.clone(), position: tmp.position.clone(), group: props.get(item.type) };
   });
   const pieceTypes = new Set(Object.values(fragments).flat());
   const pieces = new Map();
@@ -51,8 +62,10 @@ export function impacts(scene, city) {
     for (const mesh of pieces.values()) mesh.count = 0;
     for (let i = 0; i < propMeshes.length; i++) {
       const o = propMeshes[i];
-      o.visible = !!race && !race.broken.has(i) && eye.distanceToSquared(o.position) < 160 ** 2;
+      if (race && !race.broken.has(i) && eye.distanceToSquared(o.position) < 160 ** 2)
+        o.group.add(i, o.matrix);
     }
+    for (const group of props.values()) group.finish();
     trail(race);
     let shake = 0;
     for (const hit of race?.hits || []) {
@@ -121,6 +134,19 @@ function tyres(scene) {
   marks.frustumCulled = false;
   scene.add(marks);
   let back, track;
+  // Две позы на соседних участках следа. Остальные параметры машины
+  // (панели, свет, обороты и подвеска передних колёс) тут не нужны.
+  const trail = [0, 1].map(() => ({
+    x: 0,
+    z: 0,
+    h: 0,
+    air: 0,
+    skid: 0,
+    floorRL: 0,
+    floorRR: 0,
+    touchRL: 0,
+    touchRR: 0,
+  }));
   return (race) => {
     let n = 0;
     const point = (c, side, edge) => {
@@ -137,7 +163,7 @@ function tyres(scene) {
         [, back, , track] = axles[race.grid[i]];
         let a = race.cars[i];
         for (let j = 1; j <= 32; j++) {
-          const b = race.sample(i, race.time - j * 0.04);
+          const b = race.sample(i, race.time - j * 0.04, trail[j & 1]);
           if (a.air < 0.03 && b.air < 0.03 && a.skid > 0.15 && Math.hypot(a.x - b.x, a.z - b.z) > 0.05) {
             for (const d of [-1, 1]) {
               if (d < 0 ? Math.min(a.touchRL, b.touchRL) < 0.5 : Math.min(a.touchRR, b.touchRR) < 0.5)
@@ -155,6 +181,10 @@ function tyres(scene) {
       }
     marks.visible = n > 0;
     geo.setDrawRange(0, n);
-    if (n) coords.needsUpdate = true;
+    if (n) {
+      coords.clearUpdateRanges();
+      coords.addUpdateRange(0, n * 3);
+      coords.needsUpdate = true;
+    }
   };
 }

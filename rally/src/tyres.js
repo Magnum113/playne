@@ -105,7 +105,7 @@ const approach = (value, target, speed) => value + clamp(target - value, -speed 
 
 // Никаких точек маршрута или углов дороги в этом расчёте нет.
 // Передняя и задняя оси передают силы в разных точках кузова.
-export function traction(body, c, id, command, city, grip, airborne) {
+export function traction(body, c, id, command, city, grip, airborne, contact = true) {
   const live = c.planted !== undefined;
   const spec = vehicles[id],
     mass = body.getMass();
@@ -152,6 +152,7 @@ export function traction(body, c, id, command, city, grip, airborne) {
   c.brake = foot || hand ? 1 : 0;
   c.thr = Math.abs(drive);
   c.hit = 0;
+  if (contact) c.rub = Math.max(0, c.rub - DT);
   if (airborne) {
     body.setAngularDamping(1.05);
     if (live) c.accel = c.lateral = 0;
@@ -160,13 +161,25 @@ export function traction(body, c, id, command, city, grip, airborne) {
   const top = backwards ? 10 : maxV;
   const engine =
     drive * (backwards ? 6.9 : power) * (1 - 0.32 * clamp(speed / maxV)) * clamp((top - speed) * 0.65);
-  const resistance = 0.46 + speed * speed * 0.00083 + (city ? 0 : Math.max(0, 1 - grip) * speed * 0.54);
+  // В глубоком снегу колесо тратит энергию на уплотнение колеи.
+  const loose = contact && !city ? sm(Math.abs(c.d), 2.85, 4.15) * 0.0068 * speed * speed : 0;
+  const resistance =
+    loose + 0.46 + speed * speed * 0.00083 + (city ? 0 : Math.max(0, 1 - grip) * speed * 0.54);
   const stopping = foot * (city ? 18.8 : 12.3) + c.lock * (city ? 7.2 : 5.5);
-  // При длительном трении бортом о стену уходит скорость. Манёвр
-  // от стены или задний ход сразу возвращают тягу на ведущих колёсах.
-  c.rub = Math.max(0, c.rub - DT);
-  const rubbing = c.rub > 0 && drive >= 0 && command.st * c.d >= 0;
-  c.scrape = approach(c.scrape, rubbing ? 1 : 0, rubbing ? 3.9 : 14);
+  if (contact) {
+    // Импульс от ограждения поддерживает трение даже при вывернутых
+    // от него колёсах. Освобождаем тягу по мере выхода из контакта.
+    // На малой скорости оставляем возможность отъехать без заднего хода.
+    const away = command.st * c.d < 0;
+    const pressure = away ? sm(speed, 5, 27) * sm(c.rub, 0.02, 0.16) : 1;
+    const friction = c.rub > 0 && drive >= 0 ? pressure : 0;
+    c.scrape = approach(c.scrape, friction, friction > c.scrape ? 6.5 : 14);
+  } else {
+    // Совместимость с незавершёнными заездами старых клиентов.
+    c.rub = Math.max(0, c.rub - DT);
+    const rubbing = c.rub > 0 && drive >= 0 && command.st * c.d >= 0;
+    c.scrape = approach(c.scrape, rubbing ? 1 : 0, rubbing ? 3.9 : 14);
+  }
   const drag = c.scrape * (city ? 27 : 23);
   let thrust =
     engine * (1 - 0.69 * c.lock) * (1 - 0.97 * c.scrape) -
@@ -199,10 +212,7 @@ export function traction(body, c, id, command, city, grip, airborne) {
     Vec2(cos * frontForce * mass, sin * frontForce * mass),
     Vec2(center.x + sin * front, center.y - cos * front),
   );
-  body.applyForce(
-    Vec2(cos * ry * mass, sin * ry * mass),
-    Vec2(center.x - sin * rear, center.y + cos * rear),
-  );
+  body.applyForce(Vec2(cos * ry * mass, sin * ry * mass), Vec2(center.x - sin * rear, center.y + cos * rear));
   // Возвращающий момент шин зависит только от скольжения и угловой скорости.
   const recovery = sm(spinAngle, 0.09, 0.57);
   const align = (city ? 12.4 : 8.6) * (1 - (live ? 0.52 : 0.42) * c.slide) * recovery;
@@ -221,10 +231,7 @@ export function motion(body, c, id) {
   if (current) {
     const p = body.getPosition(),
       v = body.getLinearVelocity();
-    body.setTransform(
-      Vec2(Math.round(p.x * 1e6) / 1e6, Math.round(p.y * 1e6) / 1e6),
-      fine(body.getAngle()),
-    );
+    body.setTransform(Vec2(Math.round(p.x * 1e6) / 1e6, Math.round(p.y * 1e6) / 1e6), fine(body.getAngle()));
     body.setLinearVelocity(Vec2(fine(v.x), fine(v.y)));
     body.setAngularVelocity(fine(body.getAngularVelocity()));
   }

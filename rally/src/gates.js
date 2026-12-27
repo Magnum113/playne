@@ -48,29 +48,24 @@ export function gates(scene) {
   });
   const white = new THREE.MeshStandardMaterial({ color: 0xffffff });
   const cube = new THREE.BoxGeometry(1, 1, 1);
-  function box(group, m, x, y, z, w, h, d) {
-    const o = new THREE.Mesh(cube, m);
-    o.position.set(x, y, z);
-    o.scale.set(w, h, d);
-    o.castShadow = true;
-    o.receiveShadow = true;
-    group.add(o);
-    return o;
-  }
   for (const s of [START + 25, FINISH]) {
     const gate = new THREE.Group();
+    const parts = new Map();
+    function box(m, x, y, z, w, h, d) {
+      if (!parts.has(m)) parts.set(m, []);
+      parts.get(m).push(new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z));
+    }
     gate.position.set(roadX(s), roadY(s), -s);
     const finish = s === FINISH;
     for (const dir of [-1, 1]) {
       const x = dir * 4.85;
-      box(gate, steel, x, 2.1, 0, 0.8, 5.6, 0.8);
-      box(gate, orange, x, 1.05, 0, 0.91, 2.1, 0.91);
-      box(gate, white, x, 2.25, 0, 0.85, 0.17, 0.85);
-      box(gate, orange, x, 3.55, 0.41, 0.38, 1.8, 0.03);
+      box(steel, x, 2.1, 0, 0.8, 5.6, 0.8);
+      box(orange, x, 1.05, 0, 0.91, 2.1, 0.91);
+      box(white, x, 2.25, 0, 0.85, 0.17, 0.85);
+      box(orange, x, 3.55, 0.41, 0.38, 1.8, 0.03);
       for (let i = 0; i < 5; i++) {
         const ds = -(i + 1) * 6;
         box(
-          gate,
           orange,
           roadX(s + ds) - roadX(s) + dir * 3.58,
           roadY(s + ds) - roadY(s) + 0.6,
@@ -81,14 +76,13 @@ export function gates(scene) {
         );
       }
     }
-    box(gate, steel, 0, 5.25, 0, 10.6, 1.36, 0.82);
-    box(gate, banner(finish), 0, 5.25, 0.43, 10.6, 1.33, 0.025);
+    box(steel, 0, 5.25, 0, 10.6, 1.36, 0.82);
+    box(banner(finish), 0, 5.25, 0.43, 10.6, 1.33, 0.025);
     if (finish) {
       for (let j = 0; j < 2; j++)
         for (let i = 0; i < 20; i++) {
           const d = (i - 9.5) * 0.303;
           box(
-            gate,
             (i + j) % 2 ? white : steel,
             d,
             surf(d, s) - roadY(s) + 0.042,
@@ -98,6 +92,12 @@ export function gates(scene) {
             0.3,
           );
         }
+    }
+    for (const [material, matrices] of parts) {
+      const o = new THREE.InstancedMesh(cube, material, matrices.length);
+      matrices.forEach((m, i) => o.setMatrixAt(i, m));
+      o.castShadow = o.receiveShadow = true;
+      gate.add(o);
     }
     scene.add(gate);
   }

@@ -1,54 +1,27 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { V, A, U, tex } from './world.js';
+import { V, A, U, tex, batch } from './world.js';
 import { road } from './circuit.js';
+import { tarmac, reliefMap } from './asphalt.js';
 import { library } from './models.js';
 import layout from './city-layout.json' with { type: 'json' };
 
-// Панорама для отражений и неба. Прямой свет идёт от солнца с картой теней.
-async function daylight(scene) {
-  const hdr = await new HDRLoader().setDataType(THREE.FloatType).loadAsync(A('lagoon.hdr'));
-  const pixels = hdr.image.data;
-  for (let i = 0; i < pixels.length; i += 4) {
-    const k = 22 / Math.max(22, pixels[i], pixels[i + 1], pixels[i + 2]);
-    for (let j = 0; j < 3; j++) pixels[i + j] *= k;
-  }
+// Belfast Sunset. В исходной панораме центр солнца лежит на u=0.609375.
+// У неба и отражений одинаковый азимут, включая локальный зонд для машин.
+async function evening(scene, renderer) {
+  const hdr = await new HDRLoader().loadAsync(A('lagoon.hdr'));
   hdr.mapping = THREE.EquirectangularReflectionMapping;
-  hdr.needsUpdate = true;
-  scene.environment = hdr;
-  scene.environmentIntensity = 2.21;
-  scene.environmentRotation.y = 1.1;
-  scene.fog = new THREE.FogExp2(new THREE.Color(0.94, 1.31, 1.66), 0.00375);
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 48, 20),
-    new THREE.ShaderMaterial({
-      uniforms: { hdr: { value: hdr }, sun: U.sunD },
-      side: THREE.BackSide,
-      depthTest: false,
-      depthWrite: false,
-      vertexShader: `
-    varying vec3 d;
-    void main() {
-      d=position;
-      gl_Position=(projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.)).xyww;
-    }`,
-      fragmentShader: `
-    varying vec3 d;
-    uniform sampler2D hdr; uniform vec3 sun;
-    void main(){
-      vec3 v=normalize(d);
-      vec2 uv=vec2(fract(atan(v.z,v.x)/6.283185+.64),.5+asin(clamp(v.y+.095,.12,.999))/3.141593);
-      vec3 sky=texture2D(hdr,uv).rgb*vec3(3.2,4.35,5.);
-      sky=mix(vec3(1.,1.4,1.64),sky,smoothstep(-.035,.112,v.y));
-      float a=clamp(dot(v,sun),0.,1.);
-      sky+=vec3(1.0,.84,.64)*(2.7*pow(a,80.)+8.*pow(a,1700.)+15.*smoothstep(.99985,.99995,a));
-      gl_FragColor=vec4(sky,1.);
-    }`,
-    }),
-  );
-  sky.frustumCulled = false;
-  sky.renderOrder = -100;
-  scene.add(sky);
+  const sun = U.sunD.value;
+  const rotation = 0.109375 * 2 * Math.PI - Math.atan2(sun.z, sun.x);
+  scene.background = hdr;
+  scene.backgroundRotation.y = rotation;
+  scene.backgroundIntensity = 1.02;
+  const generator = new THREE.PMREMGenerator(renderer);
+  scene.environment = generator.fromEquirectangular(hdr).texture;
+  generator.dispose();
+  scene.environmentRotation.y = rotation;
+  scene.environmentIntensity = 0.89;
+  scene.fog = new THREE.FogExp2(new THREE.Color(0.79, 0.81, 1.08), 0.0042);
   const sea = new THREE.Mesh(
     new THREE.PlaneGeometry(3800, 3800).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
@@ -67,9 +40,9 @@ async function daylight(scene) {
                          + .22*sin(st.x*3.1+st.y*6.7-time*1.72) + .36*cos(st.y*.91-st.x*.66+.8*time);
         vec3 n=normalize(vec3(.096*ripples,1.,.09*sin(2.5*st.y+time+ripples)));
         float F=pow(1.-clamp(dot(n,normalize(delta)),0.,1.),4.);
-        vec3 c=mix(vec3(.018,.28,.36),vec3(.11,.44,.69),F)*(.99+ripples*.22);
-        c+=vec3(4.,3.7,3.2)*pow(max(0.,dot(normalize(normalize(delta)+sun),n)),165.);
-        gl_FragColor=vec4(mix(c,vec3(.97,1.36,1.67),smoothstep(112.,573.,length(delta))),1.);
+        vec3 c=mix(vec3(.02,.104,.15),vec3(.52,.48,.64),F)*(.99+ripples*.22);
+        c+=vec3(8.,4.2,2.)*pow(max(0.,dot(normalize(normalize(delta)+sun),n)),165.);
+        gl_FragColor=vec4(mix(c,vec3(1.34,.99,.94),smoothstep(112.,573.,length(delta))),1.);
       }`,
     }),
   );
@@ -79,7 +52,7 @@ async function daylight(scene) {
 
 // Метры по ширине и вдоль кольца хранятся в UV. Полосы, решётка старта,
 // следы резины и тени машин повторяют кривизну асфальта без накладных плоскостей.
-function pavement(map, normalMap) {
+function pavement(map, normalMap, tread, grit, FX, visibleWater) {
   map.repeat.set(0.19, 0.19);
   normalMap.repeat.copy(map.repeat);
   const material = new THREE.MeshStandardMaterial({
@@ -89,17 +62,31 @@ function pavement(map, normalMap) {
     roughness: 0.72,
   });
   material.onBeforeCompile = (sh) => {
-    sh.uniforms.cars = U.cars;
+    Object.assign(sh.uniforms, {
+      cars: U.cars,
+      hubs: FX.MB.u.hubs,
+      bounds: FX.MX.u.bounds,
+      tread: { value: tread },
+      grit: { value: grit },
+      wetImage: U.tRefl,
+      wetView: U.RM,
+      visibleWater,
+    });
     sh.vertexShader =
-      'varying vec2 metre; varying vec3 onRoad;\n' +
+      'attribute vec2 finish; varying vec2 metre, coat; varying vec3 onRoad;\n' +
       sh.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\n metre = uv; onRoad = position;',
+        '#include <begin_vertex>\n metre = uv; coat=finish; onRoad = position;',
       );
     sh.fragmentShader =
       `
       uniform mat4 cars[4];
-      varying vec2 metre;
+      uniform vec4 hubs[16];
+      uniform vec2 bounds[4];
+      uniform sampler2D tread, grit, wetImage;
+      uniform mat4 wetView;
+      uniform float visibleWater;
+      varying vec2 metre, coat;
       varying vec3 onRoad;
       float paintLine(float d, float halfWidth){
         float aa=clamp(fwidth(d)*.62,.007,.28);
@@ -112,13 +99,25 @@ function pavement(map, normalMap) {
           `
       #include <map_fragment>
       float d=metre.x, s=metre.y, a=abs(d);
-      float bend=sin(s*.037);
-      float rubber=1.-smoothstep(.11,.71,abs(abs(d-bend*.42)-.89));
-      rubber+=.73*(1.-smoothstep(.13,.49,abs(abs(a-3.66)-.86)));
+      float bend=sin(s*.0376991);
+      float lane=d-bend*.42;
+      float wear=abs(lane)>1.87 ? lane-sign(lane)*3.81 : lane;
+      vec3 rut=texture2D(tread,vec2(wear/6.4+.5,s/9.6)).rgb;
+      vec3 gravel=texture2D(grit,onRoad.xz/2.5).rgb;
+      float verge=smoothstep(5.65,7.21,a);
+      float rubber=rut.b*(1.-verge)*(.81+.19*coat.y);
+      float chipGrain=gravel.b-.5;
+      float pooling=coat.x+.27*chipGrain+.09*(coat.y-.5)-.28*rubber;
+      float wet=smoothstep(.15,.83,pooling)*(1.-verge);
       float gutter=smoothstep(6.6,8.94,a);
       float chip=smoothstep(.002,.086,diffuseColor.g);
       float patchTone=texture2D(map,vec2(d*.031,s*.013)).g;
-      diffuseColor.rgb*=vec3(.61,.68,.78)*(.88+patchTone*1.4-.23*rubber-.45*gutter);
+      diffuseColor.rgb*=mix(vec3(.52,.56,.63),vec3(.98,.95,.93),coat.y)
+                        *(.91+patchTone*1.4-.48*rubber-.45*gutter+.29*chipGrain);
+      // Узкие швы между участками отремонтированного покрытия.
+      float cut=abs(coat.y+.03*chipGrain-.57);
+      float seam=(1.-smoothstep(.002,.011,cut))*smoothstep(.19,.62,coat.x+patchTone);
+      diffuseColor.rgb*=1.-.4*seam;
       float edge = paintLine(a-6.94,.09);
       float dash = paintLine(a-2.27,.065)*(1.-smoothstep(1.43,1.54,abs(mod(s,8.)-4.)));
       float box = 0.;
@@ -136,17 +135,55 @@ function pavement(map, normalMap) {
       diffuseColor.rgb=mix(diffuseColor.rgb,pigment,line*(.56+.34*chip));
       float tunnel=smoothstep(584.,600.,s)*(1.-smoothstep(719.,731.,s));
       diffuseColor.rgb*=mix(vec3(1.),vec3(.53,.67,.85)*(.9+.15*cos(s*.7854)),tunnel);
+      diffuseColor.rgb*=1.-wet*.48;
       float contact=1.;
-      for(int i=0;i<4;i++){
+      if(length(vViewPosition)<90.) for(int i=0;i<4;i++){
         vec3 local=(cars[i]*vec4(onRoad,1.)).xyz;
-        vec2 q=max(abs(local.xz)-vec2(.65,1.65),vec2(0.));
-        contact*=1.-.86*exp(-dot(q,q)*4.-abs(local.y)*2.1);
+        if(abs(local.x)>2.6||abs(local.z)>4.4||abs(local.y)>2.) continue;
+        vec2 q=max(abs(local.xz)-bounds[i]*vec2(.62,.67),vec2(0.));
+        float body=exp(-dot(q,q)*4.-abs(local.y)*2.1);
+        // Для данной точки ближайшая ступица определяется четвертью кузова.
+        int index=4*i+(local.x>0.?1:0)+(local.z>0.?2:0);
+        vec4 hub=hubs[index];
+        vec2 wheel=(local.xz-hub.xz)/vec2(.175,.255);
+        float lift=max(0.,hub.y-local.y-sqrt(hub.w)/.94);
+        float tyre=exp(-dot(wheel,wheel)-lift*9.);
+        contact*=(1.-.85*body)*(1.-.86*tyre);
       }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+          float roughnessFactor=mix(mix(.8,.5,rubber),.08,wet);
+          roughnessFactor=mix(roughnessFactor,.57,line*.6);`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
+          vec3 bumps=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;
+          bumps.xy*=normalScale;
+          bumps.xy+=mix((rut.rg-.5)*.81,(gravel.rg-.5)*1.12,verge);
+          bumps.xy*=1.-.91*wet;
+          normal=normalize(tbn*bumps);`,
         )
         .replace(
           '#include <opaque_fragment>',
           `
-      outgoingLight*=contact;
+      if(visibleWater>0. && wet>.015) {
+        vec4 projected=wetView*vec4(onRoad,1.);
+        vec2 st=projected.xy/max(.001,projected.w);
+        vec2 edgeUV=min(st,1.-st);
+        float fade=smoothstep(.0,.045,min(edgeUV.x,edgeUV.y))
+          *(1.-smoothstep(41.,78.,length(vViewPosition)))*visibleWater;
+        vec2 wobble=(gravel.rg-.5)*vec2(.013,.029)+(rut.rg-.5)*.021;
+        float glossy=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),4.);
+        vec2 stepUV=vec2(.0016,.004)*roughnessFactor;
+        vec3 reflected=.5*texture2D(wetImage,st+wobble).rgb
+          +.25*(texture2D(wetImage,st+wobble+stepUV).rgb+texture2D(wetImage,st+wobble-stepUV).rgb);
+        float weight=mix(.11,.96,glossy)*fade*wet;
+        outgoingLight=mix(outgoingLight,reflected,weight);
+      }
+      outgoingLight*=contact*(1.-.56*rubber*(1.-line));
       #include <opaque_fragment>`,
         );
   };
@@ -195,8 +232,10 @@ function architecture() {
         float edge=smoothstep(.35,.47,abs(fract((side+10.55)/3.08)-.5));
         float ends=1.-smoothstep(42.,116.,length(vViewPosition));
         outgoingLight=mix(outgoingLight,outgoingLight+sky*(.14+.24*tint),.82);
-        outgoingLight+=ends*(.19*blinds+.06*edge)*tint;
+        outgoingLight+=ends*(.12*blinds+.05*edge)*tint;
         outgoingLight*=.69+.38*tint;
+        float litWindow=smoothstep(.842,.88,tint)*smoothstep(2.,6.,facade.y);
+        outgoingLight+=vec3(1.63,.69,.22)*litWindow*(.81-.35*blinds-.47*edge);
       }
       #include <opaque_fragment>`,
         );
@@ -296,12 +335,89 @@ function signage(scene) {
   }
 }
 
-export async function harbor(scene) {
+// Узкие края зелени пропускают контровой свет. Вершины сравниваем
+// с соседями всего один раз на общей геометрии, до инстансинга.
+function canopy(meshes) {
+  for (const key of ['Tree', 'Palm', 'TreeLow', 'PalmLow']) {
+    const g = meshes[key],
+      p = g.attributes.position;
+    const rise = new Float32Array(p.count),
+      count = new Uint16Array(p.count);
+    const idx = g.index?.array;
+    for (let i = 0; i < (idx?.length ?? p.count); i += 3) {
+      for (let j = 0; j < 3; j++) {
+        const a = idx ? idx[i + j] : i + j,
+          b = idx ? idx[i + ((j + 1) % 3)] : i + ((j + 1) % 3);
+        const dy = p.getY(a) - p.getY(b);
+        rise[a] += dy;
+        rise[b] -= dy;
+        count[a]++;
+        count[b]++;
+      }
+    }
+    for (let j = 0; j < p.count; j++) {
+      const ridge = THREE.MathUtils.clamp((rise[j] / (count[j] || 1)) * 0.72, 0, 1);
+      rise[j] = (key.startsWith('Palm') ? 0.51 : 0.13) + ridge;
+    }
+    g.setAttribute('thin', new THREE.BufferAttribute(rise, 1));
+  }
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.83 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.sunD = U.sunD;
+    sh.vertexShader =
+      'attribute float thin;varying float edgeGlow;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n edgeGlow=thin;');
+    sh.fragmentShader =
+      'uniform vec3 sunD;varying float edgeGlow;\n' +
+      sh.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+        float blade=smoothstep(.96,1.15,diffuseColor.g/max(.001,diffuseColor.r));
+        float viewSun=max(dot(-normalize(vViewPosition),mat3(viewMatrix)*sunD),0.);
+        float scatter=viewSun*viewSun*viewSun;
+        vec3 transmitted=mix(vec3(.008,.015,.03),vec3(.23,.167,.048),scatter);
+        outgoingLight+=blade*edgeGlow*transmitted;
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => 'canopy';
+  return m;
+}
+
+// Один тайл щебня проецируется по трём осям. На вертикальном срезе
+// скалы и на вершине одинаковый размер зёрен, без полярного растяжения.
+function stone(grit) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.92 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.grit = { value: grit };
+    sh.vertexShader =
+      'varying vec3 rock;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n rock=position;');
+    sh.fragmentShader =
+      'uniform sampler2D grit; varying vec3 rock;\n' +
+      sh.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        `
+        vec3 N=inverseTransformDirection(normal,viewMatrix);
+        vec3 w=N*N;w*=w;w/=dot(w,vec3(1.));
+        vec3 X=texture2D(grit,rock.zy/2.5).rgb-.5;
+        vec3 Y=texture2D(grit,rock.xz/2.5).rgb-.5;
+        vec3 Z=texture2D(grit,rock.xy/2.5).rgb-.5;
+        vec3 dv=w.x*vec3(0.,X.y,X.x)+w.y*vec3(Y.x,0.,Y.y)+w.z*vec3(Z.xy,0.);
+        normal=normalize(normal+mat3(viewMatrix)*dv*1.95);
+        diffuseColor.rgb*=1.+.85*dot(w,vec3(X.b,Y.b,Z.b));`,
+      );
+  };
+  m.customProgramCacheKey = () => 'cliffs';
+  return m;
+}
+
+export async function harbor(scene, renderer, FX) {
   const [parts, map, normals] = await Promise.all([
     library('harbor.glb'),
     tex('asphalt.webp', true),
     tex('tarmac.webp', false),
-    daylight(scene),
+    evening(scene, renderer),
     document.fonts.load('900 36px Rally', 'ПОРТ АВРОРА'),
   ]);
   const meshes = Object.fromEntries(parts.map(({ name, meshes }) => [name, meshes[0].geometry]));
@@ -311,17 +427,34 @@ export async function harbor(scene) {
     roughness: 0.72,
   });
   const glass = architecture();
+  const leaves = canopy(meshes),
+    grit = reliefMap(false),
+    rock = stone(grit);
+  const visibleWater = { value: 0 };
+  const { strip, focus } = tarmac(pavement(map, normals, reliefMap(true), grit, FX, visibleWater));
+  scene.add(strip);
+  const lamp = common.clone();
+  lamp.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      outgoingLight+=vec3(5.,3.55,1.97)*step(.81,diffuseColor.g);
+      #include <opaque_fragment>`,
+    );
+  };
+  lamp.customProgramCacheKey = () => 'lanterns';
   const concrete = new THREE.MeshStandardMaterial({
     vertexColors: true,
     side: THREE.DoubleSide,
     roughness: 0.85,
   });
   concrete.onBeforeCompile = (sh) => {
+    sh.uniforms.grit = { value: grit };
     sh.vertexShader =
       'varying vec3 street;\n' +
       sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n street=position;');
     sh.fragmentShader =
-      'varying vec3 street;\n' +
+      'uniform sampler2D grit; varying vec3 street;\n' +
       sh.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -330,7 +463,8 @@ export async function harbor(scene) {
       float slab=smoothstep(.002,.016,min(joint.x,joint.y));
       float roof=abs(normalize(cross(dFdx(street),dFdy(street))).y);
       float blend=roof*(1.-smoothstep(17.,62.,length(vViewPosition)));
-      diffuseColor.rgb*=1.-blend*.24*(1.-slab);`,
+      diffuseColor.rgb*=1.-blend*.24*(1.-slab);
+      diffuseColor.rgb*=1.+blend*.38*(texture2D(grit,street.xz/2.5).b-.5);`,
       );
   };
   concrete.customProgramCacheKey = () => 'curbs';
@@ -339,47 +473,85 @@ export async function harbor(scene) {
     side: THREE.DoubleSide,
     color: new THREE.Color(5, 5, 5),
   });
-  for (const key of ['Road', 'Walk', 'Tunnel', 'Neon', 'Quay', 'Bridge', 'Cliffs']) {
-    const m = key === 'Road' ? pavement(map, normals) : key === 'Neon' ? light : concrete;
+  for (const key of ['Walk', 'Tunnel', 'Neon', 'Quay', 'Bridge', 'Cliffs']) {
+    const m = key === 'Cliffs' ? rock : key === 'Neon' ? light : concrete;
     const o = new THREE.Mesh(meshes[key], m);
     o.castShadow = ['Bridge', 'Tunnel', 'Cliffs'].includes(key);
     o.receiveShadow = true;
     scene.add(o);
   }
-  const tmp = new THREE.Object3D();
-  const groups = [];
+  // Собираем один список видимых экземпляров на тип, а не на квартал.
+  // В отражениях видны и верхушки, вышедшие за границу основной камеры.
+  const tmp = new THREE.Object3D(),
+    groups = [];
+  const buildings = ['Arc', 'Crown', 'Market', 'Hotel', 'Riviera', 'Jet', 'Sky'];
+  const count = buildings.reduce((n, name) => n + layout[name].length, 0);
+  // Тысячи балконов и окон одного дома отбрасывают тень как единый объём.
+  // В цветовом кадре этот блок ничего не рисует, виден настоящий фасад.
+  const blocks = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(19.2, 1, 15.4),
+    new THREE.MeshBasicMaterial({ depthWrite: false, colorWrite: false }),
+    count,
+  );
+  blocks.castShadow = true;
+  blocks.name = 'BuildingShadows';
+  scene.add(blocks);
+  let block = 0;
   for (const [key, poses] of Object.entries(layout)) {
-    const hotel = ['Arc', 'Crown', 'Market', 'Hotel', 'Riviera', 'Jet', 'Sky'].includes(key);
-    // Делим повторяющиеся модули на небольшие участки для отсечения за камерой.
-    const cells = new Map();
-    for (const p of poses) {
-      const cell = Math.floor(p[0] / 94) + ',' + Math.floor(p[2] / 94);
-      if (!cells.has(cell)) cells.set(cell, []);
-      cells.get(cell).push(p);
-    }
-    for (const batch of cells.values()) {
-      const o = new THREE.InstancedMesh(meshes[key], hotel ? glass : common, batch.length);
-      batch.forEach(([x, y, z, a, sx, sy, sz], i) => {
-        tmp.position.set(x, y, z);
-        tmp.rotation.y = a;
-        tmp.scale.set(sx, sy, sz);
-        tmp.updateMatrix();
-        o.setMatrixAt(i, tmp.matrix);
-      });
-      o.castShadow = key !== 'Boat';
+    const hotel = buildings.includes(key);
+    const tree = key === 'Tree' || key === 'Palm';
+    const material = hotel ? glass : key === 'Lamp' ? lamp : tree || key === 'TreeLow' ? leaves : common;
+    function group(name) {
+      const o = new THREE.InstancedMesh(meshes[name], material, poses.length);
+      o.castShadow = !hotel && key !== 'Boat';
       o.receiveShadow = true;
-      o.computeBoundingSphere();
+      o.name = name;
       scene.add(o);
-      const far = hotel || key === 'Wheel' ? 550 : key === 'Boat' ? 325 : 248;
-      groups.push([o, (far + o.boundingSphere.radius) ** 2]);
+      return batch(o);
     }
+    const close = group(key),
+      far = tree ? group(key + 'Low') : null;
+    const geo = meshes[key];
+    const distance = hotel || key === 'Wheel' ? 540 : key === 'Boat' ? 325 : key === 'TreeLow' ? 125 : 250;
+    if (hotel) geo.computeBoundingBox();
+    const instances = poses.map(([x, y, z, rot, sx, sy, sz]) => {
+      tmp.position.set(x, y, z);
+      tmp.rotation.y = rot;
+      tmp.scale.set(sx, sy, sz);
+      tmp.updateMatrix();
+      const matrix = tmp.matrix.clone();
+      const sphere = geo.boundingSphere.clone().applyMatrix4(matrix);
+      if (hotel) {
+        const h = sy * (geo.boundingBox.max.y - 0.65);
+        tmp.position.y += h * 0.5;
+        tmp.scale.y = h;
+        tmp.updateMatrix();
+        blocks.setMatrixAt(block++, tmp.matrix);
+      }
+      return { sphere, matrix, limit: (distance + sphere.radius) ** 2 };
+    });
+    groups.push({ instances, close, far, shadows: !hotel && key !== 'Boat' });
   }
   signage(scene);
   return {
     common,
     meshes,
-    near(eye) {
-      for (const [o, radius] of groups) o.visible = eye.distanceToSquared(o.boundingSphere.center) < radius;
+    strip,
+    visibleWater,
+    near(eye, main, mirror, sun) {
+      focus(eye);
+      for (const { instances, close, far, shadows } of groups) {
+        for (let i = 0; i < instances.length; i++) {
+          const { sphere, matrix, limit } = instances[i];
+          const dist = eye.distanceToSquared(sphere.center);
+          if (dist > limit) continue;
+          const visible = !main || main.intersectsSphere(sphere) || mirror?.intersectsSphere(sphere);
+          if (!visible && (!shadows || !sun?.intersectsSphere(sphere))) continue;
+          (far && dist > 78 ** 2 ? far : close).add(i, matrix);
+        }
+        close.finish();
+        far?.finish();
+      }
     },
   };
 }

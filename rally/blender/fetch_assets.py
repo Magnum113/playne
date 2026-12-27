@@ -17,9 +17,9 @@ maps = {
         "asset": textures + "asphalt_02_nor_gl_1k.jpg",
         "sha256": "42a1c381b53204e83a982db2864479a30bc127bbdeebb1006f8ee51bff099df3",
     },
-    "lagoon.hdr": {
-        "asset": polyhaven + "HDRIs/hdr/2k/blue_lagoon_sunny_2k.hdr",
-        "sha256": "e1ac7c950733b084b6d7b4dedabf5167a11ccac5338f7cd4b348fec6ef12413c",
+    "belfast.hdr": {
+        "asset": polyhaven + "HDRIs/hdr/2k/belfast_sunset_puresky_2k.hdr",
+        "sha256": "273003109ca1cfb798ce6b96e09ac8440f763d0ef0c376bbe77492613540b4a3",
     },
 }
 

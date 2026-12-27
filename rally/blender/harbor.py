@@ -788,6 +788,59 @@ for i in range(12):
             1.37,
         )
 b.save("Cliffs")
+# Низкие террасы за пальмами дают прямой свет на стартовой прямой.
+# Выбор после генерации кварталов сохраняет координаты остальных зданий.
+park = random.Random(5461)
+terraces = {(26, -88), (30, -112), (66, -250), (40, -236), (42, -278)}
+for kind in ["Hotel", "Arc", "Crown"]:
+    for row in layout[kind][:]:
+        if (round(row[0]), round(row[2])) in terraces or (kind == "Hotel" and 20 < row[0] < 34 and -95 < row[2] < -81):
+            layout[kind].remove(row)
+            row[5] = 0.79 if row[2] > -170 else 1.05
+            layout["Market" if row[2] > -170 else "Riviera"].append(row)
+for row in layout["Palm"]:
+    if 9 < row[0] < 20 and -150 < row[2] < 0:
+        row[5] = round(row[5] * 1.16, 3)
+for k in [-1, 1]:
+    # Невысокие кусты за оградой. Кроны до 1.4 м ловят скользящий свет.
+    for i in range(90, 211, 3):
+        if i % 23 < 4:
+            continue
+        put("TreeLow", i, k * 11.92, 0, park.uniform(-pi, pi), 0.44, park.uniform(0.14, 0.19), 0.76)
+    # Тенистый бульвар на подъезде к кварталу с башнями.
+    for i in range(222, 421, 12):
+        if abs(i - 326) < 6 or any(k == side and abs(i - s) < 6 for s, side in shops):
+            continue
+        sc = park.uniform(1.05, 1.48)
+        put("Tree", i, k * park.uniform(12.1, 13.9), 0, park.uniform(-pi, pi), sc, sc * 1.33, sc)
+
+# Две облегчённые кроны. Силуэт важен и на расстоянии, и в тени.
+b = Shape()
+b.beam((0, -0.25, 0), (0.09, 3.8, 0), 0.21, "503d2c", 6, 0.086)
+for i in range(7):
+    phase = i * 2.399
+    x = sin(phase) * (1.45 - i * 0.203)
+    z = cos(phase) * (1.45 - i * 0.203)
+    h = 3.55 + i * 0.45
+    c = park.choice(["4c6b21", "597828", "658533", "426422", "6e8e31"])
+    b.beam((x, h - 1.38, z), (x, h, z), 0.26, shade(c, 0.65), 6, 1.48)
+    b.beam((x, h, z), (x + .16, h + 1.31, z), 1.48, c, 6, 0.62)
+b.save("TreeLow")
+b = Shape()
+b.beam((0, -.2, 0), (0.12, 4.5, 0.17), .235, "86624b", 6, .157)
+b.beam((.12, 4.5, .17), (.008, 8.82, .336), .157, "86624b", 6, .11)
+for i in range(17):
+    a = 2.399 * i
+    u, v = Vector((cos(a), 0, sin(a))), Vector((-sin(a), 0, cos(a)))
+    start = Vector((0, 8.82, .336))
+    mid = start + u * 2.2 + Vector((0, 1.39 - i * .12, 0))
+    tip = start + u * (3.4 + (i % 4) * .32) + Vector((0, 1 - i * .248, 0))
+    c = park.choice(["586f20", "547426", "34612a", "688830", "39692b"])
+    for k in (-1, 1):
+        edge = mid + k * .64 * v - Vector((0, .246, 0))
+        b.face([start, mid, edge], c)
+        b.face([tip, edge, mid], shade(c, .85))
+b.save("PalmLow")
 (ROOT / "src/city-layout.json").write_text(json.dumps(layout, separators=(",", ":")) + "\n")
 # Только уникальные сетки в GLB. Для браузера матрицы берутся из city-layout.json.
 target = Path("harbor-raw.glb").resolve()
@@ -847,10 +900,11 @@ b = Shape()
 b.box(90, -2.16, -70, 2400, 1.2, 2400, "1f9caf")
 b.save("Water")
 scene.world = bpy.data.worlds.new("Port")
-scene.world.color = (0.42, 0.59, 0.79)
-bpy.ops.object.light_add(type="SUN", location=(-76, 83, 24))
-bpy.context.object.rotation_euler = Vector((0.47, 0.76, -1)).to_track_quat("-Z", "Y").to_euler()
-bpy.context.object.data.energy = 3
+scene.world.color = (0.37, 0.41, 0.62)
+bpy.ops.object.light_add(type="SUN", location=(26, 97, 18))
+bpy.context.object.rotation_euler = Vector((-sin(pi / 12), -cos(pi / 12), -math.tan(pi / 18))).to_track_quat("-Z", "Y").to_euler()
+bpy.context.object.data.energy = 4.8
+bpy.context.object.data.color = (1, 0.58, 0.32)
 bpy.ops.object.camera_add(location=(-240, -347, 301))
 scene.camera = bpy.context.object
 scene.camera.rotation_euler = (
@@ -860,14 +914,14 @@ scene.camera.data.lens = 34
 # Файлы текстур CC0 лежат рядом с временным экспортом.
 scene.view_settings.view_transform = "Standard"
 for src, dst in [
-    ("lagoon.hdr", "lagoon.hdr"),
+    ("belfast.hdr", "lagoon.hdr"),
     ("asphalt.jpg", "asphalt.webp"),
     ("normal.jpg", "tarmac.webp"),
 ]:
     image = bpy.data.images.load(str(Path(src).resolve()))
     settings = scene.render.image_settings
     if src.endswith(".hdr"):
-        image.scale(1024, 512)
+        image.scale(1280, 640)
         image.file_format = "HDR"
         image.filepath_raw = str(OUT / dst)
         image.save()

@@ -11,7 +11,7 @@ const label = (id, text) => {
   const node = $(id);
   if (node.textContent !== String(text)) node.textContent = text;
 };
-const storageKey = city ? 'playne.aurora.4000.v6' : 'rally.severny.2400.v5';
+const storageKey = city ? 'playne.aurora.4000.v8' : 'rally.severny.2400.v7';
 let best = 0;
 try {
   const stored = Number(localStorage.getItem(storageKey));
@@ -108,22 +108,35 @@ function standings(race) {
 // Та же ось дороги, что в физике. По горизонтали повороты увеличены.
 const map = $('map'),
   ctx = map.getContext('2d');
+// Чтение размеров карты после записи таймера и позиций принуждало
+// браузер пересчитывать макет посреди каждого кадра.
+let showMap = true;
+new ResizeObserver(([entry]) => {
+  showMap = entry.contentRect.width > 0;
+}).observe(map);
 const project = ({ x, z }) => [36 + x * 0.754, 241 + z * 0.754];
-const circuit = new Path2D();
+// Контур кольца постоянен. В кадре обновляем ближайший отрезок и метки.
+const mapBase = city ? document.createElement('canvas') : null;
 if (city) {
+  mapBase.width = map.width;
+  mapBase.height = map.height;
+  const base = mapBase.getContext('2d');
+  const circuit = new Path2D();
   for (let s = 0; s < LAP; s += 5) circuit.lineTo(...project(road(s)));
   circuit.closePath();
+  base.lineJoin = ctx.lineJoin = 'round';
+  base.lineWidth = 28;
+  base.strokeStyle = '#04142adb';
+  base.stroke(circuit);
+  base.lineWidth = 12;
+  base.strokeStyle = '#f6fbffea';
+  base.stroke(circuit);
 }
 function cityMap(cars, ghost) {
-  if (!map.clientWidth) return;
+  if (!showMap) return;
   ctx.clearRect(0, 0, map.width, map.height);
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 28;
-  ctx.strokeStyle = '#04142adb';
-  ctx.stroke(circuit);
+  ctx.drawImage(mapBase, 0, 0);
   ctx.lineWidth = 12;
-  ctx.strokeStyle = '#f6fbffea';
-  ctx.stroke(circuit);
   ctx.beginPath();
   for (let s = 0; s <= 133; s += 3) ctx.lineTo(...project(road(cars[0].s + s)));
   ctx.strokeStyle = '#ff831f';
@@ -165,9 +178,10 @@ function cityMap(cars, ghost) {
   }
 }
 function minimap(cars, ghost) {
-  if (!map.clientWidth) return;
+  if (!showMap) return;
   const s = -cars[0].z;
-  const at = (d, x = roadX(d)) => [200 + 2.55 * (x - roadX(s)), 388 - (d - s) * 1.24];
+  const center = roadX(s);
+  const at = (d, x = roadX(d)) => [200 + 2.55 * (x - center), 388 - (d - s) * 1.24];
   ctx.clearRect(0, 0, map.width, map.height);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -237,7 +251,8 @@ export function updateHud(race, countdown, touch) {
   const sliding = race.driftTime > 0.13;
   const recent = race.time - race.lastDriftAt < 1.46;
   const drift = $('drift');
-  drift.hidden = countdown > 0 || (!sliding && !recent);
+  const hideDrift = countdown > 0 || (!sliding && !recent);
+  if (drift.hidden !== hideDrift) drift.hidden = hideDrift;
   if (!drift.hidden) {
     drift.classList.toggle('held', sliding);
     drift.querySelector('strong').textContent =
@@ -251,16 +266,18 @@ export function updateHud(race, countdown, touch) {
   $('arc').style.strokeDashoffset = 100 - 100 * clamp(motorRPM(motor, me.rpm) / maxRPM);
   const lapLabel = 'Круг ' + Math.min(Math.floor(distance / LAP) + 1, LAPS) + '/' + LAPS;
   label('remaining', race.city ? lapLabel + ' · ' + left + ' м' : left + ' м до финиша');
-  $('condition').hidden = !(me.damage > 0.05);
+  if ($('condition').hidden !== me.damage <= 0.05) $('condition').hidden = me.damage <= 0.05;
   if (!$('condition').hidden) {
-    $('condition').querySelector('span').textContent = 'Кузов ' + Math.round(100 * (1 - me.damage)) + '%';
+    const text = 'Кузов ' + Math.round(100 * (1 - me.damage)) + '%';
+    const value = $('condition').querySelector('span');
+    if (value.textContent !== text) value.textContent = text;
     $('condition').classList.toggle('severe', me.damage >= 0.52);
   }
   $('progress').style.width = fraction;
   $('marker').style.left = fraction;
   standings(race);
   (race.city ? cityMap : minimap)(race.cars, race.ghostPose);
-  $('ghostHud').hidden = $('ghostMarker').hidden = !race.ghost;
+  if ($('ghostHud').hidden !== !race.ghost) $('ghostHud').hidden = $('ghostMarker').hidden = !race.ghost;
   if (race.ghost) {
     const g = race.ghostPose;
     const gap = Math.round(progress(g) - progress(me));

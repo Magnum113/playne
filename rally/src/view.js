@@ -3,6 +3,7 @@ import * as W from './world.js';
 import { loadCar, makeCar, place, spray } from './car.js';
 import { createGhost } from './ghost.js';
 import { graphics } from './graphics.js';
+import { planarReflection } from './reflection.js';
 import { getModel, createVehicle } from './models.js';
 import { damageEffects } from './wreckage.js';
 import { drivers, Z } from './plan.js';
@@ -12,7 +13,7 @@ import { newCar } from './drive.js';
 const { V, U, sm, LAKE } = W;
 
 export async function createView(stage, progress) {
-  const { R, FX, scene, cam, resize, shot } = graphics(stage);
+  const { R, FX, scene, cam, resize, shot, effects, prepareEffects } = graphics(stage);
   await progress(12, 'Снег и лёд');
   const textures = {
     tSnow: 'snow',
@@ -42,6 +43,7 @@ export async function createView(stage, progress) {
     ice = W.lake();
   scene.add(land, ice);
   await progress(48, 'Зимний лес');
+  const visible = W.visibility();
   const trees = await W.forest(scene, SUN),
     stones = W.rocks(scene);
   await progress(62, 'Горный перевал');
@@ -74,7 +76,7 @@ export async function createView(stage, progress) {
     CARS = drivers.map(({ paint }, i) => makeCar(parts, paint, i));
   CARS.forEach((c) => scene.add(c.root));
   const original = CARS[0];
-  const damage = await damageEffects(scene, true);
+  const damage = await damageEffects(effects, true);
   const dust = spray(scene);
   const ghost = createGhost(scene, parts, cam);
 
@@ -85,13 +87,14 @@ export async function createView(stage, progress) {
   const BACK = 8.2,
     UP = 2.7,
     AIM = 0.25;
+  const path = { h: 0, sl: 0, forward: 0, gy: 0 };
   function camera(who, t) {
     const n = 12;
     let hx = 0,
       hz = 0,
       y = 0;
     for (let i = 0; i < n; i++) {
-      const q = who(0, t - i * 0.035);
+      const q = who(0, t - i * 0.035, path);
       const direction = q.h + q.sl * 0.8 * W.sm(q.forward ?? q.v, 2, 11);
       hx += Math.sin(direction);
       hz -= Math.cos(direction);
@@ -118,52 +121,8 @@ export async function createView(stage, progress) {
       roll: -q.q * 0.25 - q.st * 0.1,
     };
   }
-  // ---- the mirror: the same world from under the ice
-  const RT = new THREE.WebGLRenderTarget(1, 1, {
-      type: THREE.HalfFloatType,
-      generateMipmaps: false,
-    }),
-    rc = new THREE.PerspectiveCamera();
-  U.tRefl.value = RT.texture;
-  rc.matrixAutoUpdate = false;
-  const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
-    pl = new THREE.Plane(),
-    cp = new THREE.Vector4(),
-    qv = new THREE.Vector4();
-  function mirror() {
-    const e = cam.position,
-      f = cam.getWorldDirection(V(0, 0, 0)),
-      up = V(0, 1, 0).applyQuaternion(cam.quaternion);
-    rc.position.set(e.x, 2 * LAKE.y - e.y, e.z);
-    rc.up.set(up.x, -up.y, up.z).multiplyScalar(-1);
-    rc.matrixAutoUpdate = true;
-    rc.lookAt(e.x + f.x, 2 * LAKE.y - (e.y + f.y), e.z + f.z);
-    rc.near = cam.near;
-    rc.far = cam.far;
-    rc.updateMatrixWorld();
-    rc.matrixWorldInverse.copy(rc.matrixWorld).invert();
-    rc.projectionMatrix.copy(cam.projectionMatrix);
-    U.RM.value.copy(BIAS).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
-    pl.setFromNormalAndCoplanarPoint(V(0, 1, 0), V(0, LAKE.y + 0.01, 0)).applyMatrix4(
-      rc.matrixWorldInverse,
-    );
-    cp.set(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant);
-    const P = rc.projectionMatrix,
-      E = P.elements;
-    qv.set((Math.sign(cp.x) + E[8]) / E[0], (Math.sign(cp.y) + E[9]) / E[5], -1, (1 + E[10]) / E[14]);
-    cp.multiplyScalar(2 / cp.dot(qv));
-    E[2] = cp.x;
-    E[6] = cp.y;
-    E[10] = cp.z + 1;
-    E[14] = cp.w;
-    rc.projectionMatrixInverse.copy(P).invert();
-    ice.visible = false;
-    R.setRenderTarget(RT);
-    R.setClearColor(0, 1);
-    R.clear();
-    R.render(scene, rc);
-    ice.visible = true;
-  }
+  const { draw: mirror, target: RT, planePoint } = planarReflection(R, scene, cam, ice);
+  planePoint.y = LAKE.y;
   // the shadow picture moves in whole dots, so shadows do not crawl
   const sx = V(0, 1, 0).cross(SUN).normalize(),
     sy = SUN.clone().cross(sx).normalize(),
@@ -172,9 +131,7 @@ export async function createView(stage, progress) {
         v = 44 / SMAP,
         a = p.dot(sx),
         b = p.dot(sy);
-      return p
-        .addScaledVector(sx, Math.round(a / u) * u - a)
-        .addScaledVector(sy, Math.round(b / v) * v - b);
+      return p.addScaledVector(sx, Math.round(a / u) * u - a).addScaledVector(sy, Math.round(b / v) * v - b);
     };
 
   function portrait(car) {
@@ -237,9 +194,11 @@ export async function createView(stage, progress) {
       s = -me.z,
       dk = W.zone(s + 4, Z.dark, 24);
     U.night.value = dk;
-    trees.near(c.z, 95);
+    ice.visible = -c.z > LAKE.a - 330 && -c.z < LAKE.b + 12;
+    visible.update(cam, ice.visible);
+    trees.near(c, 95, visible);
     land.lod(c.z);
-    stones.near(c.z, 60);
+    stones.near(c, visible);
     peaks.position.set(120, 0.006 * s, -300 - 0.82 * s);
     sun.target.position.copy(snap(V(c.x, me.gy, c.z - 42)));
     sun.position.copy(sun.target.position).addScaledVector(SUN, 330);
@@ -284,8 +243,8 @@ export async function createView(stage, progress) {
     dust.m.uniforms.lampK.value = 2.2 * dk;
     if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits, race.grid);
     FX.FN.u.ex.value = 0.285 * (1 + 0.85 * dk);
-    ice.visible = -cam.position.z > LAKE.a - 330 && -cam.position.z < LAKE.b + 12;
     shot(sun, ice.visible ? mirror : undefined);
+    if (!menu) prepareEffects();
   }
   return {
     async select(id) {

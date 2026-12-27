@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="origin" />
     <meta name="theme-color" content="#0a1422" />
     <title>Гонки — Порт Аврора и Снежное ралли | Playne</title>
     <meta
@@ -98,6 +99,10 @@
         <path d="M4 21V10a8 8 0 0 1 16 0v11l-4-3-4 3-4-3z" />
         <path d="M9 10v2m6-2v2" stroke-width="2.5" />
       </symbol>
+      <symbol id="shareIcon" viewBox="0 0 24 24">
+        <circle cx="18" cy="5" r="3" /><circle cx="18" cy="19" r="3" />
+        <circle cx="6" cy="12" r="3" /><path d="M8.6 10.5l6.8-4m-6.8 7l6.8 4" />
+      </symbol>
       <symbol id="turn" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" stroke-width="3" /></symbol>
     </svg>
     <canvas id="stage" aria-label="Трёхмерная гонка"></canvas>
@@ -156,6 +161,7 @@
         <div class="picked" id="picked" hidden>
           <svg><use href="#ghostIcon" /></svg>
           <span id="opponent"></span>
+          <span id="inviteError" role="status" hidden></span>
           <time id="targetTime"></time>
           <button id="removeOpponent" aria-label="Убрать призрака">
             <svg><use href="#cross" /></svg>
@@ -274,6 +280,9 @@
       </div>
       <div id="saved" hidden>
         <div id="saveStatus" role="status"></div>
+        <button id="challenge" aria-haspopup="dialog" hidden>
+          <svg><use href="#shareIcon" /></svg>Бросить вызов
+        </button>
         <button id="afterLeaders">
           <svg><use href="#cup" /></svg>Лидеры
         </button>
@@ -317,6 +326,32 @@
         <a id="boardAccount"></a>
         <button id="noGhost" hidden>Убрать призрака</button>
       </div>
+    </dialog>
+    <dialog id="challengeDialog" aria-labelledby="shareTitle" aria-describedby="shareNote">
+      <div class="boardHead">
+        <div>
+          <div class="label" id="shareCourse"></div>
+          <h2 id="shareTitle">Вызов другу</h2>
+        </div>
+        <button id="closeShare" aria-label="Закрыть" autofocus>
+          <svg><use href="#cross" /></svg>
+        </button>
+      </div>
+      <div class="challengeRun">
+        <svg><use href="#ghostIcon" /></svg>
+        <span id="shareVehicle"></span>
+        <time id="shareTime"></time>
+      </div>
+      <p id="shareNote">У друга уже будут выбраны ваша трасса и ваш призрак. Вход не нужен.</p>
+      <div id="shareActions" hidden>
+        <input id="shareUrl" aria-label="Ссылка на вызов" type="text" readonly />
+        <div>
+          <button id="copyLink">Скопировать ссылку</button>
+          <button id="sendLink"><svg><use href="#shareIcon" /></svg>Поделиться</button>
+        </div>
+      </div>
+      <div id="shareStatus" role="status"></div>
+      <button id="repeatShare" hidden>Повторить</button>
     </dialog>
     <dialog id="garage" aria-labelledby="garageTitle">
       <div class="boardHead">

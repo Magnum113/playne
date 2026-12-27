@@ -4,11 +4,8 @@ import { setImmediate as giveTime } from "node:timers/promises";
 import { entrySeen, entryFinish } from "./retention";
 import {
   VERSION,
-  CITY_VERSION,
-  CITY_MANUAL,
-  SNOW_MANUAL,
-  SNOW_SUSPENSION,
-  CITY_SUSPENSION,
+  SNOW_CONTACT,
+  CITY_CONTACT,
   versions,
   editions,
   validSetup,
@@ -36,7 +33,7 @@ export async function claimRace(
   const match = /^\/race\/\?(mode=snow&)?claim=([\da-f-]+)$/i.exec(path);
   if (!match || !uuid.test(match[2])) return;
   // Для старых ссылок без mode допустим также зимний заезд.
-  const allowed = match[1] ? editions(SNOW_SUSPENSION) : versions;
+  const allowed = match[1] ? editions(SNOW_CONTACT) : versions;
   await client.query(
     `UPDATE playne_race_runs SET owner_id=$1
       WHERE id=$2 AND version=ANY($3::int[]) AND browser_hash=$4 AND owner_id IS NULL
@@ -47,19 +44,14 @@ export async function claimRace(
 
 export async function accountRaceBest(pool: Pool, owner: string) {
   const { rows } = await pool.query(
-    `SELECT coalesce(min(elapsed_ms) FILTER (WHERE version=$6), min(elapsed_ms) FILTER (WHERE version=$4), min(elapsed_ms) FILTER (WHERE version=$2)) AS "raceBestMs",
-            coalesce(min(elapsed_ms) FILTER (WHERE version=$7), min(elapsed_ms) FILTER (WHERE version=$5), min(elapsed_ms) FILTER (WHERE version=$3)) AS "cityBestMs"
-     FROM playne_race_runs WHERE owner_id=$1 AND version IN ($2,$3,$4,$5,$6,$7)
-     AND completed_at IS NOT NULL`,
-    [
-      owner,
-      VERSION,
-      CITY_VERSION,
-      SNOW_MANUAL,
-      CITY_MANUAL,
-      SNOW_SUSPENSION,
-      CITY_SUSPENSION,
-    ],
+    `SELECT
+       (SELECT elapsed_ms FROM playne_race_runs
+        WHERE owner_id=$1 AND version=ANY($2::int[]) AND completed_at IS NOT NULL
+        ORDER BY version DESC,elapsed_ms LIMIT 1) AS "raceBestMs",
+       (SELECT elapsed_ms FROM playne_race_runs
+        WHERE owner_id=$1 AND version=ANY($3::int[]) AND completed_at IS NOT NULL
+        ORDER BY version DESC,elapsed_ms LIMIT 1) AS "cityBestMs"`,
+    [owner, editions(SNOW_CONTACT), editions(CITY_CONTACT)],
   );
   return rows[0];
 }
@@ -299,6 +291,56 @@ export function registerRaceRoutes(
     },
   );
 
+  // Идентификаторы рекордов публичны. Отдельную ссылку может создать
+  // только владелец заезда или тот браузер, который завершил его как гость.
+  app.post<{ Params: { id: string } }>(
+    "/api/race/:id/challenge",
+    limit(24),
+    async (req, reply) => {
+      reply.header("Cache-Control", "private, no-store");
+      const { id } = req.params;
+      if (!uuid.test(id)) return missing();
+      const player = await user(req);
+      const { rows } = await pool.query(
+        `UPDATE playne_race_runs SET challenge_id=coalesce(challenge_id,gen_random_uuid())
+         WHERE id=$1 AND completed_at IS NOT NULL AND version=ANY($2::int[])
+           AND (owner_id=$3 OR (owner_id IS NULL AND browser_hash=$4
+                AND started_at > now() - interval '24 hours'))
+         RETURNING challenge_id AS token,version,
+           CASE WHEN owner_id IS NULL THEN started_at + interval '24 hours' END AS "expiresAt"`,
+        [id, versions, player?.id ?? null, browser(req, reply)],
+      );
+      return rows[0] ?? missing();
+    },
+  );
+
+  app.get<{ Params: { token: string } }>(
+    "/api/race/challenges/:token",
+    limit(60),
+    async (req, reply) => {
+      reply.header("Cache-Control", "private, no-store");
+      const { token } = req.params;
+      if (!uuid.test(token)) return missing();
+      const { rows } = await pool.query(
+        `SELECT coalesce(u.nickname,'Гость') AS nickname,r.elapsed_ms AS ms,
+                r.frames,r.version,r.vehicle
+         FROM playne_race_runs r LEFT JOIN playne_users u ON u.id=r.owner_id
+         WHERE r.challenge_id=$1 AND r.completed_at IS NOT NULL AND r.version=ANY($2::int[])
+           AND (r.owner_id IS NOT NULL OR r.started_at > now() - interval '24 hours')`,
+        [token, versions],
+      );
+      if (!rows[0]) return missing();
+      const { nickname, ms, frames, version, vehicle } = rows[0];
+      return {
+        nickname,
+        ms,
+        version,
+        vehicle,
+        frames: frames.toString("base64"),
+      };
+    },
+  );
+
   app.get<{ Params: { id: string } }>(
     "/api/race/:id/ghost",
     limit(60),
@@ -306,7 +348,7 @@ export function registerRaceRoutes(
       const { id } = req.params;
       if (!uuid.test(id)) return missing();
       const player = await user(req);
-      // Публично доступен только текущий рекорд. История доступна владельцу.
+      // По ID доступен только текущий рекорд или собственный заезд.
       const { rows } = await pool.query(
         `SELECT r.id,u.nickname,r.elapsed_ms AS ms,r.frames,r.version,r.vehicle
        FROM playne_race_runs r JOIN playne_users u ON r.owner_id=u.id
