@@ -99,7 +99,7 @@
 }
 .towerLap span:first-child,
 .jobClock small,
-#gpClock span,
+#gpClock > div:not(#gpGhost) span,
 .driveSpeed small {
   font-size: 0.78em;
   letter-spacing: 0.075em;
@@ -305,13 +305,23 @@
   width: fit-content;
   max-width: 100%;
 }
+#gpHealth {
+  text-wrap: balance;
+}
 #gpGhost {
   margin-left: auto;
+  display: flex;
+  gap: 0.4em;
   color: #a8f4ff;
   background: #0f1b30df;
-  text-overflow: ellipsis;
-  overflow: hidden;
   white-space: nowrap;
+}
+#gpGhost bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#gpGhost span {
+  flex: none;
 }
 :is(#gpHealth, #gpGhost, #raceControl, #raceRadio):empty {
   display: none;
@@ -322,6 +332,7 @@
   text-align: right;
   width: var(--pod);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: end;
 }
 #gpClock > div:not(#gpGhost) {
@@ -971,15 +982,22 @@
     margin-top: 5px;
     border-radius: 7px;
   }
+  .gp #hud {
+    --map-top: calc(52px + 2.5 * var(--data));
+    --map-width: clamp(102px, 30vw, 143px);
+    /* The 400 × 248 map moves down when a ghost adds a second timing row. */
+    --below-map: calc(var(--map-top) + 0.62 * var(--map-width) + 6px);
+    --banner-top: max(174px, 15vh + 42px, var(--below-map));
+  }
+  .gp #hud:has(#gpGhost:not(:empty)) {
+    --map-top: calc(58px + 4.4 * var(--data));
+  }
   .gp #hud #map {
-    top: calc(var(--race-t) + 79px);
+    top: calc(var(--race-t) + var(--map-top));
     right: var(--race-r);
-    width: clamp(102px, 30vw, 143px);
+    width: var(--map-width);
     bottom: auto;
     left: auto;
-  }
-  .gp #hud:has(#gpGhost:not(:empty)) #map {
-    top: calc(var(--race-t) + 105px);
   }
   #gpDrive {
     left: calc(var(--race-l) + var(--stick) + 3px);
@@ -1099,7 +1117,7 @@
     font-size: 0.91em;
   }
   #gpMessages {
-    top: calc(var(--race-t) + max(172px, 16vh + 36px));
+    top: calc(var(--race-t) + max(176px, var(--banner-top)));
     max-width: 80vw;
   }
   #raceControl,
@@ -1112,7 +1130,7 @@
   }
   #pitApproach,
   #gpService {
-    top: calc(var(--race-t) + max(174px, 15vh + 42px));
+    top: calc(var(--race-t) + var(--banner-top));
     max-width: calc(100vw - var(--race-r) - var(--race-l));
   }
   #pitApproach {
@@ -1125,7 +1143,7 @@
     font-size: 1.21em;
   }
   #hud:not([data-pit='']) #gpMessages {
-    top: calc(var(--race-t) + max(228px, 15vh + 96px));
+    top: calc(var(--race-t) + var(--banner-top) + 54px);
   }
   #hud[data-pit='stop'] #gpMessages {
     top: calc(var(--race-t) + 57px);
@@ -1171,12 +1189,9 @@
   #hud[data-pit='approach'] #gpHealth {
     display: none;
   }
-  #gpService,
-  #pitApproach {
-    top: calc(var(--race-t) + 144px);
-  }
-  #hud:not([data-pit='']) #gpMessages {
-    top: calc(var(--race-t) + 196px);
+  .gp #hud {
+    --map-width: clamp(92px, 27vw, 100px);
+    --banner-top: max(144px, var(--below-map));
   }
 }
 @media (orientation: landscape) and (pointer: coarse), (orientation: landscape) and (max-width: 760px) {
@@ -1185,8 +1200,7 @@
     --data: var(--small-number);
     --chip: 32px;
   }
-  .gp #hud #map,
-  .gp #hud:has(#gpGhost:not(:empty)) #map {
+  .gp #hud #map {
     top: auto;
     bottom: var(--race-b);
     left: var(--map-left);
@@ -1216,7 +1230,7 @@
     max-width: 44vw;
   }
   #hud:not([data-pit='']) #gpMessages {
-    top: calc(var(--race-t) + 56px);
+    top: calc(var(--race-t) + max(56px, 4.65em));
   }
   #hud[data-pit='stop'] #gpMessages {
     top: calc(var(--race-t) + 3px);
@@ -1254,6 +1268,9 @@
 @media (max-height: 386px) and (orientation: landscape) {
   .gp #hud {
     --chip: 28px;
+  }
+  #gpClock {
+    top: calc(var(--race-t) + 55px);
   }
   #gpTower #standings li {
     height: 1.52em;

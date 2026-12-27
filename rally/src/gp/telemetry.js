@@ -415,6 +415,13 @@ export function instruments(r) {
     brake = $('gpBrake'),
     gas = $('gpGas');
   const dial = $('speedometer');
+  const ghost = $('gpGhost');
+  ghost.replaceChildren();
+  if (r.ghost) {
+    const name = document.createElement('bdi');
+    name.textContent = r.ghost.name;
+    ghost.append(name, ' ', document.createElement('span'));
+  }
   let update = -1,
     led = -1,
     prompt = -1;
@@ -477,10 +484,10 @@ export function instruments(r) {
           Math.round(damage * 100) +
           '%'
         : '';
-    set('gpHealth', [warn, c.pen ? '+' + c.pen + ' с' : ''].filter(Boolean).join(' · '));
+    set('gpHealth', [warn, c.pen ? '+' + c.pen + '\u00a0с' : ''].filter(Boolean).join(' · '));
     if (r.ghost) {
-      const d = r.ghost.at(r.time).s - c.s;
-      set('gpGhost', r.ghost.name + ' ' + (d > 0 ? '+' : '') + Math.round(d) + ' м');
-    } else set('gpGhost', '');
+      const d = Math.round(r.ghost.at(r.time).s - c.s);
+      write(ghost.lastElementChild, (d > 0 ? '+' : '') + d + ' м');
+    }
   };
 }
