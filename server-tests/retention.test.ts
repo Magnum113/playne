@@ -187,7 +187,7 @@ const db = process.env.TEST_DATABASE_URL;
       VALUES(1,$1,now()+interval '3 minutes',now()+interval '4 minutes',60000,1,152,'a')`, [hash("a4")]);
     expect((await read()).search[0]).toMatchObject({visits:4,finishes:4,follow:3,to_shade:1});
   });
-  it("counts unique links separately from send actions and removes self plays, admin and retries", async () => {
+  it("counts unique links once across retries and excludes self plays and admin", async () => {
     await entrySeen(pool,"search.naglaz.compact.yandex",hash("p"));
     const source = await finish("p",{owner:player});
     const token="x".repeat(43);
@@ -199,11 +199,11 @@ const db = process.env.TEST_DATABASE_URL;
         [{comparison:true,comparisonToken:token,...(s==="s"?{retryOf:source}:{})},s==="t",id]);
     }
     const stats = (await read()).invites;
-    expect(stats).toEqual([{game:"naglaz",links:1,copied:1,messages:1,shared:1,started:1,finished:0,first_finishes:0,daily:0,resumed:0}]);
+    expect(stats).toEqual([{game:"naglaz",links:1,copied:1,messages:1,shared:1,started:1,finished:1,first_finishes:1,daily:0,resumed:0,comparable:1,mature:0,finished_week:0}]);
     const daily = await finish("d");
     await pool.query("INSERT INTO playne_daily_invites(run_id,source_run_id,issued_at,resumed) SELECT $1,run_id,created_at,true FROM playne_challenges", [daily]);
     const updated = await read("?channel=search");
-    expect(updated.invites[0]).toMatchObject({started:1,finished:1,first_finishes:0,daily:1,resumed:1});
+    expect(updated.invites[0]).toMatchObject({started:1,finished:1,first_finishes:1,daily:1,resumed:1});
     await finish("returning", { game: "circle" });
     for (const browser of ["first", "second", "returning", "second"]) {
       const id = await finish(browser, { comparison: true });
@@ -211,14 +211,41 @@ const db = process.env.TEST_DATABASE_URL;
         { comparison: true, comparisonToken: token }, id,
       ]);
     }
-    expect((await read()).invites[0]).toMatchObject({started:1,finished:1,first_finishes:2});
+    expect((await read()).invites[0]).toMatchObject({started:1,finished:1,first_finishes:3});
     await pool.query(`INSERT INTO playne_race_runs(version,browser_hash,started_at,completed_at,elapsed_ms,place,peak_kmh,frames)
       VALUES(1,$1,now()-interval '2 minutes',now()-interval '1 minute',60000,2,130,'a')`, [hash("first")]);
-    expect((await read()).invites[0]).toMatchObject({started:1,finished:1,first_finishes:1});
+    expect((await read()).invites[0]).toMatchObject({started:1,finished:1,first_finishes:2});
     expect(JSON.stringify(updated)).not.toContain(token);
     expect((await read("?viewport=wide")).invites).toHaveLength(0);
     await pool.query("UPDATE playne_challenges SET revoked_at=now()");
     expect((await read()).invites).toHaveLength(0);
+  });
+  it("matches the seven-day invitation baseline without mixing new games, late finishes or old URLs", async () => {
+    for (const [i, name] of ["retry", "new", "late", "reused", "other", "unfinished"].entries()) {
+      const game = name === "other" ? "malokto" : "naglaz";
+      const source = await finish("source" + i, {game, at:"now()-interval '16 days'"});
+      const token = String(i).repeat(43);
+      const age = name === "new" ? 2 : 10;
+      await pool.query(
+        `INSERT INTO playne_challenges(token,run_id,browser_hash,created_at,share_v2_at)
+         VALUES($1,$2,$3,now()-$4*interval '1 day',now()-$5*interval '1 day')`,
+        [token,source,hash("source" + i),name === "reused" ? 14 : age,age],
+      );
+      if (name === "unfinished") continue;
+      for (let j = 0; j < (name === "retry" ? 2 : 1); j++) {
+        const id = await finish("target" + i, {game,comparison:true,
+          at:name === "late" || name === "new" ? "now()-interval '1 day'" : "now()-interval '4 days'"});
+        await pool.query("UPDATE playne_games SET challenge=$1 WHERE id=$2", [
+          {comparison:true,comparisonToken:token,...(name === "retry" && {retryOf:source})},id,
+        ]);
+      }
+    }
+    const report = await read();
+    expect(report.inviteBaseline).toMatchObject({links:293,finished:25});
+    expect(report.invites[0]).toMatchObject({game:"naglaz",links:5,finished:4,comparable:4,mature:3,finished_week:1});
+    expect(report.invites[1]).toMatchObject({game:"malokto",comparable:0,mature:0,finished_week:0});
+    for (const filter of ["?days=7","?viewport=wide","?channel=search"])
+      expect((await read(filter)).inviteBaseline).toBeNull();
   });
   it("keeps all reports owner-only, even for an authenticated player", async () => {
     expect((await get(report)).statusCode).toBe(401);

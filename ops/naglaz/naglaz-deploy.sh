@@ -311,7 +311,7 @@ with tarfile.open(archive, mode="r:") as bundle:
             raise SystemExit("archive contains platform metadata")
         if member.isdir() and member.type != tarfile.DIRTYPE:
             raise SystemExit("archive contains a non-standard directory")
-        if member.isdir() and normalized not in {"naglaz/race", "naglaz/race/assets", "api", "naglaz/account", "naglaz/leaderboard", "naglaz/privacy", "naglaz/terms", "naglaz", "naglaz/assets", "naglaz/art", "naglaz/art/flow", "naglaz/art/malokto", "naglaz/malokto", "naglaz/swarm", "naglaz/naglaz", "naglaz/circle", "naglaz/colorfle", "naglaz/geo", "naglaz/pressure", "naglaz/one-line", "naglaz/perception", "naglaz/brain", "naglaz/brain/flash", "naglaz/brain/rotate", "naglaz/brain/slide", "naglaz/brain/dispatch", "naglaz/guides/brain", "naglaz/design-system", "naglaz/guides", "naglaz/guides/naglaz", "naglaz/guides/perfect-circle", "naglaz/guides/colorfle", "naglaz/guides/geoguessr", "naglaz/guides/one-line"}:
+        if member.isdir() and normalized not in {"naglaz/race", "naglaz/race/assets", "api", "naglaz/account", "naglaz/leaderboard", "naglaz/privacy", "naglaz/terms", "naglaz", "naglaz/assets", "naglaz/art", "naglaz/art/flow", "naglaz/art/malokto", "naglaz/malokto", "naglaz/swarm", "naglaz/naglaz", "naglaz/circle", "naglaz/colorfle", "naglaz/geo", "naglaz/pressure", "naglaz/one-line", "naglaz/perception", "naglaz/brain", "naglaz/brain/flash", "naglaz/brain/rotate", "naglaz/brain/slide", "naglaz/brain/dispatch", "naglaz/guides/brain", "naglaz/design-system", "naglaz/guides", "naglaz/guides/naglaz", "naglaz/guides/perfect-circle", "naglaz/guides/colorfle", "naglaz/guides/malokto", "naglaz/guides/geoguessr", "naglaz/guides/one-line"}:
             raise SystemExit("archive contains an unexpected directory")
         if member.isfile() and member.type not in {tarfile.REGTYPE, tarfile.AREGTYPE}:
             raise SystemExit("archive contains a sparse or non-standard regular file")
@@ -363,7 +363,7 @@ with tarfile.open(archive, mode="r:") as bundle:
     optional_pages = {
         "naglaz/circle/index.html", "naglaz/colorfle/index.html", "naglaz/geo/index.html", "naglaz/pressure/index.html", "naglaz/one-line/index.html", "naglaz/perception/index.html", "naglaz/malokto/index.html", "naglaz/swarm/index.html", "naglaz/brain/index.html", "naglaz/brain/flash/index.html", "naglaz/brain/rotate/index.html", "naglaz/brain/slide/index.html", "naglaz/brain/dispatch/index.html", "naglaz/guides/brain/index.html", "naglaz/design-system/index.html",
         "naglaz/guides/index.html", "naglaz/guides/naglaz/index.html",
-        "naglaz/guides/perfect-circle/index.html", "naglaz/guides/colorfle/index.html", "naglaz/guides/geoguessr/index.html", "naglaz/guides/one-line/index.html",
+        "naglaz/guides/perfect-circle/index.html", "naglaz/guides/colorfle/index.html", "naglaz/guides/malokto/index.html", "naglaz/guides/geoguessr/index.html", "naglaz/guides/one-line/index.html",
         "naglaz/robots.txt", "naglaz/sitemap.xml", "naglaz/404.html",
         "naglaz/destroy.html", "naglaz/account/index.html", "naglaz/leaderboard/index.html",
         "naglaz/privacy/index.html", "naglaz/terms/index.html", "api/server.cjs", "api/schema.sql",
@@ -540,7 +540,7 @@ health_check() {
   fi
 
   # Optional for compatibility with releases built before the SEO pages existed.
-  for public_path in race/index.html malokto/index.html art/malokto/cavern.webp art/malokto/lantern.webp perception/index.html swarm/index.html brain/index.html brain/flash/index.html brain/rotate/index.html brain/slide/index.html brain/dispatch/index.html guides/brain/index.html design-system/index.html pressure/index.html one-line/index.html guides/one-line/index.html account/index.html leaderboard/index.html privacy/index.html terms/index.html geo/index.html robots.txt sitemap.xml guides/index.html guides/naglaz/index.html guides/perfect-circle/index.html guides/colorfle/index.html guides/geoguessr/index.html; do
+  for public_path in race/index.html malokto/index.html art/malokto/cavern.webp art/malokto/lantern.webp perception/index.html swarm/index.html brain/index.html brain/flash/index.html brain/rotate/index.html brain/slide/index.html brain/dispatch/index.html guides/brain/index.html design-system/index.html pressure/index.html one-line/index.html guides/one-line/index.html account/index.html leaderboard/index.html privacy/index.html terms/index.html geo/index.html robots.txt sitemap.xml guides/index.html guides/naglaz/index.html guides/perfect-circle/index.html guides/colorfle/index.html guides/malokto/index.html guides/geoguessr/index.html; do
     if [[ -f "$release_dir/naglaz/$public_path" ]]; then
       request_path="${public_path%index.html}"
       curl "${curl_options[@]}" --fail "https://playne.ru/$request_path" --output "$index_file" || return 1

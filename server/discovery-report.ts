@@ -13,7 +13,8 @@ export async function discoveryReport(
   const { rows: invites } = await pool.query<InviteRow>(
     `
     WITH links AS (
-      SELECT c.*, g.game, g.owner_id, g.browser_hash AS author_browser
+      SELECT c.*, g.game, g.owner_id, g.browser_hash AS author_browser,
+        (c.created_at=c.share_v2_at AND g.game IN ('geo','naglaz','circle','colorfle','pressure')) AS comparable
       FROM playne_challenges c JOIN playne_games g ON g.id=c.run_id
       LEFT JOIN playne_entries e ON e.browser_hash=c.browser_hash
       WHERE c.share_v2_at>=now()-$1*interval '1 day' AND c.revoked_at IS NULL
@@ -25,7 +26,6 @@ export async function discoveryReport(
       SELECT l.run_id, r.id, r.browser_hash, r.owner_id, r.completed_at, false AS daily, false AS resumed
       FROM links l JOIN playne_games r ON r.challenge->>'comparisonToken'=l.token
       WHERE r.challenge->>'comparison'='true' AND r.created_at>=l.share_v2_at
-        AND r.challenge->>'retryOf' IS NULL
       UNION ALL
       SELECT l.run_id, r.id, r.browser_hash, r.owner_id, r.completed_at, true, d.resumed
       FROM links l JOIN playne_daily_invites d ON d.source_run_id=l.run_id AND d.issued_at=l.created_at
@@ -37,6 +37,10 @@ export async function discoveryReport(
       count(DISTINCT l.run_id) FILTER(WHERE l.native_share_at IS NOT NULL)::int AS shared,
       count(DISTINCT r.run_id)::int AS started,
       count(DISTINCT r.run_id) FILTER(WHERE r.completed_at IS NOT NULL)::int AS finished,
+      count(DISTINCT l.run_id) FILTER(WHERE l.comparable)::int AS comparable,
+      count(DISTINCT l.run_id) FILTER(WHERE l.comparable AND l.created_at<=now()-interval '168 hours')::int AS mature,
+      count(DISTINCT l.run_id) FILTER(WHERE l.comparable AND l.created_at<=now()-interval '168 hours'
+        AND r.completed_at<l.created_at+interval '168 hours')::int AS finished_week,
       count(DISTINCT r.browser_hash) FILTER(WHERE r.completed_at IS NOT NULL AND NOT r.resumed
         AND NOT EXISTS(SELECT 1 FROM playne_games h
           WHERE (h.browser_hash=r.browser_hash OR h.owner_id=r.owner_id)
@@ -107,5 +111,11 @@ export async function discoveryReport(
     FROM stages GROUP BY mode ORDER BY mode`,
     [days, channel, viewport, admin],
   );
-  return { invites, search, shade };
+  // Frozen aggregate from the product report (challenge7 cohort A). Only
+  // compare the same five games, with 168h follow-up and unfiltered senders.
+  // Keep the historical counts on this authenticated endpoint only.
+  const inviteBaseline = days > 7 && channel === "all" && viewport === "all"
+    ? { links: 293, finished: 25, from: "2026-11-29", to: "2026-12-19" }
+    : null;
+  return { invites, inviteBaseline, search, shade };
 }

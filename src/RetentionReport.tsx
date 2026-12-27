@@ -318,10 +318,39 @@ function Daily({ rows }: { rows: RetentionData["daily"] }) {
 
 const gameLabel = (key: string) => entryPages[key as keyof typeof entryPages] ?? key;
 
-function Invitations({ rows }: { rows: RetentionData["invites"] }) {
-  if (!rows.length) return <p>Пока нет вызовов с новым форматом приглашения и такими фильтрами.</p>;
+function Invitations({ rows, baseline }: {
+  rows: RetentionData["invites"];
+  baseline: RetentionData["inviteBaseline"];
+}) {
   const sum = (field: Exclude<keyof (typeof rows)[number], "game">) =>
     rows.reduce((total, row) => total + row[field], 0);
+  const mature = sum("mature");
+  const pending = sum("comparable") - mature;
+  const finished = sum("finished_week");
+  const comparison = baseline && (
+    <>
+      <h3>Друг закончил за 7 дней</h3>
+      <div className="retention-arms">
+        <div>
+          <span>До обновления</span>
+          <strong>{pct(baseline.finished, baseline.links)}</strong>
+          <span>{baseline.finished} из {baseline.links} ссылок</span>
+        </div>
+        <div>
+          <span>После обновления</span>
+          <strong>{pct(finished, mature)}</strong>
+          <span>{mature ? finished + " из " + mature + " ссылок" : "Ждём полные 7 дней"}</span>
+        </div>
+      </div>
+      <p>
+        В обоих периодах учитываем новые ссылки на «Где я?», «На глаз», «Оттенок», «Жми» и «Круг».
+        Берём первый финал друга за неделю, даже если он прошёл игру со второй попытки.{" "}
+        {pending > 0 && <>Ещё под наблюдением — {pending}. </>}
+        До обновления — с {date(baseline.from)} по {date(baseline.to)} 2026 года.
+      </p>
+    </>
+  );
+  if (!rows.length) return <>{comparison}<p>Пока нет новых вызовов с этими фильтрами.</p></>;
   return (
     <>
       <div className="geo-report-stats">
@@ -375,9 +404,10 @@ function Invitations({ rows }: { rows: RetentionData["invites"] }) {
       )}
       <p>
         Считаем активные ссылки по первому использованию новой кнопки. Каждая ссылка учитывается один раз в
-        каждом столбце. Источник и экран относятся к отправителю. Собственные ответы и повторы исключены. В
+        каждом столбце. Источник и экран относятся к отправителю. Собственные ответы исключены. В
         «Рое» сервер фиксирует прохождение при сохранении результата.
       </p>
+      {comparison}
     </>
   );
 }
@@ -551,7 +581,9 @@ export default function RetentionReport() {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const reveal = () => {
-      if (location.hash !== "#retention") return;
+      const match = /^#retention(?:-(test|source|daily|invites|search|shade))?$/.exec(location.hash);
+      if (!match) return;
+      setTab(match[1] ?? "test");
       setOpen(true);
       document.getElementById("retention")?.scrollIntoView();
     };
@@ -665,7 +697,7 @@ export default function RetentionReport() {
           ) : tab === "source" ? (
             <Sources rows={report.entries} />
           ) : tab === "invites" ? (
-            <Invitations rows={report.invites ?? []} />
+            <Invitations rows={report.invites ?? []} baseline={report.inviteBaseline} />
           ) : tab === "search" ? (
             <SearchTraffic rows={report.search ?? []} days={Number(filters.days)} engine={engine} />
           ) : tab === "shade" ? (

@@ -48,6 +48,7 @@ export type SearchRow = {
 export type InviteRow = {
   game: string; links: number; copied: number; messages: number; shared: number;
   started: number; finished: number; first_finishes: number; daily: number; resumed: number;
+  comparable: number; mature: number; finished_week: number;
 };
 export type ShadeRow = {
   mode: string; starts: number; finishes: number; scores: number | null;
@@ -56,6 +57,7 @@ export type ShadeRow = {
 export type RetentionData = {
   search: SearchRow[];
   invites: InviteRow[];
+  inviteBaseline: { links: number; finished: number; from: string; to: string } | null;
   shade: ShadeRow[];
   entries: EntryRow[];
   test: TestSnapshot;
