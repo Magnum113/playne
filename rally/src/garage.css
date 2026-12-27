@@ -181,7 +181,7 @@
 }
 @media (max-width: 680px) and (orientation: portrait) {
   #drift:not([hidden]) {
-    top: calc(var(--bottom) + 24vh);
+    top: calc(var(--bottom) + max(24vh, 205px));
     font-size: 16px;
   }
   .touch {
@@ -198,6 +198,20 @@
   }
   #bestSlide {
     margin: 0 5px;
+  }
+}
+@media (max-width: 680px) and (max-height: 700px) and (orientation: portrait) {
+  #drift:not([hidden]) {
+    top: calc(var(--bottom) + 186px);
+    font-size: 14px;
+  }
+}
+@media (min-width: 681px) and (max-aspect-ratio: 1079/1000) {
+  .route {
+    width: min(40vw, calc(100vw - var(--edge) * 2 - 440px));
+  }
+  #drift:not([hidden]) {
+    top: calc(var(--bottom) + 129px);
   }
 }
 @media (max-height: 590px) and (orientation: landscape) {
@@ -680,10 +694,18 @@ html:has(dialog[open]) {
     width: min(72vw, 490px);
   }
 }
-@media (max-height: 375px) and (orientation: landscape) {
-  #telemetry:has(#ghostHud:not([hidden])) #condition {
-    display: none;
+@media (max-height: 460px) and (orientation: landscape) {
+  /* Освобождаем место под призраком для спидометра. */
+  #ghostHud:not([hidden]) + #condition {
+    position: fixed;
+    left: var(--edge);
+    top: calc(var(--bottom) + 155px);
   }
+  #hud:has(#ghostHud:not([hidden])) #speedometer {
+    max-width: max(84px, calc(100vh - var(--bottom) * 2 - clamp(86px, 13vw + 4px, 122px) - 104px));
+  }
+}
+@media (max-height: 375px) and (orientation: landscape) {
   #standings i {
     min-width: 0;
   }
