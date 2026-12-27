@@ -1,0 +1,52 @@
+.game-card.race-card .card-topline {
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.race-card .card-badge {
+  font-size: 12px;
+  font-weight: 600;
+}
+.race-preview {
+  display: grid;
+  padding-block: 9px 13px;
+  pointer-events: none;
+}
+.race-preview-track {
+  position: relative;
+  width: min(100%, 424px);
+  justify-self: center;
+  overflow: hidden;
+  background: var(--purple-tint);
+  border-radius: var(--radius-control);
+}
+.race-preview-track img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: 50% 64%;
+}
+.race-preview-track .race-clip {
+  display: none;
+}
+/* Keep the grid visible while the pass is loading or if it fails. */
+@media (prefers-reduced-motion: no-preference) {
+  .is-preview-playing .race-clip[src] {
+    display: block;
+    animation: race-preview-pass 2650ms ease both;
+  }
+}
+@keyframes race-preview-pass {
+  0%, 100% { opacity: 0; }
+  8%, 90% { opacity: 1; }
+}
+@media (max-width: 600px) {
+  .race-preview {
+    padding-block: 5px 8px;
+  }
+  .race-preview-track {
+    max-width: 332px;
+  }
+}

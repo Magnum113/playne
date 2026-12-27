@@ -49,6 +49,7 @@ import GameSpacingExamples from "./GameSpacingExamples";
 import { IconButton, ModeChoice, RoundDots, StatusMessage } from "./ui";
 import { SizePreview, CirclePreview } from "./GamePreviews";
 import { shadeCards } from "./ShadeCards";
+import RaceCard from "./RaceCard";
 import GeoPreview from "./GeoPreview";
 import LandmarkPreview from "./LandmarkPreview";
 import { PressurePreview, PressureTimer } from "./PressureGame";
@@ -1844,6 +1845,7 @@ export default function DesignSystem() {
                 изображения и классы, что на главной. Вся карточка — ссылка.
               </p>
               <div className="game-cards ds-game-cards">
+                <RaceCard heading="h3" />
                 {gameCards.map(
                   ({
                     name,

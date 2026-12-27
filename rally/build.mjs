@@ -13,7 +13,12 @@ if (!process.argv.includes('--offline')) {
   const playne = process.argv.includes('--playne');
   if (playne) process.env.VITE_PLAYNE_RACE = '1';
   const outDir = resolve(import.meta.dirname, playne ? '../dist/race' : 'site');
-  await build({ build: { outDir } });
+  // The integrated Vite build clears dist/race. Include the same card media
+  // served by the main site's development server, only for the Playne build.
+  await build({
+    ...(playne ? { publicDir: resolve(import.meta.dirname, '../public/race') } : {}),
+    build: { outDir },
+  });
   await writeFile(resolve(outDir, 'LICENSES.txt'), credits);
   if (playne) {
     const entry = resolve(outDir, 'index.html');

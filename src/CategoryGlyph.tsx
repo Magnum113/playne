@@ -9,6 +9,7 @@ export type CategoryKind =
   | "memory"
   | "logic"
   | "reaction"
+  | "race"
   | "space"
   | "planning"
   | "attention";
@@ -96,6 +97,13 @@ export default function CategoryGlyph({ kind }: { kind: CategoryKind }) {
       )}
       {kind === "reaction" && (
         <path className="glyph-detail" d="m14 2-10 12h7l-1 8L20 9h-7l1-7Z" />
+      )}
+      {kind === "race" && (
+        <>
+          <path d="M4 21V4h16v11H4" />
+          <path className="glyph-detail" stroke="none" fill="currentColor"
+            d="M4 4h4v5.5H4zm8 0h4v5.5h-4zM8 9.5h4V15H8zm8 0h4V15h-4z" />
+        </>
       )}
       {kind === "planning" && (
         <>

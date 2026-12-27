@@ -1,5 +1,6 @@
 import MaloktoCard from "./MaloktoCard";
 import FlowPreview from "./FlowArt";
+import RaceCard from "./RaceCard";
 import { PressurePreview } from "./PressureGame";
 import LinePreview from "./LinePreview";
 import DailyPerceptionCard from "./DailyPerceptionCard";
@@ -104,13 +105,6 @@ export default function Hub() {
               <HubStreakBoard />
             </aside>
             <div className="game-cards">
-              <a className="game-card game-card-live flow-feature-card" href="/swarm/" aria-label="Играть в Рой — цветные муравьи, уровни и испытание дня">
-                <div className="card-topline"><span className="card-category">✦ НОВАЯ ИГРА · ПЛАНИРОВАНИЕ</span></div>
-                <FlowPreview />
-                <div className="card-copy"><h2>Рой<span className="brand-dot">.</span></h2><p>Запускай цветных муравьёв и собирай конструкции.<br /> Береги свободные доки — порядок решает.</p></div>
-                <div className="card-bottom"><span>36 уровней · испытание дня</span><span className="card-play">Играть <Arrow /></span></div>
-              </a>
-
               <a
                 className="game-card game-card-live"
                 href="/naglaz/"
@@ -145,30 +139,63 @@ export default function Hub() {
               </a>
               <a
                 className="game-card game-card-live"
-                href="/circle/"
-                aria-label="Играть в Круг"
+                href="/geo/"
+                aria-label="Играть в Где я?"
               >
                 <div className="card-topline">
                   <span className="card-category">
-                    <CategoryGlyph kind="circle" />
-                    ТОЧНОСТЬ
+                    <CategoryGlyph kind="geo" />
+                    ГЕОГРАФИЯ
                   </span>
                 </div>
-                <CirclePreview />
+                <GeoPreview />
                 <div className="card-copy">
                   <h2>
-                    Круг<span className="brand-dot">.</span>
+                    Где я<span className="brand-dot">?</span>
                   </h2>
                   <p>
-                    Нарисуй идеальный круг одним движением.
-                    <br /> Кажется, что это просто?
+                    Бесплатный аналог GeoGuessr.
+                    <br /> Угадай место по панораме.
                   </p>
                 </div>
                 <div className="card-bottom">
                   <span>
-                    {circleBest > 0
-                      ? `Твой рекорд: ${circlePercent(circleBest)}`
-                      : "Одна линия · 100% точности"}
+                    {geoBest > 0
+                      ? `Твой рекорд: ${geoBest.toLocaleString("ru-RU")} / 500`
+                      : "5 мест · 500 очков"}
+                  </span>
+                  <span className="card-play">
+                    Играть <Arrow />
+                  </span>
+                </div>
+              </a>
+              <RaceCard />
+              <a
+                className="game-card game-card-live"
+                href="/pressure/"
+                aria-label="Играть в Жми — бесплатный аналог Press Under Pressure"
+              >
+                <div className="card-topline">
+                  <span className="card-category">
+                    <CategoryGlyph kind="reaction" />
+                    ВНИМАТЕЛЬНОСТЬ И РЕАКЦИЯ
+                  </span>
+                </div>
+                <PressurePreview />
+                <div className="card-copy">
+                  <h2>
+                    Жми<span className="brand-dot">.</span>
+                  </h2>
+                  <p>
+                    По мотивам Press Under Pressure, на русском.
+                    <br /> Одна кнопка, память, логика и реакция.
+                  </p>
+                </div>
+                <div className="card-bottom">
+                  <span>
+                    {pressureBest > 0
+                      ? `Твой рекорд: ${formatPressScore(pressureBest)}`
+                      : "До первой ошибки · без ограничения уровней"}
                   </span>
                   <span className="card-play">
                     Играть <Arrow />
@@ -206,30 +233,30 @@ export default function Hub() {
               )}
               <a
                 className="game-card game-card-live"
-                href="/geo/"
-                aria-label="Играть в Где я?"
+                href="/circle/"
+                aria-label="Играть в Круг"
               >
                 <div className="card-topline">
                   <span className="card-category">
-                    <CategoryGlyph kind="geo" />
-                    ГЕОГРАФИЯ
+                    <CategoryGlyph kind="circle" />
+                    ТОЧНОСТЬ
                   </span>
                 </div>
-                <GeoPreview />
+                <CirclePreview />
                 <div className="card-copy">
                   <h2>
-                    Где я<span className="brand-dot">?</span>
+                    Круг<span className="brand-dot">.</span>
                   </h2>
                   <p>
-                    Бесплатный аналог GeoGuessr.
-                    <br /> Найди его на карте мира.
+                    Нарисуй идеальный круг одним движением.
+                    <br /> Кажется, что это просто?
                   </p>
                 </div>
                 <div className="card-bottom">
                   <span>
-                    {geoBest > 0
-                      ? `Твой рекорд: ${geoBest.toLocaleString("ru-RU")} / 500`
-                      : "5 мест · 500 очков"}
+                    {circleBest > 0
+                      ? `Твой рекорд: ${circlePercent(circleBest)}`
+                      : "Одна линия · 100% точности"}
                   </span>
                   <span className="card-play">
                     Играть <Arrow />
@@ -254,8 +281,7 @@ export default function Hub() {
                   </h2>
                   <p>
                     Узнай храмы, памятники и чудеса природы.
-                    <br />
-                    Найди их на карте мира.
+                    <br /> Найди их на карте мира.
                   </p>
                 </div>
                 <div className="card-bottom">
@@ -271,39 +297,6 @@ export default function Hub() {
               </a>
               <MaloktoCard />
               <DailyPerceptionCard />
-              <a
-                className="game-card game-card-live"
-                href="/pressure/"
-                aria-label="Играть в Жми — бесплатный аналог Press Under Pressure"
-              >
-                <div className="card-topline">
-                  <span className="card-category">
-                    <CategoryGlyph kind="reaction" />
-                    ВНИМАТЕЛЬНОСТЬ И РЕАКЦИЯ
-                  </span>
-                </div>
-                <PressurePreview />
-                <div className="card-copy">
-                  <h2>
-                    Жми<span className="brand-dot">.</span>
-                  </h2>
-                  <p>
-                    По мотивам Press Under Pressure, на русском.
-                    <br />
-                    Одна кнопка, память, логика и реакция.
-                  </p>
-                </div>
-                <div className="card-bottom">
-                  <span>
-                    {pressureBest > 0
-                      ? `Твой рекорд: ${formatPressScore(pressureBest)}`
-                      : "До первой ошибки · без ограничения уровней"}
-                  </span>
-                  <span className="card-play">
-                    Играть <Arrow />
-                  </span>
-                </div>
-              </a>
               <a
                 className="game-card game-card-live line-card"
                 href="/one-line/"
@@ -322,12 +315,37 @@ export default function Hub() {
                   </h2>
                   <p>
                     Соедини числа по порядку.
-                    <br />
-                    Пройди каждую клетку один раз.
+                    <br /> Пройди каждую клетку один раз.
                   </p>
                 </div>
                 <div className="card-bottom">
                   <span>5 полей дня · 500 очков</span>
+                  <span className="card-play">
+                    Играть <Arrow />
+                  </span>
+                </div>
+              </a>
+              <a
+                className="game-card game-card-live flow-card"
+                href="/swarm/"
+                aria-label="Играть в «Рой» — цветные муравьи, уровни и испытание дня"
+              >
+                <div className="card-topline">
+                  <span className="card-category">
+                    <CategoryGlyph kind="planning" />
+                    ПЛАНИРОВАНИЕ
+                  </span>
+                </div>
+                <FlowPreview />
+                <div className="card-copy">
+                  <h2>Рой<span className="brand-dot">.</span></h2>
+                  <p>
+                    Отправь муравьёв за кубиками.
+                    <br /> Собери картинку по цветам.
+                  </p>
+                </div>
+                <div className="card-bottom">
+                  <span>36 уровней · испытание дня</span>
                   <span className="card-play">
                     Играть <Arrow />
                   </span>

@@ -303,6 +303,14 @@ try {
   const home = await readFile(new URL("index.html", dist), "utf8");
   const cards = [...home.matchAll(/<a\b[^>]*class="game-card [^"]*"[^>]*>/g)]
     .map(([tag]) => tag.match(/href="([^"]+)"/)?.[1]);
+  assert.deepEqual(cards.slice(0, 4), ["/naglaz/", "/geo/", "/race/", "/pressure/"]);
+  assert.deepEqual(cards.slice(-2), ["/one-line/", "/swarm/"]);
+  assert.equal(cards.filter((path) => path === "/race/").length, 1);
+  const clip = home.match(/data-preview-src="(\/race\/assets\/aurora-pass-\w{8}\.webp)"/)?.[1];
+  const still = home.match(/\ssrc="(\/art\/aurora-grid-\w{8}\.png)"/)?.[1];
+  assert(clip && still && !home.includes(` src="${clip}"`), "Load the race clip only when previewing");
+  await access(new URL(still.slice(1), dist));
+  await access(new URL(clip.slice(1), dist));
   const palette = cards.indexOf("/colorfle/?mode=classic");
   assert(palette >= 0, "Home must link directly to the palette");
   assert.equal(cards[palette + 1], "/colorfle/?mode=grid", "Place the grid card beside the palette");

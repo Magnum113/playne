@@ -14,11 +14,14 @@ export function attachCardMotion(root: HTMLElement): () => void {
   const played = new Set<HTMLElement>();
   const queue: HTMLElement[] = [];
   let current: HTMLElement | null = null;
+  let clip: HTMLImageElement | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
   const stop = () => {
     clearTimeout(timer);
+    clip?.removeAttribute("src");
+    clip = null;
     current?.classList.remove("is-preview-playing");
     current = null;
   };
@@ -26,6 +29,10 @@ export function attachCardMotion(root: HTMLElement): () => void {
     if (disposed || reduced.matches || document.hidden || current) return;
     current = card;
     played.add(card);
+    // Assign the source on each activation. A cached CSS background would
+    // remain on the last frame of a one-shot WebP when focused a second time.
+    clip = card.querySelector<HTMLImageElement>("img[data-preview-src]");
+    if (clip?.dataset.previewSrc) clip.src = clip.dataset.previewSrc;
     card.classList.add("is-preview-playing");
     timer = setTimeout(() => {
       stop();

@@ -65,6 +65,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("catalog preview motion", () => {
+  it("only requests one-shot media on activation and releases it on stop or reduced motion", () => {
+    const card = root.firstElementChild as HTMLElement;
+    card.dataset.previewOnView = "";
+    const clip = document.createElement("img");
+    clip.dataset.previewSrc = "/race/assets/test.webp";
+    card.append(clip);
+    cleanup = attachCardMotion(root);
+    expect(clip.hasAttribute("src")).toBe(false);
+    visible(card);
+    expect(clip.getAttribute("src")).toBe(clip.dataset.previewSrc);
+    vi.advanceTimersByTime(CARD_PREVIEW_DURATION);
+    expect(clip.hasAttribute("src")).toBe(false);
+    card.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(clip.getAttribute("src")).toBe(clip.dataset.previewSrc);
+    setMedia(reduced, true);
+    expect(clip.hasAttribute("src")).toBe(false);
+    card.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(clip.hasAttribute("src")).toBe(false);
+  });
   it("plays touch previews once and serializes visible cards", () => {
     setMedia(touch, true);
     cleanup = attachCardMotion(root);

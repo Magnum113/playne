@@ -825,8 +825,19 @@
   top: 8%;
   color: #9171ce;
 }
-.flow-feature-card .flow-cover {
-  height: 190px;
+.flow-card .flow-cover {
+  height: 183px;
+  margin: 4px auto 5px;
+}
+@media (max-width: 600px) {
+  .flow-card .flow-cover {
+    height: 120px;
+    margin-block: 4px;
+  }
+  .flow-card .flow-cover-ants {
+    transform: scale(0.7);
+    transform-origin: center bottom;
+  }
 }
 .flow-carrying-ant {
   offset-distance: 0;

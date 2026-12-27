@@ -17,6 +17,11 @@
 .hub-catalog .landmark-card .card-copy h2 {
   font-size: clamp(19px, 8cqi, 26px);
 }
+@media (min-width: 701px) {
+  .hub-catalog .game-card-live .card-topline {
+    min-height: 24px;
+  }
+}
 .top-five {
   position: relative;
   min-width: 0;
@@ -230,28 +235,6 @@
 .top-five a:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: -3px;
-}
-/* Keep the palette/grid and world/landmarks pairs together in source order. */
-@media (min-width: 701px) {
-  .hub-catalog .flow-feature-card {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 16px 24px;
-    align-items: center;
-  }
-  .hub-catalog .flow-feature-card .flow-cover {
-    grid-column: 2;
-    grid-row: 1 / 4;
-  }
-  .hub-catalog .flow-feature-card .card-copy p {
-    margin-bottom: 0;
-  }
-  .hub-catalog .flow-feature-card .card-bottom {
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
-  }
 }
 @media (min-width: 1100px) {
   .hub-catalog {
@@ -639,4 +622,5 @@
   .hub-catalog .game-card { padding: 20px; gap: 14px; }
   .hub-catalog .game-card > .preview { max-height: 120px; }
   .hub-catalog .card-copy p { font-size: 14px; line-height: 1.5; }
+  .hub-catalog .game-card-live .card-copy p { margin-bottom: 4px; }
 }
