@@ -1,4 +1,7 @@
+import { GeoIssue, type GeoReason } from "./geoDiagnostics";
+
 let loading: Promise<void> | undefined;
+let denied = false;
 const authListeners = new Set<() => void>();
 
 declare global {
@@ -16,29 +19,34 @@ export function onMapsAuthFailure(listener: () => void) {
 }
 
 export function loadGoogleMaps() {
+  if (denied) return Promise.reject(new GeoIssue("sdk_auth"));
+  if (navigator.onLine === false) return Promise.reject(new GeoIssue("offline"));
   if (typeof google !== "undefined" && google.maps?.StreetViewService)
     return Promise.resolve();
   if (loading) return loading;
   const key = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-  if (!key) return Promise.reject(new Error("Maps key missing"));
+  if (!key) return Promise.reject(new GeoIssue("sdk_missing"));
   loading = new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
-    const timer = window.setTimeout(() => fail(), 25_000);
+    const timer = window.setTimeout(() => fail("sdk_timeout"), 12_000);
     let settled = false;
-    function fail() {
+    function fail(reason: GeoReason) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       script.remove();
       loading = undefined;
-      reject(new Error("Maps unavailable"));
+      reject(new GeoIssue(reason));
     }
     window.gm_authFailure = () => {
-      fail();
+      denied = true;
+      fail("sdk_auth");
       authListeners.forEach((listener) => listener());
     };
     window.__playneMapsReady = () => {
       if (settled) return;
+      if (typeof google === "undefined" || !google.maps?.StreetViewService)
+        return fail("sdk_load");
       settled = true;
       clearTimeout(timer);
       resolve();
@@ -46,7 +54,7 @@ export function loadGoogleMaps() {
     script.async = true;
     script.dataset.playneMaps = "true";
     script.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({ key, callback: "__playneMapsReady", loading: "async", v: "quarterly", language: "ru" })}`;
-    script.onerror = fail;
+    script.onerror = () => fail("sdk_load");
     document.head.append(script);
   });
   return loading;
@@ -81,9 +89,16 @@ export async function findPanorama(
     return await Promise.race([
       response,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Panorama timeout")), 12_000);
+        timer = setTimeout(() => reject(new GeoIssue("search_timeout")), 9_000);
       }),
     ]);
+  } catch (e) {
+    if (e instanceof GeoIssue) throw e;
+    const code = (e as { code?: string })?.code ?? e;
+    if (code === "ZERO_RESULTS" || code === "NOT_FOUND") throw new GeoIssue("no_coverage");
+    if (code === "REQUEST_DENIED") throw new GeoIssue("sdk_auth");
+    if (code === "OVER_QUERY_LIMIT") throw new GeoIssue("metadata_quota");
+    throw new GeoIssue("search_error");
   } finally {
     clearTimeout(timer);
   }

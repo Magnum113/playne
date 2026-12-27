@@ -2,6 +2,7 @@ import PlayStreak from "./PlayStreak";
 import { YandexLogin, EmailAction, EmailPreferences } from "./EmailPreferences";
 import { geoModeName, type GeoMode } from "./geo";
 import { AccountBests } from "./AccountBests";
+import GeoReport from "./GeoReport";
 import { TextField, FieldFeedback } from "./FormField";
 import { shadeModeName } from "./colorfle";
 import { ACCOUNT_GOALS, reachGoal } from "./analytics";
@@ -246,6 +247,7 @@ export default function AccountPage() {
             </section>
             <PlayStreak />
             <EmailPreferences key={user.id} />
+            {data?.user?.id === user.id && data?.geoReportAvailable && <GeoReport key={user.id} />}
             {pending?.completed && (
               <section className="community-panel">
                 <p className="eyebrow">ТВОЙ РЕЗУЛЬТАТ</p>

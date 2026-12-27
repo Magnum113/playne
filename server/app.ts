@@ -17,6 +17,8 @@ import { randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { GEO_DAILY_LEADERBOARD_SQL, LEADERBOARD_SQL } from "./leaderboard";
 import { canClaimDailyGeo, findDailyGeoRun, geoDailyChallenge } from "./geo-daily";
+import { verifyGeoMetadata } from "./geo-metadata";
+import { registerGeoDiagnostics } from "./geo-diagnostics";
 import { geoDailyDate, geoDailyElapsed, validGeoDailyDate } from "../src/geoDaily";
 import { overallLeaderboard } from "./overall";
 import { improvesPersonalRecord } from "./personal-record";
@@ -271,6 +273,8 @@ export async function buildApp(
   registerMaloktoRoutes(app, pool, { browser, user, owned, failure });
   await registerBrainInsightRoutes(app, pool, browser, user);
   await registerPlayProgressRoutes(app, pool, browser, user);
+  registerGeoDiagnostics(app, pool, emailConfig.adminId,
+    (req, reply, id) => owned(req, reply, id, pool), requireUser);
   await registerChallengeRoutes(app, pool, {
     origin: config.origin,
     browser,
@@ -1154,6 +1158,7 @@ export async function buildApp(
   });
   app.post("/api/games/:id/replace", async (req, reply) => {
     const index = (req.body as any)?.index;
+    const from = (req.body as any)?.from;
     if (!Number.isInteger(index) || index < 0 || index > 4)
       failure("Некорректный раунд");
     const c = await pool.connect();
@@ -1170,7 +1175,16 @@ export async function buildApp(
       )
         failure("Панораму нельзя изменить", 409);
       const excluded = run.challenge.unavailable ?? [];
-      if (excluded.length >= 12) failure("Не удалось подобрать панораму", 503);
+      // The client may have lost the response after we committed a replacement.
+      // A retry for that same place must never consume another one.
+      if (from !== undefined && from !== run.challenge.places[index].id) {
+        if (typeof from !== "string" || !excluded.includes(from))
+          failure("Место уже изменилось", 409);
+        await c.query("COMMIT");
+        return { place: run.challenge.places[index] };
+      }
+      if (excluded.length >= 12)
+        return await noReplacement();
       excluded.push(run.challenge.places[index].id);
       const places = geoCatalog(run.mode).filter(
         (p) =>
@@ -1183,7 +1197,11 @@ export async function buildApp(
           ),
       );
       const place = places[Math.floor(Math.random() * places.length)];
-      if (!place) failure("Нет доступных мест", 503);
+      async function noReplacement() {
+        await c.query("ROLLBACK");
+        return reply.code(503).send({ error: "Нет доступных мест", code: "no_replacement" });
+      }
+      if (!place) return await noReplacement();
       run.challenge.places[index] = place;
       run.challenge.unavailable = excluded;
       delete run.challenge.panoramas[index];
@@ -1205,7 +1223,7 @@ export async function buildApp(
     { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
     async (req, reply) => {
       if (!config.googleKey)
-        failure("Серверная проверка панорам временно недоступна", 503);
+        return reply.code(503).send({ error: "Проверка панорам временно недоступна", code: "metadata_denied" });
       const body = req.body as any;
       if (
         !Number.isInteger(body?.index) ||
@@ -1231,24 +1249,13 @@ export async function buildApp(
           actual: run.challenge.panoramas[body.index].actual,
         };
       }
-      let metadata: any;
-      try {
-        const r = await remoteFetch(
-          "https://maps.googleapis.com/maps/api/streetview/metadata?" +
-            new URLSearchParams({ pano: body.pano, key: config.googleKey }),
-          { signal: AbortSignal.timeout(12_000) },
-        );
-        metadata = await r.json();
-      } catch {
-        failure("Не удалось проверить панораму", 503);
+      const check = await verifyGeoMetadata(remoteFetch, config.googleKey, body.pano);
+      if ("code" in check) {
+        return reply.code(check.code === "metadata_missing" ? 400 : 503)
+          .send({ error: "Не удалось проверить панораму", code: check.code, retried: check.retried });
       }
-      if (
-        metadata.status !== "OK" ||
-        !metadata.location ||
-        !validPoint(metadata.location) ||
-        !geoPanoramaFits(run.challenge.places[body.index], metadata.location)
-      )
-        failure("Панорама не подходит к выбранному месту", 400);
+      if (!geoPanoramaFits(run.challenge.places[body.index], check.actual))
+        return reply.code(400).send({ error: "Панорама не подходит к выбранному месту", code: "metadata_outside" });
       const c = await pool.connect();
       try {
         await c.query("BEGIN");
@@ -1258,7 +1265,7 @@ export async function buildApp(
           locked.completed_at ||
           !geoPanoramaFits(
             locked.challenge.places[body.index],
-            metadata.location,
+            check.actual,
           )
         )
           failure("Раунд уже завершён", 409);
@@ -1271,7 +1278,7 @@ export async function buildApp(
         }
         locked.challenge.panoramas[body.index] = {
           pano: body.pano,
-          actual: metadata.location,
+          actual: check.actual,
           ...(locked.mode === "daily" && locked.challenge.speedScoring
             ? { startedAt: Date.now() }
             : {}),
@@ -1287,7 +1294,7 @@ export async function buildApp(
       } finally {
         c.release();
       }
-      return { verified: true, actual: metadata.location };
+      return { verified: true, actual: check.actual, retried: check.retried };
     },
   );
   app.post("/api/games/:id/ready", async (req, reply) => {
@@ -1893,6 +1900,7 @@ export async function buildApp(
     return {
       user: u,
       raceBestMs: await accountRaceBest(pool, u.id),
+      ...(emailConfig.adminId === u.id ? { geoReportAvailable: true } : {}),
       best: best.rows.map((r) => ({ ...r, score: Number(r.score) })),
       history: rows.rows.map((r) => {
         const { answers, score_units, ...rest } = geoProjection(
@@ -1912,6 +1920,7 @@ export async function buildApp(
     return { ok: true };
   });
   async function cleanup() {
+    await pool.query("DELETE FROM playne_geo_steps WHERE created_at<now()-interval '35 days'");
     await pool.query(
       "DELETE FROM playne_race_runs WHERE (owner_id IS NULL OR completed_at IS NULL) AND started_at < now() - interval '24 hours'",
     );

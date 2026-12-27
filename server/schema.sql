@@ -94,6 +94,19 @@ CREATE INDEX IF NOT EXISTS playne_games_leaderboard ON playne_games(game,version
 CREATE INDEX IF NOT EXISTS playne_games_owner ON playne_games(owner_id,completed_at DESC) WHERE published_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS playne_completed_activity ON playne_games(owner_id,completed_at DESC) WHERE completed_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS playne_games_expiry ON playne_games(expires_at) WHERE published_at IS NULL;
+-- One bounded diagnostic snapshot per round. Keep abandoned rounds countable
+-- after ephemeral games expire, without retaining a player or browser identifier.
+CREATE TABLE IF NOT EXISTS playne_geo_steps (
+ run_id uuid REFERENCES playne_games(id) ON DELETE SET NULL,
+ round smallint NOT NULL CHECK (round BETWEEN 1 AND 5),
+ mode text NOT NULL, player text NOT NULL, viewport text NOT NULL,
+ stage text NOT NULL, steps text[] NOT NULL, flags text[] NOT NULL,
+ reason text, problem text, location_key text,
+ elapsed_ms integer NOT NULL, load_ms integer, longest_stage text, longest_ms integer,
+ created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(run_id, round)
+);
+CREATE INDEX IF NOT EXISTS playne_geo_steps_created ON playne_geo_steps(created_at);
 CREATE INDEX IF NOT EXISTS playne_sessions_expiry ON playne_auth_sessions(expires_at);
 CREATE TABLE IF NOT EXISTS playne_color_score_backups (
  game_id uuid PRIMARY KEY REFERENCES playne_games(id) ON DELETE CASCADE,

@@ -275,6 +275,13 @@
   font-size: 24px;
   margin: 0;
 }
+.geo-stage:has(.geo-error) :is(.geo-map-panel, .geo-panorama) {
+  visibility: hidden;
+}
+.geo-stage:has(.geo-loading) {
+  overflow: hidden;
+  border-radius: 24px;
+}
 .geo-loader {
   width: 32px;
   height: 32px;

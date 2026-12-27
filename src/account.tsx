@@ -83,6 +83,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code?: string,
+    public retried?: string,
   ) {
     super(message);
   }
@@ -110,6 +112,8 @@ export async function api<T = any>(
     throw new ApiError(
       data.error ?? "Не удалось выполнить запрос",
       response.ok ? 502 : response.status,
+      data.code,
+      data.retried,
     );
   return data;
 }
@@ -393,6 +397,7 @@ export function AccountNav() {
 export class RankedSyncError extends Error {}
 export function useRankedRun<G extends GameId>(game: G) {
   const auth = useGuestTrial(game);
+  const beginIssue = useRef<unknown>(undefined);
   const retryFrom = useRef(
     typeof window === "undefined"
       ? undefined
@@ -488,6 +493,7 @@ export function useRankedRun<G extends GameId>(game: G) {
     challenge: string | undefined = invite.current,
   ): Promise<ServerRun<G> | null> {
     const generation = current.current.generation + 1;
+    beginIssue.current = undefined;
     if (restoreTimer.current) clearTimeout(restoreTimer.current);
     restoreAction.current = null;
     const active = {
@@ -532,6 +538,7 @@ export function useRankedRun<G extends GameId>(game: G) {
         return activate(data, generation);
       })
       .catch((e) => {
+        if (current.current === active) beginIssue.current = e;
         if (challenge && current.current === active)
           reachGoal(SHARE_GOALS.error, { game, stage: "start" });
         if (e instanceof ApiError && e.status === 403) void auth.refresh();
@@ -688,10 +695,11 @@ export function useRankedRun<G extends GameId>(game: G) {
       throw new RankedSyncError("Нет соединения с сервером");
     await rankedQueue.drain(active.key);
     if (rankedQueue.get(active.key)?.tasks.length)
-      throw new RankedSyncError("Предыдущий ответ ещё отправляется");
+      throw Object.assign(new RankedSyncError("Предыдущий ответ ещё отправляется"), { code: "pending" });
     try {
       return await api(`/games/${data.id}/${path}`, "POST", body);
     } catch (e) {
+      if (game === "geo") throw e;
       if (retryable(e))
         throw new RankedSyncError(
           "Не удалось связаться с сервером. Раунд сохранён, попробуй ещё раз.",
@@ -712,6 +720,7 @@ export function useRankedRun<G extends GameId>(game: G) {
     return rankedQueue.get(active.key)?.results[index]?.answer ?? null;
   }
   return {
+    get beginIssue() { return beginIssue.current; },
     get comparisonToken(): string | undefined {
       return current.current.key
         ? rankedQueue.get(current.current.key)?.run?.challenge?.comparisonToken
@@ -762,10 +771,10 @@ export function useRankedRun<G extends GameId>(game: G) {
       active.run = Promise.resolve(fresh);
       return activate(fresh, active.generation);
     },
-    panorama: async (index: number, pano: string) =>
-      (await geoRequest("panorama", { index, pano })).actual,
-    replaceGeo: async (index: number) =>
-      (await geoRequest("replace", { index })).place,
+    panorama: (index: number, pano: string) =>
+      geoRequest("panorama", { index, pano }),
+    replaceGeo: async (index: number, from: string) =>
+      (await geoRequest("replace", { index, from })).place,
     geoReady: async (index: number) => {
       const timing = await geoRequest("ready", { index });
       return Date.now() + timing.deadline - timing.serverNow;

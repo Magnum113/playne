@@ -91,6 +91,30 @@ describe("geographical sessions", () => {
     expect(getPanorama).toHaveBeenCalledExactlyOnceWith({ pano: "original" });
     expect(response.data.location?.pano).toBe("original");
   });
+  it.each([
+    ["ZERO_RESULTS", "no_coverage"],
+    ["NOT_FOUND", "no_coverage"],
+    ["UNKNOWN_ERROR", "search_error"],
+    ["REQUEST_DENIED", "sdk_auth"],
+    ["OVER_QUERY_LIMIT", "metadata_quota"],
+  ])("separates Street View status %s from infrastructure failures", async (code, reason) => {
+    vi.stubGlobal("google", { maps: { StreetViewService: class {
+      getPanorama = async () => { throw { code }; };
+    } } });
+    await expect(findPanorama({ lat: 20, lng: 30 }, "camera")).rejects.toMatchObject({ reason });
+  });
+  it("terminates a hanging Street View search", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("google", { maps: { StreetViewService: class {
+        getPanorama = () => new Promise(() => {});
+      } } });
+      const task = expect(findPanorama({ lat: 20, lng: 30 }, "camera"))
+        .rejects.toMatchObject({ reason: "search_timeout" });
+      await vi.advanceTimersByTimeAsync(9050);
+      await task;
+    } finally { vi.useRealTimers(); }
+  });
   it("combines movement and time independently and keeps six separate browser records", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {

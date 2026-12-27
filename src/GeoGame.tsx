@@ -1,11 +1,13 @@
-import { panoramaPaint } from "./panoramaPaint";
+import { geoFunnel, startContext, type GeoFunnel } from "./geoFunnel";
+import { geoProblemText, geoReason, type GeoReason } from "./geoDiagnostics";
+import { openGeoRound, showGeoCamera } from "./geoRound";
 import { useGameViewport } from "./useGameViewport";
 import { SaveResult } from "./GameResult";
 import { RulesDialog } from "./RulesDialog";
 import { useGuestTrial } from "./account";
 import { GameIntro, GameStartAction } from "./GameIntro";
 import { IconButton, ModeChoice, RoundDots } from "./ui";
-import { AccountNav, useRankedRun, RankedSyncError } from "./account";
+import { AccountNav, useRankedRun } from "./account";
 import { useEffect, useRef, useState } from "react";
 import { GameHeader } from "./SiteHeader";
 import FooterLinks from "./FooterLinks";
@@ -40,8 +42,6 @@ import {
   geoModeName,
   geoCanMove,
   geoIsLandmarks,
-  geoBearing,
-  geoPanoramaFits,
   geoIsTimed,
   geoModeFor,
   validGeoMode,
@@ -55,12 +55,7 @@ import {
   type GeoPoint,
 } from "./geo";
 import { type GeoLocation } from "./geoLocations";
-import {
-  findPanorama,
-  hasStreetViewLinks,
-  loadGoogleMaps,
-  onMapsAuthFailure,
-} from "./googleMaps";
+import { onMapsAuthFailure } from "./googleMaps";
 import "./geo.css";
 
 type Phase =
@@ -169,8 +164,22 @@ export default function GeoGame() {
   const startHeading = useRef(0);
   const busy = useRef(false),
     operation = useRef(0);
-  const cancelWait = useRef<(() => void) | null>(null);
-  const badPlaces = useRef(new Set<string>());
+  const loadController = useRef<AbortController | null>(null);
+  const run = useRef<{ id: string; challenge: boolean; resumed: boolean } | null>(null);
+  const journey = useRef<GeoFunnel | null>(null);
+  const recoveredContext = useRef(false);
+  const [failure, setFailure] = useState<GeoReason | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const player = access.user ? "account" : "guest";
+  const starting = useRef(false);
+  useEffect(() => {
+    const leaveStart = (event: PageTransitionEvent) => {
+      if (starting.current && !event.persisted)
+        reachGoal(GEO_GOALS.roundExit, { ...startContext(modeRef.current, player), stage: "start" });
+    };
+    window.addEventListener("pagehide", leaveStart);
+    return () => window.removeEventListener("pagehide", leaveStart);
+  }, [player]);
   const rules = useRef<HTMLDialogElement>(null),
     result = useRef<HTMLElement>(null);
   const mapExpand = useRef<HTMLButtonElement>(null),
@@ -200,7 +209,7 @@ export default function GeoGame() {
   });
   const answer = answers[round];
 
-  function choosePoint(point: GeoPoint) {
+  function choosePoint(point: GeoPoint, source = "map") {
     if (phaseRef.current !== "guessing" || !map.current) return;
     if (
       geoIsTimed(modeRef.current) &&
@@ -210,6 +219,8 @@ export default function GeoGame() {
       void submit(true);
       return;
     }
+    journey.current?.step("map", { source });
+    journey.current?.step("pin", { source });
     if (geoIsTimed(modeRef.current)) ranked.geoPin(round, point);
     guessRef.current = point;
     setGuess(point);
@@ -217,6 +228,9 @@ export default function GeoGame() {
     guessMarker.current?.setPosition(point);
     guessMarker.current?.setMap(map.current);
   }
+  // Google keeps the click listener for the life of the map, across rounds.
+  const pointAction = useRef(choosePoint);
+  pointAction.current = choosePoint;
   timeoutAction.current = () => void submit(true);
   useEffect(() => {
     if (phase !== "guessing" || !geoIsTimed(mode) || deadline === null) return;
@@ -244,12 +258,13 @@ export default function GeoGame() {
   useEffect(
     () =>
       onMapsAuthFailure(() => {
+        if (phaseRef.current !== "loading" && phaseRef.current !== "guessing") return;
         operation.current++;
-        cancelWait.current?.();
+        loadController.current?.abort();
         busy.current = false;
-        setError(
-          "Не удалось подключиться к карте. Попробуй ещё раз чуть позже.",
-        );
+        journey.current?.issue("failed", "sdk_auth", "sdk");
+        setFailure("sdk_auth");
+        setError(geoProblemText("sdk_auth"));
         setPhase("error");
       }),
     [],
@@ -266,8 +281,8 @@ export default function GeoGame() {
         )
           return;
         google.maps.event.trigger(panorama.current, "resize");
-        // A hidden/zero-size viewport can make Google's zoom non-finite.
-        panorama.current.setZoom(0);
+        if (!Number.isFinite(panorama.current.getZoom()))
+          panorama.current.setZoom(activePlace.current?.zoom ?? 0);
       });
     });
     if (panoNode.current) observer.observe(panoNode.current);
@@ -335,7 +350,8 @@ export default function GeoGame() {
   useEffect(
     () => () => {
       operation.current++;
-      cancelWait.current?.();
+      loadController.current?.abort();
+      journey.current?.finish();
       if (panorama.current)
         google.maps.event.clearInstanceListeners(panorama.current);
       if (map.current) google.maps.event.clearInstanceListeners(map.current);
@@ -343,8 +359,8 @@ export default function GeoGame() {
     [],
   );
 
-  function ensureViews() {
-    if (map.current && panorama.current) return;
+  function ensureMap() {
+    if (map.current && guessMarker.current && actualMarker.current) return;
     map.current = new google.maps.Map(mapNode.current!, {
       center: { lat: 20, lng: 0 },
       zoom: 2,
@@ -358,7 +374,26 @@ export default function GeoGame() {
       clickableIcons: false,
       gestureHandling: "greedy",
     });
-    panorama.current = new google.maps.StreetViewPanorama(panoNode.current!, {
+    map.current.addListener("click", (event: google.maps.MapMouseEvent) => {
+      if (event.latLng) pointAction.current(event.latLng.toJSON());
+    });
+    setupMarkers();
+  }
+  function ensureViews(reset: boolean) {
+    ensureMap();
+    map.current!.setCenter({ lat: 20, lng: 0 });
+    map.current!.setZoom(2);
+    if (panorama.current && !reset) return;
+    if (panorama.current) {
+      google.maps.event.clearInstanceListeners(panorama.current);
+      panorama.current.setVisible(false);
+      panorama.current = null;
+    }
+    allowedPano.current = "";
+    const surface = document.createElement("div");
+    surface.style.height = "100%";
+    panoNode.current!.replaceChildren(surface);
+    panorama.current = new google.maps.StreetViewPanorama(surface, {
       visible: true,
       pov: { heading: 0, pitch: 0 },
       zoom: 0,
@@ -388,9 +423,8 @@ export default function GeoGame() {
       const view = panorama.current;
       if (view && !Number.isFinite(view.getZoom())) view.setZoom(0);
     });
-    map.current.addListener("click", (event: google.maps.MapMouseEvent) => {
-      if (event.latLng) choosePoint(event.latLng.toJSON());
-    });
+  }
+  function setupMarkers() {
     guessMarker.current = new google.maps.Marker({
       title: "Твой ответ",
       icon: {
@@ -416,154 +450,123 @@ export default function GeoGame() {
       zIndex: 3,
     });
   }
-  function showPanorama(pano: string, heading: number, pitch = 0, zoom = 0) {
-    return new Promise<void>((resolve, reject) => {
-      const view = panorama.current!;
-      let settled = false;
-      const paint = new AbortController();
-      const timer = setTimeout(
-        () => finish(new Error("Panorama unavailable")),
-        15_000,
-      );
-      const listener = view.addListener("status_changed", () => {
-        if (view.getPano() !== pano) return;
-        if (view.getStatus() === google.maps.StreetViewStatus.OK) finish();
-        else finish(new Error("Panorama unavailable"));
-      });
-      function finish(reason?: Error) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        listener.remove();
-        cancelWait.current = null;
-        if (reason) { paint.abort(); reject(reason); }
-        else {
-          view.setPov({ heading, pitch });
-          view.setZoom(zoom);
-          cancelWait.current = cancelPaint;
-          panoramaPaint(panoNode.current!, paint.signal).then(resolve, reject).finally(() => { if (cancelWait.current === cancelPaint) cancelWait.current = null; });
-        }
-      }
-      const cancelPaint = () => paint.abort();
-      cancelWait.current = () => finish(new Error("Cancelled"));
-      const alreadyLoaded =
-        view.getPano() === pano &&
-        view.getStatus() === google.maps.StreetViewStatus.OK;
-      allowedPano.current = pano;
-      view.setPov({ heading, pitch });
-      view.setZoom(zoom);
-      view.setPano(pano);
-      // Reusing an already-loaded panorama may not emit another status event.
-      if (alreadyLoaded) finish();
-    });
-  }
-  async function loadRound(index: number) {
-    if (busy.current) return;
+  async function loadRound(index: number, retry?: "manual" | "online" | "blank" | "context") {
+    const current = run.current;
+    if (busy.current || !current) return;
     busy.current = true;
     const token = ++operation.current;
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    const mode = modeRef.current;
+    if (!retry || retry === "manual") recoveredContext.current = false;
+    if (!retry || !journey.current) {
+      journey.current?.finish(true);
+      journey.current = geoFunnel(current.id, index, mode, player, current.resumed);
+    } else if (retry === "online") {
+      journey.current.issue("auto", "offline");
+    } else if (retry === "blank") {
+      journey.current.issue("manual", "manual_reload", "paint");
+    } else if (retry === "context") {
+      journey.current.issue("auto", "render_lost", "paint");
+    } else {
+      journey.current.manual();
+    }
+    const trace = journey.current;
+    const keepPin = retry && guessRef.current;
+    setRetrying(!!retry);
+    setFailure(null);
     setPhase("loading");
-    panorama.current?.setOptions({ linksControl: false, clickToGo: false });
     setMapOpen(false);
-    setGuess(null);
-    guessRef.current = null;
+    if (!keepPin) {
+      setGuess(null);
+      guessRef.current = null;
+    }
     setError("");
     setRound(index);
     deadlineRef.current = null;
     setDeadline(null);
     setRemaining(GEO_TIME_LIMIT_MS / 1000);
-    guessMarker.current?.setMap(null);
-    actualMarker.current?.setMap(null);
-    line.current?.setMap(null);
     try {
-      await loadGoogleMaps();
+      panorama.current?.setOptions({ linksControl: false, clickToGo: false });
+      guessMarker.current?.setMap(null);
+      actualMarker.current?.setMap(null);
+      line.current?.setMap(null);
+      const ready = await openGeoRound({
+        index, mode, challenge: current.challenge, places: rounds.current,
+        registered: registeredPanoramas.current, signal: controller.signal, trace, ranked,
+        retrying: () => setRetrying(true),
+        prepare(reset) {
+          ensureViews(reset || !!retry);
+        },
+        display(camera, onPaint) {
+          allowedPano.current = camera.pano;
+          return showGeoCamera(panorama.current!, panoNode.current!, camera, controller.signal, onPaint);
+        },
+      });
       if (token !== operation.current) return;
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve()),
-      );
-      ensureViews();
-      map.current!.setCenter({ lat: 20, lng: 0 });
-      map.current!.setZoom(2);
-      let place = rounds.current[index];
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          const response = await findPanorama(
-            place,
-            registeredPanoramas.current[index],
-          );
-          if (token !== operation.current) return;
-          const data = response.data;
-          if (!data.location?.latLng || !data.location.pano)
-            throw new Error("No panorama");
-          if (!geoPanoramaFits(place, data.location.latLng.toJSON()))
-            throw new Error("Panorama is outside the search area");
-          if (
-            geoCanMove(modeRef.current) &&
-            !hasStreetViewLinks(data.links, data.location.pano)
-          )
-            throw new Error("Panorama has no navigation links");
-          const verifiedActual = await ranked.panorama(
-            index,
-            data.location.pano,
-          );
-          registeredPanoramas.current[index] = data.location.pano;
-          const heading =
-            place.heading ??
-            (geoIsLandmarks(modeRef.current)
-              ? geoBearing(data.location.latLng.toJSON(), place)
-              : (data.tiles?.centerHeading ?? 0));
-          await showPanorama(
-            data.location.pano,
-            heading,
-            place.pitch ?? 0,
-            place.zoom ?? 0,
-          );
-          startHeading.current = heading;
-          if (token !== operation.current) return;
-          actual.current = geoIsLandmarks(modeRef.current)
-            ? { lat: place.lat, lng: place.lng }
-            : (verifiedActual ?? data.location.latLng.toJSON());
-          activePlace.current = place;
-          rounds.current[index] = place;
-          if (geoIsTimed(modeRef.current)) {
-            const started = await ranked.geoReady(index);
-            if (token !== operation.current) return;
-            deadlineRef.current = started ?? Date.now() + GEO_TIME_LIMIT_MS;
-            setDeadline(deadlineRef.current);
-            setRemaining(geoRemaining(deadlineRef.current));
-          }
-          setPhase("guessing");
-          panorama.current!.setOptions({
-            linksControl: geoCanMove(modeRef.current),
-            clickToGo: geoCanMove(modeRef.current),
-          });
-          busy.current = false;
-          return;
-        } catch (e) {
-          if (token !== operation.current) return;
-          if (e instanceof RankedSyncError) throw e;
-          if (registeredPanoramas.current[index]) throw e;
-          if (modeRef.current === "daily") throw e;
-          badPlaces.current.add(place.id);
-          const onlineReplacement = await ranked.replaceGeo(index);
-          if (onlineReplacement) {
-            place = onlineReplacement;
-            rounds.current[index] = place;
-            continue;
-          }
-          throw new Error("No replacement available");
-        }
+      startHeading.current = ready.heading;
+      actual.current = ready.actual;
+      activePlace.current = ready.place;
+      if (ready.deadline !== null) {
+        deadlineRef.current = ready.deadline;
+        setDeadline(ready.deadline);
+        setRemaining(geoRemaining(ready.deadline));
       }
-      throw new Error("No panorama");
-    } catch {
-      if (token !== operation.current) return;
-      setError(
-        "Панорама не загрузилась. Проверь соединение и попробуй ещё раз — раунд не потеряется.",
-      );
+      if (keepPin) {
+        guessMarker.current?.setPosition(keepPin);
+        guessMarker.current?.setMap(map.current);
+      }
+      panorama.current!.setOptions({ linksControl: geoCanMove(mode), clickToGo: geoCanMove(mode) });
+      setPhase("guessing");
+      trace.step("ready");
+    } catch (e) {
+      if (token !== operation.current || controller.signal.aborted) return;
+      const reason = geoReason(e);
+      trace.issue("failed", reason);
+      setFailure(reason);
+      setError(geoProblemText(reason));
       setPhase("error");
-      reachGoal(GEO_GOALS.loadError, { round: index + 1 });
     } finally {
       if (token === operation.current) busy.current = false;
     }
+  }
+  useEffect(() => {
+    if (phase !== "error" || failure !== "offline") return;
+    const resume = () => {
+      if (phaseRef.current === "error") void loadRound(round, "online");
+    };
+    if (navigator.onLine) { resume(); return; }
+    window.addEventListener("online", resume);
+    return () => window.removeEventListener("online", resume);
+  }, [failure, phase, round]);
+
+  useEffect(() => {
+    const node = panoNode.current;
+    if (phase !== "guessing" || !node) return;
+    // Mobile browsers can discard the WebGL context of an already open view.
+    // Rebuild it once, retaining the registered camera, deadline and guess.
+    function lost() {
+      if (phaseRef.current !== "guessing") return;
+      if (!recoveredContext.current) {
+        recoveredContext.current = true;
+        void loadRound(round, "context");
+        return;
+      }
+      journey.current?.issue("failed", "render_lost", "paint");
+      setFailure("render_lost");
+      setError(geoProblemText("render_lost"));
+      setPhase("error");
+    }
+    node.addEventListener("webglcontextlost", lost, true);
+    return () => node.removeEventListener("webglcontextlost", lost, true);
+  }, [phase, round]);
+
+  function noteMap(source: string) {
+    if (phaseRef.current === "guessing") journey.current?.step("map", { source });
+  }
+  function noteLook() {
+    if (phaseRef.current === "guessing") journey.current?.step("look");
   }
   async function start(replay = false) {
     if (busy.current) return;
@@ -571,10 +574,17 @@ export default function GeoGame() {
     busy.current = true;
     modeRef.current = mode;
     const token = ++operation.current;
+    const intent = replay ? "replay" : daily ? geoDailyAction(dailyStatus?.attempt) : access.resume ? "resume" : "start";
+    const params = { ...startContext(mode, player), intent };
+    starting.current = intent !== "open_result";
+    if (starting.current) reachGoal(GEO_GOALS.startClick, params);
     const online = await ranked.begin(mode);
+    starting.current = false;
     if (token !== operation.current) return;
     busy.current = false;
     if (!online) {
+      if (ranked.beginIssue)
+        reachGoal(GEO_GOALS.loadError, { ...params, stage: "start", reason: geoReason(ranked.beginIssue) });
       setError(
         "Не удалось загрузить партию. Проверь соединение и попробуй ещё раз.",
       );
@@ -598,10 +608,12 @@ export default function GeoGame() {
       setPhase("finished");
       return;
     }
+    const resumed = recovered.length > 0 || Object.keys(registeredPanoramas.current).length > 0 || intent === "resume";
+    run.current = { id: online.id, challenge: params.challenge || !!online.challenge.comparison, resumed };
     reachGoal(replay ? GEO_GOALS.gameRestart : GEO_GOALS.gameStart, {
-      mode: resumedMode,
+      ...startContext(resumedMode, player), resumed,
       ...(resumedMode === "daily" && online.challenge.day
-        ? { route_day: online.challenge.day, resumed: recovered.length > 0 }
+        ? { route_day: online.challenge.day }
         : {}),
     });
     void loadRound(answersRef.current.length);
@@ -652,10 +664,12 @@ export default function GeoGame() {
     const place = activePlace.current;
     const correct = actual.current;
     setPhase("checking");
+    journey.current?.step("submit", { timed_out: timedOut, has_pin: !!selected });
     panorama.current?.setOptions({ linksControl: false, clickToGo: false });
     if (timedOut) rules.current?.close();
     const verified = await ranked.geoAnswer(round, selected, timedOut);
     if (token !== operation.current) return;
+    if (!verified) journey.current?.issue("pending", navigator.onLine === false ? "offline" : "pending", "submit");
     if (!verified && modeRef.current === "daily") {
       setPhase("guessing");
       setError("Не удалось подтвердить ответ. Проверь соединение и нажми «Ответить» ещё раз.");
@@ -674,6 +688,7 @@ export default function GeoGame() {
     answersRef.current = [...answersRef.current, result];
     setAnswers(answersRef.current);
     setPhase("reveal");
+    journey.current?.step("result");
     setMapOpen(true);
     setError("");
     actualMarker.current!.setPosition(result.actual);
@@ -699,16 +714,19 @@ export default function GeoGame() {
       map.current!.setZoom(12);
     }
     reachGoal(GEO_GOALS.roundComplete, {
+      ...startContext(modeRef.current, player),
+      confirmed: !!verified,
       round: round + 1,
       score: result.score,
       distance_km: result.distance === null ? -1 : Math.round(result.distance),
-      mode: modeRef.current,
       timed_out: !!result.timedOut,
       country: result.location.countryCode,
     });
     if (result.score === GEO_ROUND_POINTS)
       reachGoal(GEO_GOALS.perfectRound, { round: round + 1 });
     if (answersRef.current.length === 5) {
+      journey.current?.finish();
+      journey.current = null;
       const score =
         Math.round(
           answersRef.current.reduce((sum, item) => sum + item.score, 0) * 10,
@@ -1038,6 +1056,9 @@ export default function GeoGame() {
           <div
             className="geo-panorama"
             ref={panoNode}
+            onPointerDownCapture={noteLook}
+            onWheelCapture={noteLook}
+            onKeyDownCapture={noteLook}
             inert={
               mapOpen ||
               phase === "loading" ||
@@ -1092,7 +1113,7 @@ export default function GeoGame() {
                   aria-label={mapOpen ? "Уменьшить карту" : "Увеличить карту"}
                   aria-expanded={mapOpen}
                   aria-controls="geo-answer-map"
-                  onClick={() => setMapOpen(!mapOpen)}
+                  onClick={() => { noteMap("expand"); setMapOpen(!mapOpen); }}
                 >
                   {mapOpen ? "Уменьшить" : "Увеличить"}
                 </button>
@@ -1108,7 +1129,10 @@ export default function GeoGame() {
                 </IconButton>
               )}
             </div>
-            <div className="geo-map" id="geo-answer-map" ref={mapNode} />
+            <div className="geo-map" id="geo-answer-map" ref={mapNode}
+              onPointerDownCapture={() => noteMap("map")}
+              onKeyDownCapture={() => noteMap("keyboard")}
+              onWheelCapture={() => noteMap("zoom")} />
             <div className="geo-map-tools">
               {phase === "reveal" ? (
                 <div className="geo-legend">
@@ -1132,7 +1156,7 @@ export default function GeoGame() {
                     disabled={phase !== "guessing"}
                     onClick={() => {
                       const center = map.current?.getCenter();
-                      if (center) choosePoint(center.toJSON());
+                      if (center) choosePoint(center.toJSON(), "center");
                     }}
                   >
                     Выбрать центр карты
@@ -1160,7 +1184,10 @@ export default function GeoGame() {
               className="geo-map-toggle"
               aria-expanded={mapOpen}
               aria-controls="geo-answer-map"
-              onClick={() => (mapOpen ? closeMap() : setMapOpen(true))}
+              onClick={() => {
+                if (mapOpen) closeMap();
+                else { noteMap("open"); setMapOpen(true); }
+              }}
             >
               {mapOpen ? "Панорама" : guess ? "Карта · точка выбрана" : "Карта"}
             </button>
@@ -1171,12 +1198,15 @@ export default function GeoGame() {
               <strong>
                 {phase === "checking"
                   ? "Проверяем ответ…"
-                  : "Открываем новое место…"}
+                  : retrying ? "Открываем ещё раз…" : "Открываем новое место…"}
               </strong>
               <span>
                 {phase === "checking"
                   ? "Сейчас покажем место и очки."
-                  : "Таймер начнётся после загрузки панорамы."}
+                  : retrying ? "Продолжаем тот же раунд."
+                  : (geoIsTimed(mode) || daily) && !registeredPanoramas.current[round]
+                    ? "Сначала загрузим панораму, потом начнём отсчёт."
+                    : "Загружаем панораму и карту."}
               </span>
             </div>
           )}
@@ -1184,9 +1214,11 @@ export default function GeoGame() {
             <section className="geo-error" ref={result} tabIndex={-1}>
               <h2>Не получилось открыть место</h2>
               <p>{error}</p>
-              <button className="primary" onClick={() => void loadRound(round)}>
-                Попробовать ещё раз ↗
-              </button>
+              {failure && ["expired", "conflict", "access", "sdk_auth"].includes(failure) ?
+                <button className="primary" onClick={() => window.location.reload()}>Обновить страницу</button> :
+                <button className="primary" onClick={() => void loadRound(round, "manual")}>
+                  Попробовать ещё раз
+                </button>}
             </section>
           )}
         </div>
@@ -1303,6 +1335,12 @@ export default function GeoGame() {
         titleId="geo-rules-title"
       >
         <Rules landmarks={geoIsLandmarks(mode)} />
+        {phase === "guessing" && (
+          <button type="button" className="secondary-button" onClick={() => {
+            rules.current?.close();
+            void loadRound(round, "blank");
+          }}>Перезагрузить панораму</button>
+        )}
       </RulesDialog>
     </div>
   );
