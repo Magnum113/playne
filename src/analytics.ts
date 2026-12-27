@@ -347,11 +347,12 @@ export function trackChallengeStart(
     game: string;
     mode?: string;
     completed?: boolean;
-    challenge: { retryOf?: string };
+    invitation?: "fresh" | "resumed" | "ignored";
+    challenge: { retryOf?: string; day?: string };
   },
   auth: boolean,
 ) {
-  if (run.completed) return;
+  if (run.completed || run.invitation === "ignored") return;
   let retry =
     !!run.challenge.retryOf ||
     activeChallenges.get(run.id)?.attempt_kind === "retry";
@@ -371,6 +372,7 @@ export function trackChallengeStart(
     game: run.game,
     mode: run.mode ?? "classic",
     attempt_kind: retry ? "retry" : "first",
+    ...(run.invitation ? { daily_entry: run.invitation } : {}),
     player: auth ? "account" : "guest",
   };
   activeChallenges.set(run.id, params);

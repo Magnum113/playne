@@ -97,7 +97,7 @@ const db = process.env.TEST_DATABASE_URL;
   });
   beforeEach(async () => {
     await pool.query(
-      "DELETE FROM playne_games;DELETE FROM playne_entries;UPDATE playne_route_plan SET started_at=now()-interval '30 days',closed_at=NULL,final_report=NULL;",
+      "DELETE FROM playne_games;DELETE FROM playne_entries;DELETE FROM playne_race_runs;UPDATE playne_route_plan SET started_at=now()-interval '30 days',closed_at=NULL,final_report=NULL;",
     );
   });
   afterAll(async () => {
@@ -154,6 +154,72 @@ const db = process.env.TEST_DATABASE_URL;
     expect((await read("?days=7")).entries[0].total).toBe(0);
   });
 
+  it("isolates organic guide entries, matching finishes, follow-on games and grid outcomes", async () => {
+    await entrySeen(pool,"search.guides.compact.google.colorfle",hash("x"));
+    await entrySeen(pool,"search.malokto.wide.yandex",hash("y"));
+    await entrySeen(pool,"paid.colorfle.compact",hash("z"));
+    const id = await finish("x", {game:"colorfle",mode:"grid"});
+    await pool.query("UPDATE playne_games SET answers=$1,score_units=3500 WHERE id=$2", [
+      JSON.stringify([{score:80},{score:0,timedOut:true},{score:90},{score:90},{score:90}]), id]);
+    await finish("x",{game:"circle",at:"now()+interval '1 minute'"});
+    await finish("x",{game:"colorfle",mode:"grid",comparison:true});
+    await finish("y",{game:"malokto",at:"now()+interval '25 hours'"});
+    await finish("z",{game:"colorfle"});
+    const report = await read("?channel=search&viewport=compact");
+    expect(report.search).toEqual([{page:"guide_colorfle",engine:"google",visits:1,starts:1,finishes:1,follow:1,to_shade:0}]);
+    expect(report.shade).toHaveLength(1);
+    expect(report.shade[0]).toMatchObject({mode:"grid",starts:1,finishes:1,scores:350});
+    expect(report.shade[0].stages[1]).toEqual({answers:1,expired:1,hits:0});
+    expect((await read("?viewport=wide")).search).toEqual([{page:"malokto",engine:"yandex",visits:1,starts:0,finishes:0,follow:0,to_shade:0}]);
+  });
+  it("counts Size It Up to Shade only after the first size finish and within 24 hours", async () => {
+    for(const s of ["a1","a2","a3","a4"]) {
+      await entrySeen(pool,"search.naglaz.compact.yandex",hash(s));
+      if (s==="a2") await finish(s,{game:"colorfle"});
+      await finish(s,{game:"naglaz",at:"now()+interval '1 minute'"});
+      if (s==="a2") continue;
+      await finish(s,{game:s==="a3"?"circle":"colorfle",
+        at:s==="a4"?"now()+interval '25 hours'":"now()+interval '3 minutes'"});
+    }
+    const report = await read();
+    expect(report.search[0]).toMatchObject({visits:4,finishes:4,follow:2,to_shade:1});
+    await pool.query(`INSERT INTO playne_race_runs(version,browser_hash,started_at,completed_at,elapsed_ms,place,peak_kmh,frames)
+      VALUES(1,$1,now()+interval '3 minutes',now()+interval '4 minutes',60000,1,152,'a')`, [hash("a4")]);
+    expect((await read()).search[0]).toMatchObject({visits:4,finishes:4,follow:3,to_shade:1});
+  });
+  it("counts unique links separately from send actions and removes self plays, admin and retries", async () => {
+    await entrySeen(pool,"search.naglaz.compact.yandex",hash("p"));
+    const source = await finish("p",{owner:player});
+    const token="x".repeat(43);
+    await pool.query(`INSERT INTO playne_challenges(token,run_id,browser_hash,created_by,share_v2_at,message_copy_at,native_share_at)
+         VALUES($1,$2,$3,$4,now(),now(),now())`,[token,source,hash("p"),player]);
+    for(const s of ["q","r","s","t"]) {
+      const id = await finish(s,{owner:s==="q"?player:s==="r"?owner:undefined,comparison:true});
+      await pool.query("UPDATE playne_games SET challenge=$1,completed_at=CASE WHEN $2 THEN NULL ELSE completed_at END WHERE id=$3",
+        [{comparison:true,comparisonToken:token,...(s==="s"?{retryOf:source}:{})},s==="t",id]);
+    }
+    const stats = (await read()).invites;
+    expect(stats).toEqual([{game:"naglaz",links:1,copied:1,messages:1,shared:1,started:1,finished:0,first_finishes:0,daily:0,resumed:0}]);
+    const daily = await finish("d");
+    await pool.query("INSERT INTO playne_daily_invites(run_id,source_run_id,issued_at,resumed) SELECT $1,run_id,created_at,true FROM playne_challenges", [daily]);
+    const updated = await read("?channel=search");
+    expect(updated.invites[0]).toMatchObject({started:1,finished:1,first_finishes:0,daily:1,resumed:1});
+    await finish("returning", { game: "circle" });
+    for (const browser of ["first", "second", "returning", "second"]) {
+      const id = await finish(browser, { comparison: true });
+      await pool.query("UPDATE playne_games SET challenge=$1 WHERE id=$2", [
+        { comparison: true, comparisonToken: token }, id,
+      ]);
+    }
+    expect((await read()).invites[0]).toMatchObject({started:1,finished:1,first_finishes:2});
+    await pool.query(`INSERT INTO playne_race_runs(version,browser_hash,started_at,completed_at,elapsed_ms,place,peak_kmh,frames)
+      VALUES(1,$1,now()-interval '2 minutes',now()-interval '1 minute',60000,2,130,'a')`, [hash("first")]);
+    expect((await read()).invites[0]).toMatchObject({started:1,finished:1,first_finishes:1});
+    expect(JSON.stringify(updated)).not.toContain(token);
+    expect((await read("?viewport=wide")).invites).toHaveLength(0);
+    await pool.query("UPDATE playne_challenges SET revoked_at=now()");
+    expect((await read()).invites).toHaveLength(0);
+  });
   it("keeps all reports owner-only, even for an authenticated player", async () => {
     expect((await get(report)).statusCode).toBe(401);
     expect((await get(report, auth("b"))).statusCode).toBe(403);

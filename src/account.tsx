@@ -60,7 +60,7 @@ export type GameId =
   | "flow";
 const isBrain = (game: string) =>
   ["flash", "rotate", "slide", "dispatch"].includes(game);
-export type GameMode = GeoMode | "practice";
+export type GameMode = GeoMode | "practice" | "grid";
 export const gameNames: Record<GameId, string> = {
   perception: "Приметь",
   malokto: "Мало кто",
@@ -148,7 +148,7 @@ const rankedQueue = createRankedQueue(api, {
 });
 export type GuestTrial<G extends GameId = GameId> = {
   id?: string;
-  mode?: G extends "line" | "flash" | "rotate" | "slide" | "dispatch"
+  mode?: G extends "line" | "flash" | "rotate" | "slide" | "dispatch" | "colorfle"
     ? GameMode
     : GeoMode;
   completed: boolean;
@@ -480,7 +480,7 @@ export function useRankedRun<G extends GameId>(game: G) {
       window.dispatchEvent(new Event(PLAY_PROGRESS_UPDATED));
     }
   }, [state.status]);
-  useEffect(() => {
+  function showComparison() {
     if (
       invite.current &&
       state.id &&
@@ -498,13 +498,17 @@ export function useRankedRun<G extends GameId>(game: G) {
         `/${game}/?result=${state.id}&challenge=${invite.current}`,
       );
     }
+  }
+  useEffect(() => {
+    // The grid calls this itself after revealing the final correct cell.
+    if (game !== "colorfle" || current.current.mode !== "grid") showComparison();
   }, [state.status, state.id, game]);
   function activate<T extends ServerRun>(
     data: T | null,
     generation: number,
   ): T | null {
     if (
-      (game === "geo" || game === "perception" || game === "line" || isBrain(game)) &&
+      (game === "geo" || game === "colorfle" || game === "perception" || game === "line" || isBrain(game)) &&
       data &&
       current.current.generation === generation
     )
@@ -595,7 +599,7 @@ export function useRankedRun<G extends GameId>(game: G) {
       });
     return active.run;
   }
-  function resume(id: string): Promise<ServerRun | null> {
+  function resume(id: string, onUnavailable?: () => void): Promise<ServerRun | null> {
     const active = {
       generation: current.current.generation + 1,
       mode: undefined as GameMode | undefined,
@@ -622,12 +626,10 @@ export function useRankedRun<G extends GameId>(game: G) {
                 ? error.message
                 : "Не удалось восстановить партию",
           });
-        if (
-          (game === "line" || isBrain(game)) &&
-          error instanceof ApiError &&
-          [403, 404, 410].includes(error.status)
-        )
-          throw error;
+        if (error instanceof ApiError && [403, 404, 410].includes(error.status)) {
+          if (current.current === active) onUnavailable?.();
+          if (game === "line" || isBrain(game)) throw error;
+        }
         return null;
       });
     return active.run;
@@ -769,11 +771,12 @@ export function useRankedRun<G extends GameId>(game: G) {
     },
     state,
     mode: (current.current.mode ?? "classic") as G extends
-      "line" | "flash" | "rotate" | "slide" | "dispatch"
+      "line" | "flash" | "rotate" | "slide" | "dispatch" | "colorfle"
       ? GameMode
       : GeoMode,
     begin,
     submit,
+    showComparison,
     resumeColor,
     resume,
     perceptionStart: (index: number) => geoRequest("perception/start", { index }),
@@ -819,6 +822,25 @@ export function useRankedRun<G extends GameId>(game: G) {
     geoReady: async (index: number) => {
       const timing = await geoRequest("ready", { index });
       return Date.now() + timing.deadline - timing.serverNow;
+    },
+    gridReady: async (index: number) => {
+      const active = current.current;
+      try {
+        const timing = await geoRequest("ready", { index });
+        return { cells: timing.cells as string[], deadline: Date.now() + timing.deadline - timing.serverNow };
+      } catch (error) {
+        // Another tab may already have answered this round. Keep the existing
+        // attempt and server clock instead of treating a stale index as offline.
+        if (!(error instanceof ApiError) || error.status !== 409) throw error;
+        const run = await active.run;
+        if (!run || current.current !== active) throw error;
+        const fresh = await api<ServerRun>(`/games/${run.id}`);
+        if (current.current !== active || fresh.mode !== "grid" || !fresh.answers ||
+          fresh.answers.length <= index || fresh.answers.length > 5) throw error;
+        active.run = Promise.resolve(fresh);
+        activate(fresh, active.generation);
+        return { answers: fresh.answers };
+      }
     },
     shadeReady: async (index: number) => {
       const timing = await geoRequest("ready", { index });
@@ -908,9 +930,9 @@ export function SaveResult({ run, game, day, compact = false }: {
       <GuestTrialPrompt
         game={game}
         id={s.id}
-        mode={game === "geo" ? run.mode : undefined}
+        mode={game === "geo" || game === "colorfle" ? run.mode : undefined}
         compact={compact}
-        showIntro={game !== "naglaz"}
+        showIntro={game !== "naglaz" && !(game === "colorfle" && run.mode === "grid")}
         atResult
       />
     );

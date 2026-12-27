@@ -3,13 +3,15 @@ export const LEGACY_SHADE_KEY = "playne:ottenok:v2";
 export const SHADE_SCORE_VERSION = 2;
 export const ROUND_COUNT = 5;
 export const SHADE_TIME_LIMIT_MS = 30_000;
-export type ShadeMode = "classic" | "timed";
+export const GRID_TIME_MS = 10_000;
+export const SHADE_MODES = ["classic", "timed", "grid"] as const;
+export type ShadeMode = (typeof SHADE_MODES)[number];
 export const validShadeMode = (v: unknown): v is ShadeMode =>
-  v === "classic" || v === "timed";
-export const alternateShadeMode = (mode: ShadeMode): ShadeMode =>
+  v === "classic" || v === "timed" || v === "grid";
+export const alternateShadeMode = (mode: ShadeMode): "classic" | "timed" =>
   mode === "classic" ? "timed" : "classic";
-export const shadeModeName = (mode: ShadeMode) =>
-  mode === "timed" ? "На время" : "Без таймера";
+export const shadeModeName = (mode: string) =>
+  mode === "grid" ? "Найди лишний" : mode === "timed" ? "На время" : "Без таймера";
 export type HSV = { h: number; s: number; v: number };
 export type ShadeAnswer = {
   choice: HSV;
@@ -95,7 +97,7 @@ function oklab(color: HSV): [number, number, number] {
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
   ];
 }
-function shadeDistance(choice: HSV, target: HSV): number {
+export function shadeDistance(choice: HSV, target: HSV): number {
   const a = oklab(choice),
     b = oklab(target);
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

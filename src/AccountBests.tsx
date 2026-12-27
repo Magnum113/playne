@@ -93,9 +93,10 @@ export function AccountBests({ best, raceBestMs, cityBestMs }: { best?: AccountB
         aria-label="Результаты игры Оттенок"
       >
         <h3 className="account-best-title">Оттенок</h3>
-        <div className="account-best-groups account-best-groups--shade">
+        <div className="account-best-groups account-best-groups--colorfle">
           {row("colorfle", "classic", "Без таймера")}
           {row("colorfle", "timed", "На время")}
+          {row("colorfle", "grid", "Найди лишний")}
         </div>
       </section>
       <section

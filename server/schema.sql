@@ -275,6 +275,22 @@ CREATE INDEX IF NOT EXISTS playne_comparison_owner ON playne_games(owner_id,game
 ALTER TABLE playne_challenges ADD COLUMN IF NOT EXISTS short_code varchar(16);
 CREATE UNIQUE INDEX IF NOT EXISTS playne_challenges_short_code ON playne_challenges(short_code);
 
+-- Count each handoff once per active invitation. Reissuing a revoked link
+-- starts a new cohort. No message, recipient address or clipboard contents.
+ALTER TABLE playne_challenges ADD COLUMN IF NOT EXISTS share_v2_at timestamptz;
+ALTER TABLE playne_challenges ADD COLUMN IF NOT EXISTS message_copy_at timestamptz;
+ALTER TABLE playne_challenges ADD COLUMN IF NOT EXISTS link_copy_at timestamptz;
+ALTER TABLE playne_challenges ADD COLUMN IF NOT EXISTS native_share_at timestamptz;
+CREATE TABLE IF NOT EXISTS playne_daily_invites (
+ run_id uuid PRIMARY KEY REFERENCES playne_games(id) ON DELETE CASCADE,
+ source_run_id uuid NOT NULL REFERENCES playne_challenges(run_id) ON DELETE CASCADE,
+ issued_at timestamptz NOT NULL,
+ accepted_at timestamptz NOT NULL DEFAULT now(),
+ resumed boolean NOT NULL,
+ CHECK (run_id <> source_run_id)
+);
+CREATE INDEX IF NOT EXISTS playne_daily_invites_source ON playne_daily_invites(source_run_id,issued_at);
+
 -- First observed entry, not a browsing log. No URL, referrer, campaign ID or free text.
 CREATE INDEX IF NOT EXISTS playne_completed_browser ON playne_games(browser_hash,completed_at,id)
  WHERE completed_at IS NOT NULL;
@@ -289,6 +305,10 @@ CREATE TABLE IF NOT EXISTS playne_entries (
  returning_player boolean NOT NULL, owner_traffic boolean NOT NULL DEFAULT false,
  signed_at timestamptz, first_game text, first_at timestamptz, returned_at timestamptz
 );
+ALTER TABLE playne_entries ADD COLUMN IF NOT EXISTS search_engine text
+ CHECK(search_engine IS NULL OR (search_engine IN ('google','yandex','other','unknown') AND channel='search'));
+ALTER TABLE playne_entries ADD COLUMN IF NOT EXISTS search_guide text
+ CHECK(search_guide IS NULL OR (search_guide IN ('colorfle','naglaz','malokto') AND channel='search' AND landing='guides'));
 CREATE INDEX IF NOT EXISTS playne_entries_created ON playne_entries(created_at);
 -- The second confirmed result is the unit of allocation, not an impression.
 CREATE TABLE IF NOT EXISTS playne_route_plan (

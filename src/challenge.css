@@ -298,7 +298,34 @@
 .share-preview-frame > p { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
 .result-share {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   flex: 0 0 100%;
   justify-content: center;
   min-inline-size: 0;
+}
+.result-share .share-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+}
+.result-share .share-more { min-height: var(--control-size); font-size: 13px; }
+.share-invite-copy { margin: 16px 0 10px; font-size: 16px; line-height: 1.45; }
+.share-invite-text { margin-block: 12px; resize: vertical; }
+.share-invite-link { font-size: 14px; }
+.share-dialog .share-actions { align-items: center; gap: 8px; }
+.share-dialog .share-actions button { min-width: 0; font-size: 14px; }
+.share-dialog .share-actions .text-button { flex-basis: 100%; }
+.share-dialog .share-status { margin: 8px 0; font-weight: 600; }
+.share-dialog .share-caption { margin: 8px 0 0; }
+@media (max-width: 520px) {
+  .share-dialog .share-actions { flex-direction: column; align-items: stretch; }
+  .share-dialog .share-actions .text-button { flex-basis: auto; }
+  .share-dialog .share-dialog-heading h2 { font-size: 21px; }
+}
+@media (max-height: 640px) {
+  .share-dialog .share-preview-frame { max-height: 26dvh; margin-inline: auto; }
 }

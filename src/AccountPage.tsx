@@ -299,7 +299,7 @@ export default function AccountPage() {
                         {h.game === "geo" &&
                           ` · ${h.version === 1 ? "Прежние правила" : geoModeName(h.mode as GeoMode)}`}
                         {h.game === "colorfle" &&
-                          ` · ${shadeModeName(h.mode === "timed" ? "timed" : "classic")}`}
+                          ` · ${shadeModeName(h.mode ?? "classic")}`}
                         {["flash", "rotate", "slide", "dispatch"].includes(
                           h.game,
                         ) &&

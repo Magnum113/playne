@@ -125,6 +125,21 @@ try {
       assert.equal(ogImage, SITE_URL + "/art/malokto-social.png");
       await access(new URL("art/malokto-social.png", dist));
     }
+    if (page.path === "/colorfle/") {
+      assert(title.includes("Угадай цвет") && text.includes("Найди лишний"));
+      assert(html.includes('href="/guides/colorfle/"'));
+      assert(!text.includes("у двух режимов отдельные рейтинги"));
+    }
+    if (page.path === "/guides/colorfle/") {
+      assert(html.includes('href="/colorfle/?mode=grid"'));
+      assert(text.includes("10 секунд") && text.includes("6×6"));
+      assert.equal((html.match(/class="shade-grid-cell"/g) || []).length, 9);
+    }
+    if (page.path === "/malokto/") assert(html.includes('href="/guides/malokto/"'));
+    if (page.path === "/guides/malokto/") {
+      assert(html.includes('href="/malokto/"'));
+      assert(text.includes("Суринам") && text.includes("Krillion"));
+    }
     const sharedFaq = searchGameFaqs[page.path];
     if (sharedFaq) {
       assert(html.includes(`id="${page.path.slice(1, -1)}-about"`));

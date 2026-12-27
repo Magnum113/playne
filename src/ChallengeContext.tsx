@@ -135,10 +135,10 @@ export default function ChallengeContext({
         ↗
       </span>
       <div>
-        <strong>Вызов от {data.nickname}</strong>
+        <strong>{data.nickname === "Гость" ? "Вызов от гостя" : `Вызов от ${data.nickname}`}</strong>
         <p>
           {challengeScore(data)} ·{" "}
-          {data.isTodayDaily ? "Сегодняшняя задача дня" : ["perception", "malokto"].includes(game) ? `Задания за ${new Date(data.day + "T12:00Z").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}` : "Те же задания"}
+          {data.isTodayDaily ? (game === "malokto" ? "Вопросы дня" : "Сегодняшняя задача дня") : ["perception", "malokto"].includes(game) ? `Задания за ${new Date(data.day + "T12:00Z").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}` : "Те же задания"}
         </p>
       </div>
     </aside>

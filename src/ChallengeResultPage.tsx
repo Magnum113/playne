@@ -42,8 +42,8 @@ export default function ChallengeResultPage({
     <div className="app challenge-page">
       <GameHeader />
       <main className="challenge-results-main" id="challenge-results-main">
-        <a className="challenge-game-link" href={challengePath(reference.game)}>
-          ← {reference.gameName}
+        <a className="challenge-game-link" href={challengePath(reference.game) + (reference.game === "colorfle" && reference.mode === "grid" ? "?mode=grid" : "")}>
+          ← {reference.gameName}{reference.mode === "grid" ? " · Найди лишний" : ""}
         </a>
         <GameResultLayout game={reference.game} mode={reference.mode}>
           <section

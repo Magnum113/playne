@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { discoveryReport } from "./discovery-report";
 import type { ArmRow, EntryRow, RetentionData, TestSnapshot } from "../src/retentionData";
 
 // Keep the original links for assignments that predate personalised cards.
@@ -129,7 +130,7 @@ export async function retentionReport(
     FROM stages GROUP BY game ORDER BY game`,
     [days, channel, viewport, admin],
   );
-  return { entries, daily, test: await testSnapshot(pool, admin) };
+  return { entries, daily, test: await testSnapshot(pool, admin), ...await discoveryReport(pool, admin, days, channel, viewport) };
 }
 
 // Keep an anonymous aggregate after all the seven-day observation windows.

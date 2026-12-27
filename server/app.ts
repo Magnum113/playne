@@ -7,10 +7,12 @@ import Fastify, { type FastifyRequest } from "fastify";
 import {
   validHSV,
   validShadeMode,
+  GRID_TIME_MS,
   hsvToHex,
   SHADE_TIME_LIMIT_MS,
   SHADE_SCORE_VERSION,
 } from "../src/colorfle";
+import { shadeGridCells } from "./shade-grid";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import { registerLoginReport, loginEvents } from "./login-diagnostics";
@@ -31,6 +33,7 @@ import { registerPlayProgressRoutes } from "./play-progress";
 import {
   privateComparison,
   registerChallengeRoutes,
+  attributeDailyInvite,
   resolveChallengeStart,
 } from "./challenges";
 import { registerBrainInsightRoutes } from "./brain-insights";
@@ -733,8 +736,7 @@ export async function buildApp(
       if (
         game === "line" || isBrainGame(game)
           ? !["classic", "practice"].includes(mode)
-          : !validGeoMode(mode) ||
-            (game === "colorfle" && !validShadeMode(mode))
+          : game === "colorfle" ? !validShadeMode(mode) : !validGeoMode(mode)
       )
         failure("Неизвестный режим");
       const lineDay =
@@ -759,6 +761,7 @@ export async function buildApp(
           const day = geoDailyDate();
           if (challengeToken !== undefined) await resolveChallengeStart(client, challengeToken, game, config.origin, day);
           let run = await (game === "perception" ? findPerceptionRun : findMaloktoRun)(client, day, b, u?.id);
+          const resumed = !!run;
           if (run && u && !run.owner_id) {
             await client.query("UPDATE playne_games SET owner_id=$1,published_at=CASE WHEN completed_at IS NOT NULL THEN coalesce(published_at,now()) ELSE NULL END WHERE id=$2", [u.id, run.id]);
             run.owner_id = u.id;
@@ -775,8 +778,10 @@ export async function buildApp(
             if (!u) await client.query("INSERT INTO playne_guest_trials(browser_hash,game,run_id) VALUES($1,$3,$2)", [b, run.id, game]);
             await recordEmailGameStart(client, emailConfig, req, run.id);
           }
+          const invitation = challengeToken !== undefined && !run.completed_at
+            ? await attributeDailyInvite(client, challengeToken, run.id, resumed, b, u?.id) : undefined;
           await client.query("COMMIT");
-          return { id: run.id, game, version: run.version, mode: "daily", challenge: publicChallenge(game, run.challenge), answers: run.answers, completed: !!run.completed_at, published: !!run.published_at, score: run.score_units === null ? null : run.score_units / 10 };
+          return { id: run.id, game, version: run.version, mode: "daily", invitation, challenge: publicChallenge(game, run.challenge), answers: run.answers, completed: !!run.completed_at, published: !!run.published_at, score: run.score_units === null ? null : run.score_units / 10 };
         }
         if (mode === "daily") {
           if ((req.body as any)?.geoRulesVersion !== GEO_SCORE_VERSION)
@@ -926,8 +931,11 @@ export async function buildApp(
                 "В этом браузере уже начата другая пробная партия. Закончи её или войди, чтобы принять вызов.",
                 409,
               );
+            const invitation = shared?.kind === "daily"
+              ? await attributeDailyInvite(client, challengeToken, existing.id, true, b) : undefined;
             await client.query("COMMIT");
             return {
+              invitation,
               id: existing.id,
               game,
               version: existing.version,
@@ -1019,8 +1027,11 @@ export async function buildApp(
                 "INSERT INTO playne_brain_days(day,game,browser_hash,owner_id,run_id) VALUES($1,$2,$3,NULL,$4) ON CONFLICT(day,game,browser_hash) DO NOTHING",
                 [day, game, b, existing.id],
               );
+            const invitation = shared?.kind === "daily" && !existing.completed_at
+              ? await attributeDailyInvite(client, challengeToken, existing.id, true, b, u?.id) : undefined;
             await client.query("COMMIT");
             return {
+              invitation,
               id: existing.id,
               game,
               version: existing.version,
@@ -1129,8 +1140,11 @@ export async function buildApp(
           );
         }
         await recordEmailGameStart(client, emailConfig, req, rows[0].id);
+        const invitation = shared?.kind === "daily"
+          ? await attributeDailyInvite(client, challengeToken, rows[0].id, false, b, u?.id) : undefined;
         await client.query("COMMIT");
         return {
+          invitation,
           id: rows[0].id,
           game,
           version,
@@ -1353,7 +1367,7 @@ export async function buildApp(
       if (
         !(
           (run.game === "geo" && geoIsTimed(run.mode)) ||
-          (run.game === "colorfle" && run.mode === "timed")
+          (run.game === "colorfle" && ["timed", "grid"].includes(run.mode))
         ) ||
         !Number.isInteger(index) ||
         index !== run.answers.length ||
@@ -1368,13 +1382,17 @@ export async function buildApp(
       if (!pano) failure("Панорама не проверена", 409);
       pano.deadline ??=
         Date.now() +
-        (run.game === "colorfle" ? SHADE_TIME_LIMIT_MS : GEO_TIME_LIMIT_MS);
+        (run.mode === "grid" ? GRID_TIME_MS : run.game === "colorfle" ? SHADE_TIME_LIMIT_MS : GEO_TIME_LIMIT_MS);
       await c.query("UPDATE playne_games SET challenge=$1 WHERE id=$2", [
         JSON.stringify(run.challenge),
         run.id,
       ]);
       await c.query("COMMIT");
-      return { deadline: pano.deadline, serverNow: Date.now() };
+      return {
+        deadline: pano.deadline,
+        serverNow: Date.now(),
+        ...(run.mode === "grid" ? { cells: shadeGridCells(run.challenge.boards[index], index) } : {}),
+      };
     } catch (e) {
       await c.query("ROLLBACK");
       throw e;
@@ -1604,7 +1622,7 @@ export async function buildApp(
           run.challenge,
           input.index,
           input.answer,
-          run.mode === "daily" ? receivedAt : Date.now(),
+          run.mode === "daily" || run.mode === "grid" ? receivedAt : Date.now(),
           run.version,
         );
       } catch (e) {
@@ -1866,8 +1884,7 @@ export async function buildApp(
     if (
       q.game === "line"
         ? !["classic", "practice"].includes(mode)
-        : !validGeoMode(mode) ||
-          (q.game === "colorfle" && !validShadeMode(mode))
+        : q.game === "colorfle" ? !validShadeMode(mode) : !validGeoMode(mode)
     )
       failure("Неизвестный режим");
     const daily = ["geo", "perception", "malokto"].includes(q.game) && mode === "daily";

@@ -10,6 +10,7 @@ import {
 import { FLOW_VERSION } from "../src/flow";
 import { chooseRounds, legacyPairIds, objects, pairs } from "../src/data";
 import { score } from "../src/game";
+import { makeShadeGrid, checkShadeGrid } from "./shade-grid";
 import { evaluateCircle } from "../src/circle";
 import { geoDailyScore } from "../src/geoDaily";
 import {
@@ -122,7 +123,7 @@ export function geoProjection(run: any, viewerVersion: number) {
 export function makeChallenge(
   game: GameId,
   recent: string[] = [],
-  mode: GeoMode | "practice" = "classic",
+  mode: GeoMode | "practice" | "grid" = "classic",
   supportedPairIds: readonly string[] = legacyPairIds,
   pressureRulesVersion = 1,
   lineDay?: string,
@@ -167,6 +168,8 @@ export function makeChallenge(
   }
   if (game === "naglaz")
     return { pairIds: chooseRounds(recent, supportedPairIds).map((p) => p.id) };
+  if (game === "colorfle" && mode === "grid")
+    return { boards: makeShadeGrid(), mode, timers: {} };
   if (game === "colorfle")
     return { targets: randomTargets(Math.random, recent), mode, timers: {} };
   if (game === "geo")
@@ -178,6 +181,8 @@ export function makeChallenge(
   return {};
 }
 export function publicChallenge(game: GameId, challenge: any) {
+  if (game === "colorfle" && challenge.mode === "grid")
+    return { ...publicComparison(challenge), mode: "grid", count: 5 };
   if (game === "malokto") return { day: challenge.day, count: 5, mode: "daily" };
   if (game === "perception") return { day: challenge.day, count: 5, mode: "daily", rounds: challenge.rounds ?? {} };
   if (isBrainGame(game)) return publicBrain(challenge);
@@ -287,6 +292,8 @@ export function validateAnswer(
       score: score(input.guess, objects[pair.target].size),
     };
   }
+  if (game === "colorfle" && challenge.mode === "grid")
+    return checkShadeGrid(challenge.boards[index], index, challenge.timers?.[index]?.deadline, input, now);
   if (game === "colorfle") {
     if (!challenge.targets[index]) throw new Error("Некорректный цвет");
     const timed = challenge.mode === "timed";
@@ -456,7 +463,7 @@ export function safeReturn(value: unknown) {
               /^\/brain\/(flash|rotate|slide|dispatch)\/$/.test(url.pathname)
             ? !["classic", "practice"].includes(item)
             : url.pathname !== "/colorfle/" ||
-              !["classic", "timed"].includes(item)
+              !["classic", "timed", "grid"].includes(item)
       )
         return "/account/";
     } else return "/account/";

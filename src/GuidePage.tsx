@@ -1,3 +1,4 @@
+import { ShadeGridExample } from "./ShadeCells";
 import { HeaderAccount } from "./SiteHeader";
 import { guides } from "./guides";
 import { PlayneBrand, DestroyWebsiteLink, ThemeToggle } from "./SiteHeader";
@@ -84,6 +85,7 @@ export default function GuidePage({
                     {s.paragraphs.map((p) => (
                       <p key={p}>{p}</p>
                     ))}
+                    {guide.slug === "colorfle" && s.id === "grid" && <ShadeGridExample />}
                     {guide.slug === "perfect-circle" && s.id === "score" && (
                       <CircleExamples idPrefix="circle-guide-example" />
                     )}
@@ -95,7 +97,7 @@ export default function GuidePage({
                       </ol>
                     )}
                     {s.playLabel && (
-                      <a className="guide-section-play" href={guide.game}>{s.playLabel}</a>
+                      <a className="guide-section-play" href={s.playHref ?? guide.game}>{s.playLabel}</a>
                     )}
                   </section>
                 ))}

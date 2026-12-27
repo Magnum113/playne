@@ -2,6 +2,8 @@ import { IconButton } from "./ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, useAuth } from "./account";
 import {
+  CHALLENGE_GAMES,
+  challengeInvitation,
   challengeScore,
   challengeTask,
   type PublicChallenge,
@@ -29,6 +31,8 @@ export default function ShareResult({
     "loading" | "ready" | "error"
   >("loading");
   const [message, setMessage] = useState("");
+  const [manual, setManual] = useState<"message" | "link" | null>(null);
+  const invitation = useRef<HTMLTextAreaElement>(null);
   const request = useRef(0),
     dialog = useRef<HTMLDialogElement>(null),
     link = useRef<HTMLInputElement>(null);
@@ -37,6 +41,7 @@ export default function ShareResult({
   useEffect(() => {
     request.current++;
     setSnapshot(null);
+    setManual(null);
     setPreviewState("loading");
     setBusy(false);
     setMessage("");
@@ -48,6 +53,12 @@ export default function ShareResult({
     },
     [],
   );
+  useEffect(() => {
+    if (!manual || !data || !dialog.current?.open) return;
+    const field = manual === "link" ? link.current : invitation.current;
+    field?.focus();
+    field?.select();
+  }, [manual, data, message]);
   if (!runId) return null;
   const slug =
     typeof window === "undefined"
@@ -58,79 +69,103 @@ export default function ShareResult({
       ? "line"
       : slug === "swarm"
         ? "flow"
-        : (slug ?? "unknown");
+        : (CHALLENGE_GAMES.find(code => code === slug) ?? "unknown");
+  const native = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const entry = native ? "native" : "copy";
+  const canCopy = typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function";
+  const extra = { version: "score_v2", entry };
+  function show() {
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }
+  function acknowledge(value: PublicChallenge, action: "link" | "message" | "native") {
+    // No recipient, text or clipboard content is sent to the server.
+    void api("/challenges/action", "POST", { token: value.token, action }).catch(() => undefined);
+  }
+  function copied(value: PublicChallenge, payload: "link" | "message", method: "manual" | "clipboard") {
+    setMessage(payload === "link" ? "Ссылка скопирована" : "Приглашение скопировано. Вставь его в чат.");
+    reachGoal(SHARE_GOALS.copied, { ...extra, game: value.game, mode: value.mode, method, payload });
+    acknowledge(value, payload);
+  }
+  async function copy(value: PublicChallenge, payload: "link" | "message", current: number) {
+    const urlOnly = payload === "link";
+    try {
+      await navigator.clipboard.writeText(urlOnly ? value.url : challengeInvitation(value) + "\n" + value.url);
+      if (current === request.current) copied(value, payload, "clipboard");
+    } catch {
+      if (current !== request.current) return;
+      reachGoal(SHARE_GOALS.error, { ...extra, game: value.game, stage: "copy", payload });
+      setManual(payload);
+      setMessage(urlOnly ? "Выделили ссылку — скопируй её вручную." : "Выделили приглашение. Скопируй его вручную.");
+      show();
+    }
+  }
+  async function share(value: PublicChallenge, current: number) {
+    const payload = {
+      title: `${value.gameName} · ${value.flow ? challengeTask(value) + " · " : ""}${challengeScore(value)}`,
+      text: challengeInvitation(value),
+      url: value.url,
+    };
+    const params = { ...extra, game: value.game, mode: value.mode, payload: "message" };
+    try {
+      if (navigator.canShare && !navigator.canShare(payload)) throw Error();
+      await navigator.share(payload);
+      if (current !== request.current) return;
+      reachGoal(SHARE_GOALS.sent, params);
+      acknowledge(value, "native");
+      dialog.current?.close();
+    } catch (e) {
+      if (current !== request.current) return;
+      if ((e as Error)?.name === "AbortError") {
+        reachGoal(SHARE_GOALS.cancelled, params);
+      } else {
+        // If a slow request outlived the browser's user activation, the
+        // dialog retries synchronously with a fresh gesture and the same URL.
+        reachGoal(SHARE_GOALS.error, { ...params, stage: "share" });
+        setMessage("Поделиться не получилось. Можно скопировать ссылку.");
+        show();
+      }
+    }
+  }
   async function create() {
-    dialog.current?.showModal();
-    setMessage("");
-    if (data) return;
+    if (busy) return;
     const current = ++request.current;
     setBusy(true);
+    setMessage("");
+    setManual(null);
+    if (!native) show();
     try {
-      await beforeCreate?.();
-      if (current !== request.current) return;
-      const value = await api<PublicChallenge>("/challenges", "POST", {
-        runId,
-      });
-      if (current === request.current) {
-        setSnapshot({ scope, data: value });
-        reachGoal(SHARE_GOALS.created, { game: value.game });
-        if (value.game === "flow")
-          trackFlowShareCreated(runId!, value, {
-            source: new URLSearchParams(window.location.search).has("challenge")
-              ? "challenge"
-              : value.flow?.kind === "daily"
-                ? "daily"
-                : "campaign",
-            signed: !!user,
-          });
+      let value = data;
+      if (!value) {
+        if (beforeCreate) await beforeCreate();
+        if (current !== request.current || (!native && !dialog.current?.open)) return;
+        const prepared = await api<PublicChallenge & { fresh?: boolean }>("/challenges", "POST", {
+          runId, format: "score_v2",
+        });
+        if (current !== request.current) return;
+        setSnapshot({ scope, data: prepared });
+        value = prepared;
+        if (prepared.fresh !== false) {
+          reachGoal(SHARE_GOALS.created, { ...extra, game: value.game, mode: value.mode });
+          if (value.game === "flow")
+            trackFlowShareCreated(runId!, value, {
+              source: new URLSearchParams(window.location.search).has("challenge")
+                ? "challenge"
+                : value.flow?.kind === "daily" ? "daily" : "campaign",
+              signed: !!user,
+            });
+        }
       }
+      if (native) await share(value, current);
+      else if (canCopy && dialog.current?.open) await copy(value, "message", current);
+      else if (!canCopy) setManual("message");
     } catch {
-      if (current === request.current) {
-        reachGoal(SHARE_GOALS.error, { game, stage: "create" });
+      if (current === request.current && (native || dialog.current?.open)) {
+        reachGoal(SHARE_GOALS.error, { ...extra, game, stage: "create" });
         setMessage("Не удалось подготовить ссылку. Попробуй ещё раз.");
+        show();
       }
     } finally {
       if (current === request.current) setBusy(false);
-    }
-  }
-  async function copy() {
-    if (!data) return;
-    const current = request.current;
-    try {
-      await navigator.clipboard.writeText(data.url);
-      if (current !== request.current) return;
-      setMessage("Ссылка скопирована");
-      reachGoal(SHARE_GOALS.copied, { game: data.game, method: "clipboard" });
-    } catch {
-      if (current !== request.current) return;
-      reachGoal(SHARE_GOALS.error, { game: data.game, stage: "copy" });
-      link.current?.focus();
-      link.current?.select();
-      setMessage("Выделили ссылку — скопируй её вручную.");
-    }
-  }
-  async function share() {
-    if (!data) return;
-    const current = request.current;
-    try {
-      await navigator.share({
-        title: `${data.gameName} · ${data.flow ? challengeTask(data) + " · " : ""}${challengeScore(data)}`,
-        text:
-          data.maxScore > 0 && data.score >= data.maxScore
-            ? "Сможешь повторить мой результат?"
-            : "Побьёшь мой результат?",
-        url: data.url,
-      });
-      if (current !== request.current) return;
-      reachGoal(SHARE_GOALS.sent, { game: data.game });
-    } catch (e) {
-      if (current !== request.current) return;
-      if (e instanceof Error && e.name === "AbortError") {
-        reachGoal(SHARE_GOALS.cancelled, { game: data.game });
-      } else {
-        reachGoal(SHARE_GOALS.error, { game: data.game, stage: "share" });
-        setMessage("Поделиться не получилось. Можно скопировать ссылку.");
-      }
     }
   }
   return (
@@ -138,13 +173,26 @@ export default function ShareResult({
       <div className="result-share">
         <ChallengeButton
           onClick={() => {
-            reachGoal(SHARE_GOALS.opened, { game });
+            if (busy) return;
+            reachGoal(SHARE_GOALS.opened, { ...extra, game });
             void create();
           }}
           disabled={loading}
+          aria-busy={busy}
+          aria-describedby={heading + "-hint"}
         >
           Бросить вызов другу
         </ChallengeButton>
+        {native && data && !busy ? (
+          <button type="button" className="text-button share-more" id={heading + "-hint"}
+            onClick={() => { setMessage(""); setManual(null); show(); }}>
+            Ссылка и превью
+          </button>
+        ) : (
+          <small className="share-hint" id={heading + "-hint"} aria-live="polite">
+            {busy ? "Готовим приглашение…" : native || !canCopy ? "Друг увидит ник и результат" : "Скопируем текст и ссылку"}
+          </small>
+        )}
       </div>
       <dialog
         className="share-dialog ym-hide-content"
@@ -157,9 +205,7 @@ export default function ShareResult({
         <div className="share-dialog-content">
           <div className="share-dialog-heading">
             <h2 id={heading}>
-              {data?.flow
-                ? challengeTask(data) + " · вызов другу"
-                : "Кто побьёт твой результат?"}
+              {data?.flow ? challengeTask(data) + " · вызов другу" : "Вызов другу"}
             </h2>
             <IconButton
               className="share-close"
@@ -193,52 +239,49 @@ export default function ShareResult({
                   alt={`${data.gameName}: ${data.flow ? challengeTask(data) + ", " + data.flow.stars + " из 3 звёзд. " : ""}${challengeScore(data)}. Вызов другу.`}
                 />
               </div>
-              <p className="share-caption">
-                {data.flow
-                  ? "Друг получит то же поле. Вызов — отдельно от кампании и рейтинга. По ссылке видны ник и результат."
-                  : "Друг сыграет в тех же условиях. По ссылке видны ник и результат."}
-              </p>
-              <label className="sr-only" htmlFor={heading + "-url"}>
-                Ссылка для друга
-              </label>
+              {manual === "message" ? (
+                <textarea className="ui-input share-invite-text" aria-label="Приглашение для друга" rows={4}
+                  ref={invitation} readOnly value={challengeInvitation(data) + "\n" + data.url}
+                  onFocus={e => e.currentTarget.select()}
+                  onCopy={e => {
+                    const el = e.currentTarget;
+                    if (el.selectionStart === 0 && el.selectionEnd === el.value.length) copied(data, "message", "manual");
+                  }} />
+              ) : <p className="share-invite-copy">{challengeInvitation(data)}</p>}
+              <label className="sr-only" htmlFor={heading + "-url"}>Ссылка для друга</label>
               <input
-                className="ui-input"
+                className="ui-input share-invite-link"
                 id={heading + "-url"}
                 ref={link}
                 readOnly
                 value={data.url}
-                onFocus={(e) => e.currentTarget.select()}
-                onCopy={() =>
-                  reachGoal(SHARE_GOALS.copied, {
-                    game: data.game,
-                    method: "manual",
-                  })
-                }
+                onFocus={e => e.currentTarget.select()}
+                onCopy={e => {
+                  const el = e.currentTarget;
+                  if (el.selectionStart === 0 && el.selectionEnd === el.value.length) copied(data, "link", "manual");
+                }}
               />
               <div className="share-actions">
-                {typeof navigator !== "undefined" &&
-                  typeof navigator.share === "function" && (
-                    <button
-                      className="primary"
-                      onClick={() => void share()}
-                      disabled={busy}
-                    >
-                      Поделиться
-                    </button>
-                  )}
-                <button
-                  className={
-                    typeof navigator !== "undefined" &&
-                    typeof navigator.share === "function"
-                      ? "secondary-button"
-                      : "primary"
-                  }
-                  onClick={() => void copy()}
-                  disabled={busy}
-                >
+                {native && (
+                  <button type="button" className="primary" onClick={() => void share(data, request.current)} disabled={busy}>
+                    Поделиться
+                  </button>
+                )}
+                <button type="button" className={native ? "secondary-button" : "primary"}
+                  onClick={() => void copy(data, "message", request.current)} disabled={busy}>
+                  Скопировать с результатом
+                </button>
+                <button type="button" className="text-button" onClick={() => void copy(data, "link", request.current)} disabled={busy}>
                   Скопировать ссылку
                 </button>
               </div>
+              {message && <p className="share-status" role="status">{message}</p>}
+              <p className="share-caption">
+                {data.flow
+                  ? "То же поле, отдельно от кампании и рейтинга. "
+                  : data.isTodayDaily ? "У друга одна зачётная попытка за день. " : ""}
+                По ссылке видны ник и результат.
+              </p>
             </>
           ) : (
             <>
@@ -258,11 +301,6 @@ export default function ShareResult({
                 </button>
               )}
             </>
-          )}
-          {data && message && (
-            <p className="share-status" role="status">
-              {message}
-            </p>
           )}
         </div>
       </dialog>

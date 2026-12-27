@@ -39,6 +39,7 @@ import {
   type HSV,
   type ShadeAction,
 } from "./colorfle";
+import ShadeGrid, { ShadeGridPreview, type GridPlay } from "./ShadeGrid";
 import { ShadeFeedback } from "./ShadeFeedback";
 import { controlKind, useShadeFunnel, type ShadeControl, type ShadeInput } from "./shadeFunnel";
 import "./colorfle.css";
@@ -191,7 +192,15 @@ export function Palette({
     </div>
   );
 }
-function Rules() {
+function Rules({ grid }: { grid: boolean }) {
+  if (grid) return (
+    <div className="shade-rules-copy">
+      <p>Одна клетка чуть светлее или темнее остальных. Нажми на неё за 10 секунд.</p>
+      <p>За пять раундов поле вырастет с 2×2 до 6×6, а разница между оттенками станет меньше.</p>
+      <p>Верный ответ даёт 70 очков и до 30 за скорость. За промах или пропущенный раунд — 0. Максимум за игру — 500.</p>
+      <p>С клавиатуры выбирай клетку стрелками, подтверждай пробелом или Enter.</p>
+    </div>
+  );
   return (
     <div className="shade-rules-copy">
       <p>
@@ -215,6 +224,13 @@ function Rules() {
     </div>
   );
 }
+function savedGrid(key: string) {
+  try {
+    const id = sessionStorage.getItem(key);
+    if (id && /^[0-9a-f-]{36}$/.test(id)) return id;
+  } catch { /* Storage is optional. */ }
+}
+
 export default function ColorfleGame() {
   const playRegion = useRef<HTMLDivElement>(null);
   const access = useGuestTrial("colorfle");
@@ -233,6 +249,8 @@ export default function ColorfleGame() {
   const rules = useRef<HTMLDialogElement>(null);
   const result = useRef<HTMLElement>(null);
   const [remaining, setRemaining] = useState(SHADE_TIME_LIMIT_MS / 1000);
+  const [gridPlay, setGridPlay] = useState<GridPlay>();
+  const invite = typeof window !== "undefined" && new URLSearchParams(location.search).has("challenge");
   const [showFinal, setShowFinal] = useState(false);
   const lastChoiceSent = useRef(0);
   const lastDraftSent = useRef<HSV | null>(null);
@@ -243,12 +261,15 @@ export default function ColorfleGame() {
   useEffect(() => {
     if (
       access.resume &&
-      (access.trial?.mode === "classic" || access.trial?.mode === "timed")
+      !invite && validShadeMode(access.trial?.mode)
     )
       dispatch({ type: "mode", mode: access.trial.mode });
   }, [access.resume, access.trial?.mode]);
   const mode = state.mode ?? "classic";
   const timed = mode === "timed";
+  const grid = mode === "grid";
+  const resumeKey = "playne:shade-grid:" + access.user?.id;
+  const unfinishedGrid = access.user && grid && !invite && !gridPlay ? savedGrid(resumeKey) : undefined;
   const sessionPhase = shadePhase(state);
   const round = state.round;
   // The fifth answer completes the saved game while its colors are still on screen.
@@ -324,9 +345,26 @@ export default function ColorfleGame() {
   async function beginOnline(replay = false, nextMode = mode) {
     if (ranked.state.status === "loading") return;
     const generation = entryGeneration.current;
-    const online = await ranked.begin(nextMode);
+    // Returning to this tab resumes the server clock. A shared board is
+    // resolved by the invitation itself and must never reuse an ordinary game.
+    const online = unfinishedGrid && nextMode === "grid" && !replay
+      ? await ranked.resume(unfinishedGrid, () => {
+          try { sessionStorage.removeItem(resumeKey); } catch { /* optional */ }
+        })
+      : await ranked.begin(nextMode);
     if (!online || generation !== entryGeneration.current) return;
     setShowFinal(false);
+    if (online.mode === "grid") {
+      if (access.user && !invite) {
+        try {
+          if (online.completed) sessionStorage.removeItem(resumeKey);
+          else sessionStorage.setItem(resumeKey, online.id);
+        } catch { /* optional */ }
+      }
+      if (!grid) dispatch({ type: "mode", mode: "grid" });
+      setGridPlay({ id: online.id, answers: online.answers ?? [], replay, best: current.current.stats.best });
+      return;
+    }
     if (online.answers?.length || online.mode !== nextMode) {
       const session = newShadeSession(
         current.current,
@@ -372,6 +410,7 @@ export default function ColorfleGame() {
       pendingChoice.current = null;
       lastDraftSent.current = null;
       lastChoiceSent.current = 0;
+      setGridPlay(undefined);
       dispatch({ type: "reopen" });
     };
     window.addEventListener("pageshow", reopen);
@@ -468,13 +507,15 @@ export default function ColorfleGame() {
       <GameHeader />
       <main
         id="color-main"
-        className={`color-main${phase === "welcome" ? " game-start-main" : ""}`}
+        className={`color-main${gridPlay ? " shade-grid-main" : phase === "welcome" ? " game-start-main" : ""}`}
       >
-        {phase === "welcome" ? (
+        {gridPlay ? (
+          <h1 className="sr-only">Оттенок · Найди лишний</h1>
+        ) : phase === "welcome" ? (
           <GameIntro
             title="Оттенок"
             eyebrow="ПОПАДИ В ЦВЕТ"
-            description="Подбери цвет как можно точнее."
+            description={grid ? "Заметь разницу между оттенками." : "Подбери цвет как можно точнее."}
             record={{
               game: "colorfle", mode,
               value: state.stats.best,
@@ -483,7 +524,7 @@ export default function ColorfleGame() {
             }}
             onRules={() => {
               rules.current?.showModal();
-              reachGoal(SHADE_GOALS.rulesOpen);
+              reachGoal(SHADE_GOALS.rulesOpen, { mode });
             }}
           />
         ) : (
@@ -509,23 +550,34 @@ export default function ColorfleGame() {
             </button>
           </div>
         )}
-        {phase === "welcome" ? (
+        {gridPlay ? (
+          <ShadeGrid key={gridPlay.id} play={gridPlay} ranked={ranked} signed={!!access.user}
+            onReplay={() => void beginOnline(true, "grid")}
+            onFinish={score => {
+              if (access.user && !invite) {
+                try { sessionStorage.removeItem(resumeKey); } catch { /* optional */ }
+              }
+              if (invite) return;
+              const saved = current.current;
+              const stats = { played: saved.stats.played + 1, best: Math.max(score, saved.stats.best) };
+              dispatch({ type: "restore", session: { ...saved, stats, modeStats: { ...saved.modeStats, grid: stats } } });
+            }}
+          />
+        ) : phase === "welcome" ? (
           <section className="shade-welcome game-welcome">
             <div className="shade-welcome-copy game-welcome-copy">
               <p className="eyebrow">ПЯТЬ РАУНДОВ · 500 ОЧКОВ</p>
-              <h2>Сможешь попасть в цвет?</h2>
-              <p>
-                Смотри на образец и выбирай такой же оттенок на палитре. Чем
-                ближе твой цвет, тем больше очков.
-              </p>
-              {!access.blocked && (
+              <h2>{grid ? "Какой оттенок лишний?" : "Сможешь попасть в цвет?"}</h2>
+              <p>{grid
+                ? "За 10 секунд найди клетку другого оттенка. С каждым раундом разница всё меньше."
+                : "Смотри на образец и выбирай такой же оттенок на палитре. Чем ближе твой цвет, тем больше очков."}</p>
+              {!invite && (
                 <ModeChoice
                   value={mode}
                   onChange={(mode) => dispatch({ type: "mode", mode })}
                   disabled={
                     ranked.state.status === "loading" ||
-                    access.resume ||
-                    access.blocked
+                    access.resume
                   }
                   options={[
                     {
@@ -538,11 +590,18 @@ export default function ColorfleGame() {
                       label: shadeModeName("timed"),
                       description: "30 секунд на цвет",
                     },
+                    {
+                      value: "grid",
+                      label: shadeModeName("grid"),
+                      description: "10 секунд на поле",
+                    },
                   ]}
                 />
               )}
               <GameStartAction
                 game="colorfle"
+                loginMode={mode}
+                continuing={!!unfinishedGrid}
                 onStart={() => void beginOnline()}
                 loading={ranked.state.status === "loading"}
                 error={
@@ -550,16 +609,14 @@ export default function ColorfleGame() {
                     ? ranked.state.message
                     : undefined
                 }
-                caption="150 оттенков в случайном порядке."
+                caption={grid ? "За точность — 70 очков, за скорость — ещё до 30." : "150 оттенков в случайном порядке."}
               />
             </div>
             <div
               className="shade-welcome-art game-welcome-art"
               aria-hidden="true"
             >
-              <span />
-              <span />
-              <span />
+              {grid ? <ShadeGridPreview /> : <><span /><span /><span /></>}
             </div>
           </section>
         ) : (
@@ -774,7 +831,7 @@ export default function ColorfleGame() {
             </GameResultLayout>
           </div>
         )}
-        {phase === "welcome" && <GameSearchAbout game="colorfle" />}
+        {!gridPlay && phase === "welcome" && <GameSearchAbout game="colorfle" />}
       </main>
       <footer className="color-footer">
         <span>Проверь своё чувство цвета.</span>
@@ -787,7 +844,7 @@ export default function ColorfleGame() {
         title="Как играть в «Оттенок»"
         titleId="color-rules-title"
       >
-        <Rules />
+        <Rules grid={grid} />
       </RulesDialog>
     </div>
   );

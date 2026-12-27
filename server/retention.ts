@@ -27,16 +27,16 @@ export async function entrySeen(db: DB, value: unknown, browser: string, user?: 
   await db
     .query(
       `
-    INSERT INTO playne_entries(browser_hash,channel,landing,viewport,returning_player,owner_traffic)
+    INSERT INTO playne_entries(browser_hash,channel,landing,viewport,returning_player,owner_traffic,search_engine,search_guide)
     SELECT $1,$2,$3,$4,
       EXISTS(SELECT 1 FROM playne_games WHERE browser_hash=$1 AND completed_at IS NOT NULL)
       OR EXISTS(SELECT 1 FROM playne_games WHERE owner_id=$5 AND completed_at IS NOT NULL)
       OR EXISTS(SELECT 1 FROM playne_race_runs WHERE (browser_hash=$1 OR owner_id=$5) AND completed_at IS NOT NULL),
       $6::uuid IS NOT NULL AND ($5 IS NOT DISTINCT FROM $6 OR
-        EXISTS(SELECT 1 FROM playne_games WHERE owner_id=$6 AND browser_hash=$1))
+        EXISTS(SELECT 1 FROM playne_games WHERE owner_id=$6 AND browser_hash=$1)), $7, $8
     WHERE NOT EXISTS (SELECT 1 FROM playne_entries WHERE browser_hash=$1)
     ON CONFLICT(browser_hash) DO NOTHING`,
-      [browser, entry.channel, entry.landing, entry.viewport, user ?? null, admin ?? null],
+      [browser, entry.channel, entry.landing, entry.viewport, user ?? null, admin ?? null, entry.engine ?? null, entry.guide ?? null],
     )
     .catch(unavailable);
 }

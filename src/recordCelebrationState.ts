@@ -35,6 +35,7 @@ const validId = (id: unknown): id is string =>
 const modes = [
   "classic",
   "timed",
+  "grid",
   "moving",
   "moving-timed",
   "landmarks",
@@ -167,6 +168,7 @@ const names: Record<RecordGame, string> = {
   dispatch: "Диспетчер",
 };
 export function personalRecordLabel(record: PersonalRecord) {
+  if (record.game === "colorfle" && record.mode === "grid") return "Оттенок · Найди лишний";
   const mode =
     record.game === "geo"
       ? record.mode.startsWith("landmarks")

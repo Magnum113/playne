@@ -44,7 +44,7 @@ export function GameLeaderboardCard({
     game === "geo" && validGeoMode(mode)
       ? geoModeName(mode)
       : game === "colorfle"
-        ? shadeModeName(mode === "timed" ? "timed" : "classic")
+        ? shadeModeName(mode ?? "classic")
         : dailyGames.includes(game)
           ? "Задача дня"
           : "";

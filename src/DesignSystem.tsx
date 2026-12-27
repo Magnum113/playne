@@ -1,3 +1,4 @@
+import { ShadeGridExample } from "./ShadeCells";
 import NextGame from "./NextGame";
 import { ShadeFeedback } from "./ShadeFeedback";
 import { RouteCard } from "./RouteOffer";
@@ -626,9 +627,9 @@ const gameCards = [
     label: "ЧУВСТВО ЦВЕТА",
     kind: "color" as CategoryKind,
     path: "/colorfle/",
-    description: "Подбери цвет на палитре.",
+    description: "Подбери цвет на палитре или найди лишний оттенок.",
     Preview: ColorPreview,
-    detail: "5 цветов · 500 очков",
+    detail: "3 режима · 5 раундов",
   },
   {
     name: "Где я?",
@@ -2026,6 +2027,11 @@ export default function DesignSystem() {
                 source="Palette · Swatch"
               >
                 <ShadeDemo />
+              </Sample>
+              <Sample title="Оттенок · Найди лишний" source="ShadeCells · ShadeGrid">
+                <ShadeGridExample />
+                <p className="ds-note">Поле от 2×2 до 6×6. Сохраняем размер поля при смене раунда. Цвет клетки не меняется при наведении. После ответа показываем галочку и отмечаем промах крестиком.</p>
+                <a href="/colorfle/?mode=grid">Открыть режим на время →</a>
               </Sample>
               <Sample
                 title="Где я: панорама и мини-карта"

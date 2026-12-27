@@ -16,13 +16,14 @@ import { MALOKTO_MAX, MALOKTO_ROUNDS, MALOKTO_ROUND_MS, UNKNOWN_MALOKTO_ANSWER, 
 import { geoDailyLabel } from "./geoDaily";
 import { PLAY_PROGRESS_UPDATED } from "./playProgress";
 import { bindRecommendationRun, trackRecommendationCompletion } from "./resultRecommendation";
-import { MALOKTO_GOALS, reachGoal, reachGoalOnce, type MetrikaParams } from "./analytics";
+import { MALOKTO_GOALS, reachGoal, reachGoalOnce, trackChallengeStart, trackChallengeComplete, type MetrikaParams } from "./analytics";
 import "./malokto.css";
 
 type Run = {
   id: string;
   game: string;
   challenge: { day: string };
+  invitation?: "fresh" | "resumed" | "ignored";
   answers: MaloktoAnswer[];
   completed: boolean;
   published: boolean;
@@ -154,7 +155,8 @@ export default function MaloktoGame() {
       if (data.completed) {
         setPhase("result");
       } else {
-        bindRecommendationRun("malokto", data.id, "daily");
+        if (token) trackChallengeStart({ ...data, mode: "daily" }, !!access.user);
+        else bindRecommendationRun("malokto", data.id, "daily");
         reachGoalOnce(MALOKTO_GOALS.gameStart, data.id, {
           game: "malokto", mode: "daily", day: data.challenge.day, signed_in: !!access.user,
           resumed: data.answers.length > 0 || !!daily?.attempt,
@@ -208,6 +210,7 @@ export default function MaloktoGame() {
       });
       if (data.completed) {
         reachGoalOnce(MALOKTO_GOALS.gameComplete, run.id, { ...p, score: data.score ?? 0 });
+        trackChallengeComplete(run, data.score ?? 0);
         trackRecommendationCompletion("malokto", run.id, "daily");
         window.dispatchEvent(new Event(PLAY_PROGRESS_UPDATED));
       }

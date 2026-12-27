@@ -68,7 +68,9 @@ it("counts successful copying, but no false share on native cancellation or a cl
   });
   await act(async () => root.render(<ShareResult runId="private-run" />));
   await click("Бросить вызов");
-  await click("Поделиться");
+  expect(navigator.share).toHaveBeenCalledTimes(1);
+  expect(copy).not.toHaveBeenCalled();
+  await click("Ссылка и превью");
   await click("Скопировать ссылку");
   expect(events()).toEqual([
     "playne_challenge_dialog_open",
@@ -93,6 +95,9 @@ it("records native completion only after success", async () => {
   });
   await act(async () => root.render(<ShareResult runId="run2" />));
   await click("Бросить вызов");
-  await click("Поделиться");
-  expect(events()).toContain("playne_challenge_shared");
+  expect(events().filter(e => e === "playne_challenge_shared")).toHaveLength(1);
+  expect(mock.api).toHaveBeenCalledWith("/challenges/action", "POST", {token: source.token, action: "native"});
+  expect(navigator.share).toHaveBeenCalledExactlyOnceWith({
+    title: "Круг · 75%", text: "«Круг» — у меня 75%. Сможешь лучше?", url: source.url,
+  });
 });

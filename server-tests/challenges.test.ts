@@ -206,6 +206,48 @@ const db = process.env.TEST_DATABASE_URL;
       await admin?.end();
     });
 
+    it("keeps a server clock per grid, checks one cell only and replays the same boards privately with fresh timers", async () => {
+      const sender = await signed(), player = await signed();
+      const original = (await game(sender.cookie, "colorfle", undefined, "grid")).json();
+      expect(original.challenge).toEqual({ mode: "grid", count: 5 });
+      const base = "/api/games/" + original.id;
+      const ready = (index: number) => post(sender.cookie, base + "/ready", {index});
+      const answer = (index: number, cell: number) => post(sender.cookie, base + "/answers", {index, answer:{cell}});
+      expect((await answer(0, 0)).statusCode).toBe(400);
+      expect((await ready(1)).statusCode).toBe(409);
+      const boards = [];
+      for (let index = 0; index < 5; index++) {
+        const {cells, deadline} = (await ready(index)).json();
+        boards.push(cells);
+        expect(cells).toHaveLength((index + 2) ** 2);
+        expect((await ready(index)).json()).toMatchObject({cells, deadline});
+        expect((await get(base, sender.cookie)).json().challenge).toEqual({ mode:"grid", count:5 });
+        expect((await answer(index, cells.length)).statusCode).toBe(400);
+        const pos = cells.findIndex((color:string) => cells.indexOf(color) === cells.lastIndexOf(color));
+        if (index === 2) await pool.query(
+          "UPDATE playne_games SET challenge=jsonb_set(challenge,'{timers,2,deadline}', '1') WHERE id=$1", [original.id]);
+        const saved = (await answer(index, pos)).json();
+        expect(saved.answer).toMatchObject({ correct: pos, score: index === 2 ? 0 : 100, timedOut: index === 2 });
+        expect((await answer(index, (pos + 1) % cells.length)).json().answer).toEqual(saved.answer);
+        if (index === 4) expect(saved).toMatchObject({ completed: true, published: true, score: 400 });
+      }
+      const link = await share(sender.cookie, original.id);
+      expect(link).toMatchObject({ mode:"grid", score:400 });
+      const other = (await game(player.cookie, "colorfle", link.token)).json();
+      expect(other).toMatchObject({ mode:"grid", private:true });
+      for (const [index, cells] of boards.entries()) {
+        const clock = (await post(player.cookie, "/api/games/" + other.id + "/ready", {index})).json();
+        expect(clock.cells).toEqual(cells);
+        expect(clock.deadline - clock.serverNow).toBeGreaterThan(9000);
+        const response = await post(player.cookie, "/api/games/" + other.id + "/answers", {index, answer:{cell:0}});
+        expect(response.json().published).toBe(false);
+      }
+      expect((await get("/api/leaderboard?game=colorfle&mode=grid")).json().total).toBe(1);
+      expect((await get("/api/leaderboard?game=colorfle&mode=classic")).json().total).toBe(0);
+      expect((await get("/api/leaderboard?game=overall")).json().total).toBe(1);
+      expect((await get("/api/leaderboard?game=geo&mode=grid")).statusCode).toBe(400);
+    });
+
     it.each(["naglaz", "circle", "colorfle", "geo", "pressure"] as const)(
       "shares and replays %s with exact conditions, correct units and private ranking semantics",
       async (id) => {
@@ -571,6 +613,14 @@ const db = process.env.TEST_DATABASE_URL;
         await game(player.cookie, "line", link.token, "practice")
       ).json();
       expect(accepted.id).toBe(first.id);
+      expect(accepted.invitation).toBe("resumed");
+      const rival = await signed();
+      const other = await source(rival.id, "line", "classic", lineMoscowDate(), "f".repeat(64));
+      const otherLink = await share(rival.cookie, other.id);
+      const competing = (await game(player.cookie, "line", otherLink.token)).json();
+      expect(competing).toMatchObject({ id: first.id, invitation: "ignored" });
+      expect((await pool.query("SELECT run_id,source_run_id,resumed FROM playne_daily_invites")).rows)
+        .toEqual([{run_id:first.id,source_run_id:run.id,resumed:true}]);
       expect(accepted.mode).toBe("classic");
       expect(accepted.challenge.puzzles).toEqual(run.challenge.puzzles);
       await finishLine(player.cookie, first);
@@ -677,6 +727,36 @@ const db = process.env.TEST_DATABASE_URL;
         expect((await get("/api/leaderboard?game=line")).json().total).toBe(0);
       },
     );
+
+    it("does not claim a finished day retroactively, a self visit or another sender's event", async () => {
+      const sender = await signed(), other = await signed();
+      const original = await source(sender.id, "line", "classic", lineMoscowDate());
+      const issue = () => post(sender.cookie, "/api/challenges", {runId:original.id, format:"score_v2"});
+      const link = (await issue()).json();
+      expect(link.fresh).toBe(true);
+      expect((await issue()).json()).toMatchObject({fresh:false, token:link.token});
+      const track = (cookie:string, action:string) => post(cookie, "/api/challenges/action", {action,token:link.token});
+      expect((await track(other.cookie,"message")).statusCode).toBe(404);
+      expect((await track(sender.cookie,"other")).statusCode).toBe(400);
+      for(const value of ["message","link","native","native"])
+        expect((await track(sender.cookie,value)).statusCode).toBe(200);
+      const meta = (await get("/api/challenges/" + link.token)).json();
+      expect(meta).not.toHaveProperty("native_share_at");
+      expect(meta).not.toHaveProperty("fresh");
+      expect((await game(sender.cookie, "line", link.token)).json().invitation).toBe("ignored");
+      const completed = (await game(other.cookie, "line")).json();
+      await finishLine(other.cookie, completed);
+      const late = (await game(other.cookie, "line", link.token)).json();
+      expect(late).toMatchObject({ id: completed.id, completed:true });
+      expect(late.invitation).toBeUndefined();
+      expect((await pool.query("SELECT 1 FROM playne_daily_invites")).rowCount).toBe(0);
+      const flags = async () => (await pool.query("SELECT native_share_at,link_copy_at,message_copy_at FROM playne_challenges")).rows[0];
+      expect(Object.values(await flags()).every(v => v instanceof Date)).toBe(true);
+      await app.inject({method:"DELETE", url:"/api/challenges/"+link.token,headers:{cookie:sender.cookie,origin}});
+      expect((await track(sender.cookie,"link")).statusCode).toBe(404);
+      expect((await issue()).json().fresh).toBe(true);
+      expect(Object.values(await flags()).every(v => v === null)).toBe(true);
+    });
 
     it("keeps Flash cells and source hints private, revealing only the currently started comparison round", async () => {
       const author = await signed(),

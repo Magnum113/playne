@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./account";
+import { METRIKA_COUNTER_ID } from "./analytics";
+import { shadeModeName } from "./colorfle";
 import { entryChannels, entryPages } from "./entrySource";
 import {
   ROUTE_TARGET,
@@ -168,9 +170,9 @@ function TestResults({ test }: { test: TestSnapshot }) {
         </tbody>
       </table>
       <p>
-        Две партии в одном браузере за 30 минут в первый день. Маршрут считаем до полуночи среди тех, кто
-        ещё не прошёл его при распределении. Рекомендация — обычная следующая игра на экране результата.
-        Считаем её завершение любым путём.
+        Две партии в одном браузере за 30 минут в первый день. Маршрут считаем до полуночи среди тех, кто ещё
+        не прошёл его при распределении. Рекомендация — обычная следующая игра на экране результата. Считаем
+        её завершение любым путём.
       </p>
       <p>В возвратах учитываем браузер или привязанный аккаунт. Гонки в тест не входят.</p>
     </>
@@ -233,12 +235,12 @@ function Sources({ rows }: { rows: EntryRow[] }) {
       </table>
       <p>
         Считаем браузеры с первым зафиксированным входом на сайт и без прежних результатов. Финал — сыграли
-        хотя бы раз. Вход — успешно вошли через Яндекс. Возврат — новая партия в дни 1–7 после первого
-        финала. В знаменателе только игроки с полным окном.
+        хотя бы раз. Вход — успешно вошли через Яндекс. Возврат — новая партия в дни 1–7 после первого финала.
+        В знаменателе только игроки с полным окном.
       </p>
       <p>
-        Без реферера — не видим источник перехода, например при входе из закладки. Фильтры относятся к
-        первому посещению. Смена устройства может разделить историю.
+        Без реферера — не видим источник перехода, например при входе из закладки. Фильтры относятся к первому
+        посещению. Смена устройства может разделить историю.
       </p>
     </>
   );
@@ -314,9 +316,235 @@ function Daily({ rows }: { rows: RetentionData["daily"] }) {
   );
 }
 
+const gameLabel = (key: string) => entryPages[key as keyof typeof entryPages] ?? key;
+
+function Invitations({ rows }: { rows: RetentionData["invites"] }) {
+  if (!rows.length) return <p>Пока нет вызовов с новым форматом приглашения и такими фильтрами.</p>;
+  const sum = (field: Exclude<keyof (typeof rows)[number], "game">) =>
+    rows.reduce((total, row) => total + row[field], 0);
+  return (
+    <>
+      <div className="geo-report-stats">
+        <div>
+          Приглашения<b>{sum("links")}</b>
+        </div>
+        <div>
+          Друг начал<b>{pct(sum("started"), sum("links"))}</b>
+        </div>
+        <div>
+          Друг закончил<b>{pct(sum("finished"), sum("links"))}</b>
+        </div>
+      </div>
+      <table aria-label="Конверсия приглашений по играм">
+        <thead>
+          <tr>
+            <th>Игра</th>
+            <th>Копия</th>
+            <th>Меню</th>
+            <th>Старт</th>
+            <th>Финал</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((x) => (
+            <tr key={x.game}>
+              <th scope="row">
+                {gameLabel(x.game)}
+                <small>{x.links} всего</small>
+              </th>
+              <td>{x.copied}</td>
+              <td>{x.shared}</td>
+              <td>{x.started}</td>
+              <td>{x.finished}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        С текстом скопировано {sum("messages")} из {sum("copied")}. Меню — успешная передача в системное меню.
+        Доставку сообщения браузер не подтверждает.
+      </p>
+      <p>
+        Первый финал на Playne по вызову — <strong>{sum("first_finishes")}</strong>. Проверяем историю
+        браузера и известного аккаунта. Возобновлённые партии сюда не входят.
+      </p>
+      {!!sum("daily") && (
+        <p>
+          В играх дня приняли {sum("daily")} приглашений. Из них с продолжением партии — {sum("resumed")}.
+        </p>
+      )}
+      <p>
+        Считаем активные ссылки по первому использованию новой кнопки. Каждая ссылка учитывается один раз в
+        каждом столбце. Источник и экран относятся к отправителю. Собственные ответы и повторы исключены. В
+        «Рое» сервер фиксирует прохождение при сохранении результата.
+      </p>
+    </>
+  );
+}
+
+function SearchTraffic({
+  rows,
+  days,
+  engine,
+}: {
+  rows: RetentionData["search"];
+  days: number;
+  engine: string;
+}) {
+  const day = (offset: number) =>
+    new Date(Date.now() - 86400000 * offset).toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+  const phrases = new URLSearchParams({
+    id: String(METRIKA_COUNTER_ID),
+    period: day(days - 1) + ":" + day(0),
+    attr: JSON.stringify({ attributionId: "Last", isCrossDevice: false }),
+    isUndefinedEnabled: "false",
+  });
+  let sizes = 0, toShade = 0;
+  const totals = new Map<string, { visits: number; starts: number; finishes: number; follow: number }>();
+  for (const row of rows) {
+    if (engine !== "all" && row.engine !== engine) continue;
+    const sums = totals.get(row.page) ?? { visits: 0, starts: 0, finishes: 0, follow: 0 };
+    sums.visits += row.visits;
+    sums.starts += row.starts;
+    sums.finishes += row.finishes;
+    sums.follow += row.follow;
+    if (row.page === "naglaz" || row.page === "guide_naglaz") {
+      sizes += row.finishes;
+      toShade += row.to_shade;
+    }
+    totals.set(row.page, sums);
+  }
+  return (
+    <>
+      {totals.size ? (
+        <table aria-label="Игры из поиска">
+          <thead>
+            <tr>
+              <th>Вход</th>
+              <th>Старт</th>
+              <th>Финал</th>
+              <th>Дальше</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...totals].map(([page, x]) => (
+              <tr key={page}>
+                <th scope="row">
+                  {gameLabel(page.replace(/^guide_/, ""))}
+                  <small>
+                    {page.startsWith("guide_") ? "Советы" : "Игра"} · {x.visits}
+                  </small>
+                </th>
+                <td>
+                  <Fraction n={x.starts} d={x.visits} />
+                </td>
+                <td>
+                  <Fraction n={x.finishes} d={x.visits} />
+                </td>
+                <td>
+                  <Fraction n={x.follow} d={x.finishes} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p>Пока нет новых игроков с этими фильтрами.</p>
+      )}
+      {sizes > 0 && (
+        <p><strong>«На глаз» → «Оттенок»</strong> за первые сутки прошли обе игры по порядку {toShade} из {sizes} завершивших «На глаз» ({pct(toShade, sizes)}). Учитываем любой путь между играми.</p>
+      )}
+      <p>
+        Первый вход из поиска на страницы «На глаз», «Оттенка» и «Мало кто» или их советов. Один браузер без
+        прежних финалов считается один раз. Старт и финал относятся к игре на странице входа.
+      </p>
+      <p>
+        «Дальше» — доля завершивших, которые затем прошли другую игру каталога. Смотрим первые 24 часа после
+        входа. За сегодня данные ещё собираются.
+      </p>
+      <p>
+        <a
+          href={"https://metrika.yandex.ru/stat/phrases?" + phrases}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Поисковые запросы в Метрике ↗
+        </a>{" "}
+        · Все визиты за календарные дни с известной фразой. Запросы к профилям игроков не привязываем.
+      </p>
+    </>
+  );
+}
+
+function ShadeModes({ rows }: { rows: RetentionData["shade"] }) {
+  const grid = rows.find((row) => row.mode === "grid");
+  if (!rows.length) return <p>Пока нет партий с такими фильтрами.</p>;
+  return (
+    <>
+      <table aria-label="Режимы игры Оттенок">
+        <thead>
+          <tr>
+            <th>Режим</th>
+            <th>Старт</th>
+            <th>Финал</th>
+            <th>Среднее</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((x) => (
+            <tr key={x.mode}>
+              <th scope="row">{shadeModeName(x.mode)}</th>
+              <td>{x.starts}</td>
+              <td>
+                <Fraction n={x.finishes} d={x.starts} />
+              </td>
+              <td>{x.scores ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>Считаем партии без личных сравнений. Средние очки — по завершённым партиям.</p>
+      {grid && (
+        <>
+          <h3>Найди лишний</h3>
+          <table aria-label="Сложность полей">
+            <thead>
+              <tr>
+                <th>Поле</th>
+                <th>Ответы</th>
+                <th>Верно</th>
+                <th>Тайм-аут</th>
+              </tr>
+            </thead>
+            <tbody>
+              {grid.stages.map((s, i) => (
+                <tr key={i}>
+                  <th scope="row">
+                    {i + 2}×{i + 2}
+                  </th>
+                  <td>{s.answers}</td>
+                  <td>
+                    <Fraction n={s.hits} d={s.answers} />
+                  </td>
+                  <td>{s.expired}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            В ответы входят раунды с истёкшим временем. Незаконченные раунды без сохранённого ответа не
+            учитываются.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
 export default function RetentionReport() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("test");
+  const [engine, setEngine] = useState("all");
   const [filters, setFilters] = useState({ days: "28", channel: "all", viewport: "all" });
   const [report, setReport] = useState<RetentionData>();
   const [error, setError] = useState(false);
@@ -364,6 +592,9 @@ export default function RetentionReport() {
               ["test", "A/B маршрута"],
               ["source", "Источники"],
               ["daily", "Игры дня"],
+              ["invites", "Вызовы"],
+              ["search", "Поиск"],
+              ["shade", "Оттенок"],
             ].map(([value, label]) => (
               <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>
                 {label}
@@ -385,20 +616,33 @@ export default function RetentionReport() {
                   ))}
                 </select>
               </label>
-              <label>
-                Источник
-                <select
-                  value={filters.channel}
-                  onChange={(e) => setFilters({ ...filters, channel: e.target.value })}
-                >
-                  <option value="all">Все источники</option>
-                  {Object.entries(entryChannels).map(([v, label]) => (
-                    <option key={v} value={v}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {tab === "search" ? (
+                <label>
+                  Поисковик
+                  <select value={engine} onChange={(e) => setEngine(e.target.value)}>
+                    <option value="all">Все</option>
+                    <option value="yandex">Яндекс</option>
+                    <option value="google">Google</option>
+                    <option value="other">Другие</option>
+                    <option value="unknown">Не определён</option>
+                  </select>
+                </label>
+              ) : (
+                <label>
+                  Источник
+                  <select
+                    value={filters.channel}
+                    onChange={(e) => setFilters({ ...filters, channel: e.target.value })}
+                  >
+                    <option value="all">Все источники</option>
+                    {Object.entries(entryChannels).map(([v, label]) => (
+                      <option key={v} value={v}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>
                 Экран
                 <select
@@ -420,6 +664,12 @@ export default function RetentionReport() {
             <TestResults test={report.test} />
           ) : tab === "source" ? (
             <Sources rows={report.entries} />
+          ) : tab === "invites" ? (
+            <Invitations rows={report.invites ?? []} />
+          ) : tab === "search" ? (
+            <SearchTraffic rows={report.search ?? []} days={Number(filters.days)} engine={engine} />
+          ) : tab === "shade" ? (
+            <ShadeModes rows={report.shade ?? []} />
           ) : (
             <Daily rows={report.daily} />
           )}

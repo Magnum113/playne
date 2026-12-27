@@ -119,7 +119,7 @@ function supported(run: any) {
   if (!brain) {
     if (
       (run.game === "naglaz" && challenge?.pairIds?.length !== 5) ||
-      (run.game === "colorfle" && challenge?.targets?.length !== 5) ||
+      (run.game === "colorfle" && (run.mode === "grid" ? challenge?.boards : challenge?.targets)?.length !== 5) ||
       (run.game === "geo" && challenge?.places?.length !== 5) ||
       (run.game === "pressure" &&
         (!Number.isInteger(challenge?.seed) ||
@@ -247,6 +247,37 @@ async function sharedSource(
   return rows[0];
 }
 
+// Daily invitations reuse the official attempt. Never mutate its tasks, timer,
+// owner, or publication status. The first accepted link wins, even across tabs.
+export async function attributeDailyInvite(
+  client: Queryable, token: string, runId: string, resumed: boolean,
+  browserHash: string, userId?: string,
+): Promise<"fresh" | "resumed" | "ignored"> {
+  const values = [token, runId, resumed, browserHash, userId ?? null];
+  const result = await client.query(
+    `WITH eligible AS (
+      SELECT c.run_id AS source, c.created_at AS issued
+      FROM playne_challenges c
+      JOIN playne_games s ON s.id=c.run_id
+      JOIN playne_games r ON r.id=$2
+      WHERE c.token=$1 AND c.revoked_at IS NULL
+        AND s.game=r.game AND s.mode=r.mode AND s.challenge->>'day'=r.challenge->>'day'
+        AND r.completed_at IS NULL AND s.id<>r.id
+        AND s.browser_hash NOT IN ($4,r.browser_hash) AND c.browser_hash NOT IN ($4,r.browser_hash)
+        AND (s.owner_id IS NULL OR (s.owner_id IS DISTINCT FROM $5::uuid AND s.owner_id IS DISTINCT FROM r.owner_id))
+        AND (c.created_by IS NULL OR (c.created_by IS DISTINCT FROM $5::uuid AND c.created_by IS DISTINCT FROM r.owner_id))
+    ), added AS (
+      INSERT INTO playne_daily_invites(run_id,source_run_id,issued_at,resumed)
+      SELECT $2,source,issued,$3 FROM eligible ON CONFLICT(run_id) DO NOTHING RETURNING resumed
+    )
+    SELECT resumed FROM added
+    UNION ALL SELECT d.resumed FROM playne_daily_invites d JOIN eligible e
+      ON d.source_run_id=e.source AND d.issued_at=e.issued WHERE d.run_id=$2`,
+    values,
+  );
+  return !result.rows.length ? "ignored" : result.rows[0].resumed ? "resumed" : "fresh";
+}
+
 /** Call inside the existing /games transaction, before its ordinary access/day gates.
  * Today's classic uses those original gates and never inserts a copied daily attempt.
  */
@@ -354,23 +385,50 @@ export async function registerChallengeRoutes(
         supported(source);
         const token = randomBytes(32).toString("base64url");
         const shortCode = randomBytes(12).toString("base64url");
+        const scoreMessage = (req.body as any)?.format === "score_v2";
         const shared = await client.query(
-          `INSERT INTO playne_challenges(token,run_id,created_by,browser_hash,short_code) VALUES($1,$2,$3,$4,$5)
+          `INSERT INTO playne_challenges(token,run_id,created_by,browser_hash,short_code,share_v2_at)
+        VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() END)
         ON CONFLICT(run_id) DO UPDATE SET
           short_code=CASE WHEN playne_challenges.revoked_at IS NULL THEN coalesce(playne_challenges.short_code,EXCLUDED.short_code) ELSE EXCLUDED.short_code END,
           token=CASE WHEN playne_challenges.revoked_at IS NULL THEN playne_challenges.token ELSE EXCLUDED.token END,
           created_at=CASE WHEN playne_challenges.revoked_at IS NULL THEN playne_challenges.created_at ELSE now() END,
+          share_v2_at=CASE WHEN playne_challenges.revoked_at IS NULL THEN coalesce(playne_challenges.share_v2_at,EXCLUDED.share_v2_at) ELSE EXCLUDED.share_v2_at END,
+          message_copy_at=CASE WHEN playne_challenges.revoked_at IS NULL THEN playne_challenges.message_copy_at END,
+          link_copy_at=CASE WHEN playne_challenges.revoked_at IS NULL THEN playne_challenges.link_copy_at END,
+          native_share_at=CASE WHEN playne_challenges.revoked_at IS NULL THEN playne_challenges.native_share_at END,
           revoked_at=NULL,created_by=EXCLUDED.created_by,browser_hash=EXCLUDED.browser_hash RETURNING token,short_code`,
-          [token, id, who.userId ?? null, who.browserHash, shortCode],
+          [token, id, who.userId ?? null, who.browserHash, shortCode, scoreMessage],
         );
         await client.query("COMMIT");
-        return metadata({ ...source, ...shared.rows[0] }, deps.origin);
+        const data = metadata({ ...source, ...shared.rows[0] }, deps.origin);
+        return scoreMessage ? { ...data, fresh: shared.rows[0].token === token } : data;
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;
       } finally {
         client.release();
       }
+    },
+  );
+  app.post("/api/challenges/action",
+    { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const { token, action } = (req.body ?? {}) as { token?: string; action?: string };
+      if (!validToken(token) || !["message", "link", "native"].includes(action ?? ""))
+        failure("Некорректное действие.", 400);
+      const who = await viewer(req, reply);
+      const source = await sharedSource(pool, token);
+      if (!(await canManage(pool, source, who))) failure("Вызов не найден.");
+      await pool.query(
+        `UPDATE playne_challenges SET
+           message_copy_at=CASE WHEN $2='message' THEN coalesce(message_copy_at,now()) ELSE message_copy_at END,
+           link_copy_at=CASE WHEN $2='link' THEN coalesce(link_copy_at,now()) ELSE link_copy_at END,
+           native_share_at=CASE WHEN $2='native' THEN coalesce(native_share_at,now()) ELSE native_share_at END
+         WHERE token=$1 AND revoked_at IS NULL AND share_v2_at IS NOT NULL`,
+        [token, action],
+      );
+      return { ok: true };
     },
   );
   app.get("/api/challenges/:token", async (req) =>

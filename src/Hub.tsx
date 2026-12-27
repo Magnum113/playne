@@ -189,12 +189,12 @@ export default function Hub() {
                     Оттенок<span className="brand-dot">.</span>
                   </h2>
                   <p>
-                    Сможешь попасть в этот цвет?
-                    <br /> Подбери оттенок на палитре.
+                    Подбери цвет на палитре
+                    <br /> или найди лишний оттенок.
                   </p>
                 </div>
                 <div className="card-bottom">
-                  <span>5 цветов · 500 очков</span>
+                  <span>3 режима · 5 раундов</span>
                   <span className="card-play">
                     Играть <Arrow />
                   </span>

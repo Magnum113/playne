@@ -6,10 +6,11 @@ export type ServerRun<G extends GameId = GameId> = {
   id: string;
   game: G;
   challenge: any;
+  invitation?: "fresh" | "resumed" | "ignored";
   version?: number;
   mode?: G extends "line" | "flash" | "rotate" | "slide" | "dispatch"
     ? GameMode
-    : Exclude<GameMode, "practice">;
+    : G extends "colorfle" ? Exclude<GameMode, "practice"> : Exclude<GameMode, "practice" | "grid">;
   completed?: boolean;
   published?: boolean;
   private?: boolean;

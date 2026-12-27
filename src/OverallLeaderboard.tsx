@@ -39,7 +39,7 @@ export function OverallContributions({
             part?.game === "geo" && validGeoMode(part.mode)
               ? geoModeName(part.mode)
               : part?.game === "colorfle"
-                ? shadeModeName(part.mode === "timed" ? "timed" : "classic")
+                ? shadeModeName(part.mode ?? "classic")
                 : part?.game === "line" || scope === "brain"
                   ? "Задача дня"
                   : "";

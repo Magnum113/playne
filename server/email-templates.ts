@@ -44,7 +44,7 @@ export function emailBoardName(game: GameId, mode: string) {
     (game === "geo"
       ? ` · ${geoModeName(mode as any)}`
       : game === "colorfle"
-        ? ` · ${shadeModeName(mode === "timed" ? "timed" : "classic")}`
+        ? ` · ${shadeModeName(mode ?? "classic")}`
         : game === "line" || isBrainGame(game)
           ? ` · ${mode === "practice" ? "Практика" : "Задача дня"}`
           : "")

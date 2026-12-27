@@ -21,7 +21,7 @@ import {
 } from "./account";
 import { GameHeader } from "./SiteHeader";
 import FooterLinks from "./FooterLinks";
-import { shadeModeName, type ShadeMode } from "./colorfle";
+import { SHADE_MODES, shadeModeName, validShadeMode } from "./colorfle";
 import { OverallStandings, OverallRules } from "./OverallLeaderboard";
 import { OVERALL_GAMES, OVERALL_MAX_POINTS, overallNumber } from "./overall";
 import { BRAIN_GAME_IDS, brainGames, type BrainGameId } from "./brainContent";
@@ -36,7 +36,7 @@ const isBrain = (game: string) => BRAIN_GAME_IDS.includes(game as BrainGameId);
 function modeForGame(game: LeaderboardGame, value: unknown): GameMode {
   if (game === "perception" || game === "malokto") return "daily";
   if (game === "geo" && validGeoMode(value)) return value;
-  if (game === "colorfle" && value === "timed") return "timed";
+  if (game === "colorfle" && validShadeMode(value)) return value;
   if (game === "line" && value === "practice") return "practice";
   return "classic";
 }
@@ -252,7 +252,7 @@ function ScoreLeaderboardPage() {
             role="group"
             aria-label="Режим Оттенка"
           >
-            {(["classic", "timed"] as ShadeMode[]).map((option) => (
+            {SHADE_MODES.map((option) => (
               <button
                 key={option}
                 aria-pressed={mode === option}

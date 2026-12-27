@@ -13,6 +13,7 @@ const hex = (x: number, y: number, color: string) =>
 export function challengeArt(
   game: ChallengeGame,
   flow?: PublicChallenge["flow"],
+  mode?: PublicChallenge["mode"],
 ): string {
   const art: Record<ChallengeGame, () => string> = {
     flow: () => {
@@ -127,8 +128,11 @@ export function challengeArt(
       `<rect x="752" y="211" width="252" height="252" rx="16" fill="#fffefa" stroke="#dedfd8" stroke-width="1.5"/>${[1, 2, 3, 4, 5].map((n) => `<path d="M${752 + n * 42} 211v252M752 ${211 + n * 42}h252" stroke="#e8e9e2"/>`).join("")}<rect x="757" y="300" width="74" height="32" rx="7" fill="#b03434"/><rect x="841" y="258" width="32" height="74" rx="7" fill="#bea5f7"/><rect x="925" y="216" width="32" height="116" rx="7" fill="#137866"/><rect x="799" y="384" width="116" height="32" rx="7" fill="#eab385"/><rect x="967" y="342" width="32" height="74" rx="7" fill="#c8e4da"/><path d="M1013 316h38m-10-10 10 10-10 10" fill="none" stroke="#b03434" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
     dispatch: () =>
       `<g stroke-linecap="round" stroke-linejoin="round"><path d="M731 336h140l99-98h58M871 336h157M871 336l99 98h58" fill="none" stroke="#a8b4b2" stroke-width="13"/><path d="M731 336h140l99-98h58M871 336h157M871 336l99 98h58" fill="none" stroke="#fffefa" stroke-width="4" stroke-dasharray="4 9"/><circle cx="1028" cy="238" r="23" fill="#e1f3ec" stroke="#137866" stroke-width="3"/><rect x="1005" y="313" width="46" height="46" rx="6" fill="#eee6fb" stroke="#7953b4" stroke-width="3"/><path d="m1028 408 25 45h-50Z" fill="#f9e9d8" stroke="#995726" stroke-width="3"/><circle cx="871" cy="336" r="15" fill="#7953b4"/><path d="m864 335 13-8m0 0-2 9m2-9-9-1" fill="none" stroke="#fffefa" stroke-width="2.5"/><rect x="757" y="319" width="49" height="33" rx="10" fill="#137866"/><rect x="785" y="326" width="11" height="9" rx="2" fill="#e1f3ec"/></g>`,
-    colorfle: () =>
-      [
+    colorfle: () => mode === "grid"
+      ? `<g transform="rotate(-7 878 338)" data-shade-grid="example">${Array.from({ length: 9 }, (_, i) =>
+          `<rect x="${758 + (i % 3) * 83}" y="${218 + Math.floor(i / 3) * 83}" width="74" height="74" rx="16" fill="${i === 5 ? "#c4b1f5" : "#9575dd"}"/>`
+        ).join("")}</g>`
+      : [
         [-1, -1, "#72cbb4"],
         [1, -1, "#9bd6c4"],
         [-2, 0, "#bce6d7"],

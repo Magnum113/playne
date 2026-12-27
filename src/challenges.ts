@@ -1,3 +1,5 @@
+import { formatPressScore } from "./pressure";
+
 export const CHALLENGE_GAMES = [
   "perception",
   "malokto",
@@ -60,8 +62,23 @@ export const challengeScore = (
   data.game === "circle"
     ? `${String(data.score).replace(".", ",")}%`
     : data.game === "pressure"
-      ? `${data.score} очков`
+      ? formatPressScore(data.score)
       : `${data.score} / ${data.maxScore}`;
+
+// This message also travels as plain text in apps that drop the preview title.
+export function challengeInvitation(data: PublicChallenge) {
+  const perfect = data.maxScore > 0 && data.score >= data.maxScore;
+  const task = data.flow ? " · " + challengeTask(data).toLowerCase()
+    : data.game === "colorfle" && data.mode === "grid" ? " · найди лишний"
+    : data.isTodayDaily ? (data.game === "malokto" ? " · 5 вопросов дня" : " · задание дня") : "";
+  const result = data.game === "circle" || data.game === "pressure"
+    ? challengeScore(data) : `${data.score} из ${data.maxScore}`;
+  const pastQuiz = (data.game === "malokto" || data.game === "perception") && !data.isTodayDaily;
+  const question = pastQuiz ? "Попробуешь сегодняшнюю пятёрку?" : perfect ? "Сможешь повторить?" : data.score === 0
+    ? "А сколько получится у тебя?" : data.game === "geo"
+    ? "Угадаешь точнее?" : "Сможешь лучше?";
+  return `«${data.gameName}»${task} — у меня ${result}. ${question}`;
+}
 
 export const challengeRetryPath = (reference: PublicChallenge, id: string) =>
   `${challengePath(reference.game)}?challenge=${encodeURIComponent(reference.token)}&retry=${encodeURIComponent(id)}${["naglaz", "circle", "pressure", "flow"].includes(reference.game) ? "" : "&mode=" + encodeURIComponent(reference.mode)}`;

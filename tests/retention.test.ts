@@ -53,6 +53,23 @@ describe("First observed acquisition", () => {
       expect(parseEntry(bad)).toBeUndefined();
     expect(parseEntry("paid.geo.wide")).toEqual({ channel: "paid", landing: "geo", viewport: "wide" });
   });
+  it("recognises the invitation landing before the first game request, ignoring retry navigation", () => {
+    const link = "/colorfle/?challenge=" + "a".repeat(43);
+    for (const host of [root, "https://go.playne.ru"]) {
+      expect(classifyEntry(root + link, host + "/c/code")).toEqual({channel:"challenge", landing:"colorfle"});
+      expect(classifyEntry(root + link + "&retry=x", host + "/c/code")).toBeUndefined();
+    }
+  });
+  it("uses only optional enumerated search codes, including landing guides", () => {
+    vi.stubGlobal("document", { referrer: "https://ya.ru/search/?text=private" });
+    vi.stubGlobal("window", { innerWidth: 375 });
+    vi.stubGlobal("performance", {getEntriesByType: () => [{name: root + "/guides/malokto/?q=secret", type: "navigate"}]});
+    expect(entryHeaders()).toEqual({"X-Playne-Entry":"search.guides.compact.yandex.malokto"});
+    vi.stubGlobal("document", { referrer: "https://www.google.com/?q=other" });
+    expect(parseEntry(entryHeaders()["X-Playne-Entry"])).toEqual({channel:"search", landing:"guides", viewport:"compact", engine:"google",guide:"malokto"});
+    for(const bad of ["search.naglaz.compact.yandex.naglaz", "paid.geo.wide.google", "search.guides.wide.google.private", "search.guides.wide.other.malokto.more"])
+      expect(parseEntry(bad)).toBeUndefined();
+  });
   it("keeps all sensitive query strings, hashes and referrer paths out of the header", () => {
     vi.stubGlobal("document", { referrer: "https://ya.ru/search/?text=private" });
     vi.stubGlobal("window", { innerWidth: 760 });

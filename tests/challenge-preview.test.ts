@@ -66,6 +66,14 @@ describe("Selected B: dynamic friend-result previews", () => {
       expect(svg).toContain("Побьёшь мой результат?");
     },
   );
+  it("shows the odd shade challenge with a fixed illustration and its own timer", () => {
+    const grid = { ...data("colorfle"), mode: "grid" as const, gameName: "Оттенок" };
+    expect(challengeSvg(grid)).toContain('data-shade-grid="example"');
+    expect(challengeSvg(grid)).toContain("Найди лишний");
+    expect(challengeHtml(grid)).toContain("Те же пять полей, свой таймер");
+    expect(challengeHtml(grid)).toContain("/colorfle/?challenge=" + grid.token);
+    expect(challengeSvg(data("colorfle"))).not.toContain("data-shade-grid");
+  });
   it("shows Russian decimals, real score units and fair copy at the maximum", () => {
     expect(challengeSvg(data("circle", 95.8))).toContain("95,8%");
     expect(challengeSvg(data("circle", 0))).toContain(">0%</text>");

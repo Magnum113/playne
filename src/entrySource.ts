@@ -38,15 +38,19 @@ export type Landing = keyof typeof entryPages;
 
 export function parseEntry(value: unknown) {
   if (typeof value !== "string" || value.length > 50) return;
-  const [channel, landing, viewport, extra] = value.split(".");
+  const [channel, landing, viewport, engine, guide, extra] = value.split(".");
   if (
     extra !== undefined ||
+    (engine !== undefined && (channel !== "search" || !["yandex", "google", "other", "unknown"].includes(engine))) ||
+    (guide !== undefined && (landing !== "guides" || !["colorfle", "malokto", "naglaz"].includes(guide))) ||
     !Object.hasOwn(entryChannels, channel) ||
     !Object.hasOwn(entryPages, landing) ||
     !["compact", "wide"].includes(viewport)
   )
     return;
-  return { channel: channel as Channel, landing: landing as Landing, viewport };
+  return { channel: channel as Channel, landing: landing as Landing, viewport,
+    ...(engine ? {engine} : {}), ...(guide ? {guide} : {}),
+  };
 }
 
 function pageCode(url: URL): Landing {
@@ -84,7 +88,13 @@ export function classifyEntry(href: string, referrer: string, nav = "navigate") 
     } catch {
       /* No usable referral host. */
     }
-    if (host === url.hostname || /(^|\.)playne\.ru$/.test(host)) return;
+    if (host === url.hostname || /(^|\.)playne\.ru$/.test(host)) {
+      // The public invitation is rendered outside the game app. This is the
+      // first request capable of saving its channel, even on our own domain.
+      if (!params.has("retry") && /^[A-Za-z0-9_-]{43}$/.test(params.get("challenge") ?? ""))
+        return { channel: "challenge" as const, landing };
+      return;
+    }
   }
   if (
     params.get("yclid") ||
@@ -116,6 +126,19 @@ export function classifyEntry(href: string, referrer: string, nav = "navigate") 
   return { channel, landing };
 }
 
+// Classify a search without forwarding a query, referrer or arbitrary path.
+function searchCodes(href: string, referrer: string) {
+  let engine = "unknown";
+  try {
+    const host = new URL(referrer).hostname.replace(/^(www|m|search|images)\./, "");
+    if (/^(?:yandex\.(?:ru|com|kz|by|uz|com\.tr)|ya\.ru)$/.test(host)) engine = "yandex";
+    else if (/^google\.(?:com|ru|kz|by|de|co\.uk)$/.test(host)) engine = "google";
+    else if (["bing.com", "duckduckgo.com", "go.mail.ru"].includes(host)) engine = "other";
+  } catch { /* an explicit organic medium can have no referrer */ }
+  const guide = /^\/guides\/(colorfle|malokto|naglaz)\/(?:index\.html)?$/.exec(new URL(href).pathname)?.[1];
+  return guide ? [engine, guide] : [engine];
+}
+
 export function entryHeaders(): Record<string, string> {
   try {
     const nav = performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
@@ -127,6 +150,7 @@ export function entryHeaders(): Record<string, string> {
           entry.channel,
           entry.landing,
           window.innerWidth <= 760 ? "compact" : "wide",
+          ...(entry.channel === "search" ? searchCodes(nav?.name || location.href, document.referrer) : []),
         ].join("."),
       };
   } catch {

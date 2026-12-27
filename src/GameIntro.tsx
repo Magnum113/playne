@@ -105,6 +105,8 @@ export function GameStartAction({
   game,
   loading = false,
   loadingLabel = "Загружаем…",
+  loginMode,
+  continuing = false,
   caption,
   error,
 }: {
@@ -112,6 +114,8 @@ export function GameStartAction({
   game?: GameId;
   loading?: boolean;
   loadingLabel?: string;
+  loginMode?: import("./account").GameMode;
+  continuing?: boolean;
   caption?: string;
   error?: string;
 }) {
@@ -130,7 +134,7 @@ export function GameStartAction({
           checkFailed
             ? () => void access.refresh()
             : blocked && game
-              ? () => loginToPlay(game, access.trial?.id, access.trial?.mode)
+              ? () => loginToPlay(game, access.trial?.id, loginMode ?? access.trial?.mode)
               : onStart
         }
       >
@@ -142,7 +146,7 @@ export function GameStartAction({
               ? "Повторить проверку"
               : blocked
                 ? "Войти и продолжить"
-                : game && access.resume
+                : continuing || (game && access.resume)
                   ? "Продолжить партию"
                   : "Начать игру"}
         <span aria-hidden="true">→</span>

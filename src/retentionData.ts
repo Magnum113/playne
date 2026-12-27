@@ -42,7 +42,21 @@ export type TestSnapshot = {
   final: boolean;
   arms: ArmRow[];
 };
+export type SearchRow = {
+  page: string; engine: string; visits: number; starts: number; finishes: number; follow: number; to_shade: number;
+};
+export type InviteRow = {
+  game: string; links: number; copied: number; messages: number; shared: number;
+  started: number; finished: number; first_finishes: number; daily: number; resumed: number;
+};
+export type ShadeRow = {
+  mode: string; starts: number; finishes: number; scores: number | null;
+  stages: { answers: number; hits: number; expired: number }[];
+};
 export type RetentionData = {
+  search: SearchRow[];
+  invites: InviteRow[];
+  shade: ShadeRow[];
   entries: EntryRow[];
   test: TestSnapshot;
   daily: {

@@ -37,6 +37,7 @@ export default function FooterLinks() {
           <a href="/guides/geoguessr/">Как угадывать места по панорамам</a>
           <a href="/pressure/#pressure-rules">Как играть в «Жми»</a>
           <a href="/guides/one-line/">Как соединить числа одной линией</a>
+          <a href="/guides/malokto/">Как найти редкий ответ</a>
           <a href="/guides/brain/">Как устроена разминка для ума</a>
           <a href="/privacy/">Конфиденциальность</a>
           <a href="/terms/">Правила сайта</a>

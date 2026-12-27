@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ShareResult from "../src/ShareResult";
 import type { PublicChallenge } from "../src/challenges";
+import { challengeInvitation } from "../src/challenges";
 import { SHARE_GOALS } from "../src/analytics";
 
 const mock = vi.hoisted(() => ({
@@ -105,9 +106,11 @@ describe("explicit result sharing", () => {
     expect(dialog().open).toBe(false);
     await click("Бросить вызов другу");
     expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledTimes(1);
-    expect(mock.api).toHaveBeenCalledExactlyOnceWith("/challenges", "POST", {
-      runId: "run-one",
+    expect(mock.api).toHaveBeenNthCalledWith(1, "/challenges", "POST", {
+      runId: "run-one", format: "score_v2",
     });
+    expect(navigator.clipboard.writeText).toHaveBeenCalledExactlyOnceWith(challengeInvitation(value()) + "\n" + value().url);
+    expect(mock.api).toHaveBeenNthCalledWith(2, "/challenges/action", "POST", {token: value().token, action: "message"});
     const image = box.querySelector("img")!;
     expect(image.getAttribute("src")).toBe(value().imageUrl);
     expect(image.getAttribute("width")).toBe("1200");
@@ -135,8 +138,8 @@ describe("explicit result sharing", () => {
     expect(mock.api).not.toHaveBeenCalled();
     expect(box.textContent).toContain("Готовим превью");
     await act(async () => ready.resolve());
-    expect(mock.api).toHaveBeenCalledExactlyOnceWith("/challenges", "POST", {
-      runId: "flow-run",
+    expect(mock.api).toHaveBeenNthCalledWith(1, "/challenges", "POST", {
+      runId: "flow-run", format: "score_v2",
     });
     expect(box.querySelector("img")?.alt).toContain("Уровень 12, 3 из 3 звёзд");
     expect(box.textContent).toContain("отдельно от кампании и рейтинга");
@@ -162,7 +165,7 @@ describe("explicit result sharing", () => {
     expect(dialog().open).toBe(false);
     expect(document.activeElement).toBe(trigger);
     await click("Бросить вызов другу");
-    expect(mock.api).toHaveBeenCalledTimes(1);
+    expect(mock.api.mock.calls.filter(([url]) => url === "/challenges")).toHaveLength(1);
     expect(dialog().open).toBe(true);
     await act(async () =>
       dialog().dispatchEvent(new MouseEvent("click", { bubbles: true })),
@@ -198,10 +201,9 @@ describe("explicit result sharing", () => {
     });
     await render();
     await click("Бросить вызов другу");
-    await click("Поделиться");
-    expect(share).toHaveBeenCalledWith({
+    expect(share).toHaveBeenCalledExactlyOnceWith({
       title: "Вспышка · 400 / 500",
-      text: "Побьёшь мой результат?",
+      text: "«Вспышка» · задание дня — у меня 400 из 500. Сможешь лучше?",
       url: value().url,
     });
     expect(box.textContent).not.toContain("Поделиться не получилось");
@@ -209,6 +211,9 @@ describe("explicit result sharing", () => {
       SHARE_GOALS.sent,
       expect.anything(),
     );
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+    expect(dialog().open).toBe(false);
+    await click("Ссылка и превью");
     const before = mock.goal.mock.calls.length;
     await click("Поделиться");
     expect(mock.goal.mock.calls.length).toBe(before + 1);
@@ -222,9 +227,9 @@ describe("explicit result sharing", () => {
     mock.api.mockResolvedValue(value("perfect", 500));
     await render();
     await click("Бросить вызов другу");
-    await click("Поделиться");
+    expect(dialog().open).toBe(true);
     expect(share.mock.calls[0][0].text).toBe(
-      "Сможешь повторить мой результат?",
+      "«Вспышка» · задание дня — у меня 500 из 500. Сможешь повторить?",
     );
     expect(box.textContent).toContain("Можно скопировать ссылку");
     expect(box.querySelector("input")!.value).toBe(value("perfect", 500).url);
@@ -238,7 +243,7 @@ describe("explicit result sharing", () => {
     expect(box.textContent).toContain("Не удалось подготовить ссылку");
     expect(dialog().open).toBe(true);
     await click("Подготовить ссылку");
-    expect(mock.api).toHaveBeenCalledTimes(2);
+    expect(mock.api.mock.calls.filter(([url]) => url === "/challenges")).toHaveLength(2);
     expect(box.querySelector("img")).not.toBeNull();
   });
   it("ignores a late create response after identity and run change", async () => {
@@ -275,7 +280,7 @@ describe("explicit result sharing", () => {
         .mockResolvedValueOnce(value("new-scope"));
       await render();
       await click("Бросить вызов другу");
-      await click(action === "copy" ? "Скопировать ссылку" : "Поделиться");
+      expect(mock.api).toHaveBeenCalledTimes(1);
       mock.user = { id: "two" };
       await render("run-two");
       await click("Бросить вызов другу");
@@ -286,6 +291,46 @@ describe("explicit result sharing", () => {
       expect(document.activeElement).not.toBe(box.querySelector("input"));
     },
   );
+  it("preserves the full message if clipboard access is denied and never counts a partial selection", async () => {
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(Error("denied"));
+    await render();
+    await click("Бросить вызов другу");
+    const text = box.querySelector("textarea")!;
+    expect(text.value).toBe(challengeInvitation(value()) + "\n" + value().url);
+    expect(document.activeElement).toBe(text);
+    expect(text.selectionEnd).toBe(text.value.length);
+    text.setSelectionRange(1, 2);
+    await act(async () => { text.dispatchEvent(new Event("copy", { bubbles: true })); });
+    expect(mock.api).toHaveBeenCalledTimes(1);
+    text.select();
+    await act(async () => { text.dispatchEvent(new Event("copy", { bubbles: true })); });
+    expect(mock.api).toHaveBeenCalledWith("/challenges/action","POST", {token: value().token, action:"message"});
+  });
+  it("does not issue a share link after closing while a result is being saved", async () => {
+    const pending = deferred<void>();
+    await act(async () => root.render(<ShareResult runId="flow-save" beforeCreate={() => pending.promise} />));
+    await click("Бросить вызов другу");
+    await act(async () => { dialog().close(); });
+    await act(async () => pending.resolve());
+    expect(mock.api).not.toHaveBeenCalled();
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+  });
+  it("describes the correct board and avoids offering expired day comparisons", () => {
+    const grid = { ...value(), game: "colorfle" as const, gameName: "Оттенок", mode: "grid" as const, isTodayDaily: false };
+    expect(challengeInvitation(grid)).toContain("найди лишний");
+    for (const game of ["malokto", "perception"] as const) {
+      expect(challengeInvitation({ ...value(), game, mode: "daily", isTodayDaily: false })).toContain("сегодняшнюю пятёрку");
+    }
+  });
+  it("does not copy after the user closes the pending preview", async () => {
+    const pending = deferred<PublicChallenge>();
+    mock.api.mockReturnValueOnce(pending.promise);
+    await render();
+    await click("Бросить вызов другу");
+    await act(async () => { dialog().close(); });
+    await act(async () => pending.resolve(value()));
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+  });
   it("does not create without a result or while authentication is loading", async () => {
     await act(async () => root.render(<ShareResult />));
     expect(box.innerHTML).toBe("");
