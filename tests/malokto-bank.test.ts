@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateMalokto, MALOKTO_BANK_START, MALOKTO_PACKS, maloktoPack, normalizeRareAnswer } from "../server/malokto-bank";
+import { maloktoDifficulty } from "../server/malokto-difficulty";
 
 describe("Мало кто — ежедневный банк", () => {
   it("contains five unique prompts per day with unambiguous aliases", () => {
@@ -30,7 +31,37 @@ describe("Мало кто — ежедневный банк", () => {
     expect(maloktoPack(MALOKTO_BANK_START, MALOKTO_BANK_START)).toEqual(MALOKTO_PACKS[0]);
     expect(maloktoPack("2026-11-22", MALOKTO_BANK_START)).toBeUndefined();
     expect(maloktoPack("2026-12-23", MALOKTO_BANK_START)?.[0].id).toBe("mk-31-1");
-    expect(maloktoPack("2027-01-24", MALOKTO_BANK_START)?.[0].id).toBe("mk-63-3");
+    expect(maloktoPack("2027-01-24", MALOKTO_BANK_START)?.map(q => q.id)).toContain("mk-63-3");
+  });
+
+  it("preserves the current date and eases players in across future calendar cycles", () => {
+    expect(maloktoPack("2026-12-27", MALOKTO_BANK_START)?.[0].id).toBe("mk-35-5");
+    const first = new Set<string>();
+    for (let i = 0; i < 3650; i++) {
+      const date = new Date(Date.parse("2026-12-28") + i * 86400000).toISOString().slice(0, 10);
+      const pack = maloktoPack(date, MALOKTO_BANK_START)!;
+      const levels = pack.map(q => maloktoDifficulty(q.id));
+      expect(levels[0], date).toBeLessThanOrEqual(2);
+      expect(levels).toEqual([...levels].sort((a, b) => a - b));
+      first.add(pack[0].category);
+    }
+    expect(first.size).toBe(5);
+  });
+
+  it("scores inflections, symbols and name variants only in the right question", () => {
+    for (const [row, column, input, name] of [
+      [1, 1, "Бразилию", "Бразилия"], [7, 1, "РФ", "Россия"],
+      [5, 3, "С", "Углерод"], [8, 3, "кг", "Килограмм"],
+      [35, 4, "Лису", "Лиса"], [40, 4, "«Щелкунчик»", "Щелкунчик"],
+      [22, 4, "Нафнаф", "Наф-Наф"], [59, 4, "100м", "100"],
+    ] as const) {
+      const task = MALOKTO_PACKS[row - 1][column - 1];
+      expect(evaluateMalokto(task, 0, input, 2000)).toEqual(evaluateMalokto(task, 0, name, 2000));
+    }
+    for (const wrong of ["РФ", "Бразил", "Бразилия или Перу", "Перу!"]) {
+      expect(() => evaluateMalokto(MALOKTO_PACKS[0][0], 0, wrong, 1000)).toThrow("Попробуй другой");
+    }
+    expect(() => evaluateMalokto(MALOKTO_PACKS[34][1], 0, "С", 1000)).toThrow("Попробуй другой");
   });
 
   it("keeps daily play open after the last pack without repeating a recent question", () => {

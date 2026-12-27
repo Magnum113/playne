@@ -832,9 +832,7 @@ describe("Рой: complete player journeys", () => {
       await click(`Очередь ${lane + 1}:`);
     expect(box.textContent).toContain("Готово!");
     expect(box.textContent).toContain("1000");
-    const recommendation = box.querySelector(".flow-result .result-next-card");
-    expect(recommendation?.getAttribute("href")).toBe("/one-line/");
-    expect(recommendation?.textContent).toContain("Одной линией");
+    expect(box.querySelector(".flow-result .result-next-card")).toBeNull();
     expect(mocks.api).toHaveBeenCalledWith(
       "/flow/finish",
       "POST",
@@ -1063,7 +1061,12 @@ describe("Рой: complete player journeys", () => {
       makeFlowPuzzle("daily", flowDay()).lanes.length,
     );
     expect(box.querySelector(".flow-leaderboard")).toBeNull();
-  });
+    for (const lane of makeFlowPuzzle("daily", flowDay()).solution)
+      await click(`Очередь ${lane + 1}:`);
+    const recommendation = box.querySelector(".flow-result .result-next-card");
+    expect(recommendation?.getAttribute("href")).toBe("/one-line/");
+    expect(recommendation?.textContent).toContain("Одной линией");
+  }, 30000);
   it("resumes today's attempt from the daily landing without losing moves", async () => {
     window.history.replaceState(null, "", "/swarm/?mode=daily");
     const lane = makeFlowPuzzle("daily", flowDay()).solution[0];

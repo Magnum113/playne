@@ -136,21 +136,22 @@ export default function App() {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const locked = useRef(false);
-  const preloadedImages = useRef<HTMLImageElement[]>([]);
   const total = results.reduce((sum, r) => sum + r.points, 0);
   useEffect(() => {
-    if (preloadedImages.current.length) return;
-    for (const src of new Set(
-      Object.values(objects)
-        .map((object) => object.illustration?.src)
-        .filter((value): value is string => Boolean(value)),
-    )) {
+    // The title art is inline. Warm just the upcoming pair once the server
+    // has chosen it, with the same CORS mode as RasterSilhouette.
+    const upcoming = rounds[index + 1];
+    if (screen !== "game" || !upcoming) return;
+    for (const id of [upcoming.reference, upcoming.target]) {
+      const src = objects[id].illustration?.src;
+      if (!src) continue;
       const image = new Image();
       image.decoding = "async";
+      image.crossOrigin = "anonymous";
+      image.fetchPriority = "low";
       image.src = `${import.meta.env.BASE_URL}${src}`;
-      preloadedImages.current.push(image);
     }
-  }, []);
+  }, [screen, rounds, index]);
   useEffect(() => {
     if (help) dialog.current?.showModal();
     else dialog.current?.close();

@@ -245,6 +245,12 @@
   padding: 10px 14px;
   font-size: 13px;
 }
+.line-controls .line-hint {
+  color: var(--mint);
+  background: var(--mint-tint);
+  border-color: currentColor;
+  font-weight: 650;
+}
 .line-keyboard {
   text-align: center;
   color: var(--muted);

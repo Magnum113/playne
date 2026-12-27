@@ -215,7 +215,7 @@
   }
   .line-play .line-controls {
     display: grid;
-    grid-template-columns: 1fr 1fr 1.35fr;
+    grid-template-columns: 1fr 1fr auto;
     gap: 6px;
   }
   .line-play .line-controls button {
@@ -292,12 +292,6 @@
   }
   .shade-game-region .shade-square {
     height: clamp(120px, calc(100svh - 450px), 230px);
-  }
-  .shade-game-region .shade-picker-heading {
-    margin-bottom: 8px;
-  }
-  .shade-game-region .shade-hue-label {
-    margin-top: 8px;
   }
   .geo-playing .geo-revealed {
     height: clamp(180px, calc(100svh - 350px), 380px);

@@ -13,6 +13,7 @@ export type MaloktoAnswer = {
   elapsedMs: number;
 };
 export type MaloktoQuestion = {
+  questionId: string;
   prompt: string;
   category: string;
   deadline: number;

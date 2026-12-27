@@ -297,20 +297,6 @@ dialog::backdrop {
 .account-message.is-error {
   color: var(--danger);
 }
-.shade-hue {
-  height: var(--control-size);
-  background: linear-gradient(
-      to right,
-      red,
-      yellow,
-      lime,
-      cyan,
-      blue,
-      magenta,
-      red
-    )
-    center / 100% 23px no-repeat;
-}
 .ui-input[aria-invalid="true"] {
   border-color: var(--danger);
   box-shadow: 0 0 0 1px var(--danger);
@@ -631,12 +617,6 @@ input[type="range"] {
     min-width: 0;
     order: initial;
   }
-}
-.shade-picker .shade-picker-title {
-  margin: 0;
-  font-size: 20px;
-  letter-spacing: -0.5px;
-  line-height: 1.3;
 }
 
 /* Opt-in action layout shared by real screens and the design catalog. */

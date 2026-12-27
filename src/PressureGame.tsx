@@ -806,6 +806,7 @@ export default function PressureGame() {
                   <SaveResult
                     run={ranked}
                     game="pressure"
+                    scoreGroup={state.cleared === 0 ? "zero" : "positive"}
                     guestAction={
                       !access.user &&
                       !access.loading &&

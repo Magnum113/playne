@@ -2,13 +2,13 @@ import type { GameId } from "./account";
 import { PLAY_GOALS, reachGoal, reachGoalOnce, type MetrikaParams } from "./analytics";
 import { alternateShadeMode, validShadeMode, type ShadeMode } from "./colorfle";
 
-import { resultRecommendations } from "./resultTargets";
+import { isResultTarget, resultRecommendations, type ResultTarget } from "./resultTargets";
 export { resultRecommendations };
 
 type Source = keyof typeof resultRecommendations;
 export type ResultOffer =
-  | { from: Source; fromMode?: never }
-  | { from: "colorfle"; fromMode: ShadeMode };
+  | { from: Source; fromMode?: never; target?: ResultTarget; scoreGroup?: "zero" | "positive"; signed?: boolean }
+  | { from: "colorfle"; fromMode: ShadeMode; target?: never; scoreGroup?: never; signed?: never };
 
 type Recommendation = ResultOffer & {
   sourceRun: string;
@@ -23,16 +23,21 @@ export function hasResultRecommendation(game: GameId): game is Source {
   return Object.hasOwn(resultRecommendations, game);
 }
 
-function params({ from, fromMode }: ResultOffer): MetrikaParams {
+function params({ from, fromMode, target, scoreGroup, signed }: ResultOffer): MetrikaParams {
   if (fromMode !== undefined)
     return {
-      source: "result_mode_card",
+      source: "result_mode_card", presentation: "button",
       from_game: from,
       game: from,
       from_mode: fromMode,
       mode: alternateShadeMode(fromMode),
     };
-  return { source: "result_card", from_game: from, game: resultRecommendations[from] };
+  return {
+    source: "result_card", from_game: from, game: target ?? resultRecommendations[from],
+    ...(target && { presentation: "card_v2", alternate: target !== resultRecommendations[from] }),
+    ...(from === "pressure" && scoreGroup && { score_group: scoreGroup }),
+    ...(typeof signed === "boolean" && { signed_in: signed }),
+  };
 }
 
 function offerKey(offer: ResultOffer, runId: string) {
@@ -46,7 +51,9 @@ function read(): Recommendation | undefined {
       | null;
     if (!value) return;
     if (
-      hasResultRecommendation(value.from) &&
+      typeof value.from === "string" && hasResultRecommendation(value.from) &&
+      (value.target === undefined || (isResultTarget(value.target) && value.target !== value.from)) &&
+      (value.scoreGroup === undefined || value.scoreGroup === "zero" || value.scoreGroup === "positive") &&
       (value.fromMode === undefined ||
         (value.from === "colorfle" && validShadeMode(value.fromMode))) &&
       typeof value.sourceRun === "string" &&
@@ -97,6 +104,7 @@ export function bindRecommendationRun(game: GameId, runId: string, mode?: string
   const value = read();
   if (value && !value.destinationRun && matches(value, game, mode)) {
     write({ ...value, destinationRun: runId });
+    reachGoalOnce(PLAY_GOALS.nextGameStarted, offerKey(value, value.sourceRun), params(value));
   }
 }
 

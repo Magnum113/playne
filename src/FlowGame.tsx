@@ -61,6 +61,9 @@ import {
 import { flowSoundscape } from "./flowSoundscape";
 import ShareResult from "./ShareResult";
 import NextGame from "./NextGame";
+import { bindRecommendationRun, trackRecommendationCompletion } from "./resultRecommendation";
+import RouteOffer from "./RouteOffer";
+import { isFlowMilestone } from "./resultTargets";
 import ChallengeComparison from "./ChallengeComparison";
 import { readChallengeToken } from "./ChallengeContext";
 import { challengeTask, type PublicChallenge } from "./challenges";
@@ -630,6 +633,7 @@ export function FlowSession({
             ...pending,
             version: pending.version ?? FLOW_VERSION,
           });
+          trackRecommendationCompletion("flow", pending.id, pending.kind);
           if (!alive) return;
           setSave((current) => ({
             ...current,
@@ -727,6 +731,7 @@ export function FlowSession({
     setMode(kind);
     setScreen("play");
     const params = { ...flowAnalyticsParams(attempt, signed), entry };
+    if (!challenge) bindRecommendationRun("flow", attempt.id, kind);
     reachGoalOnce(FLOW_GOALS.gameStart, attempt.id, params);
     if (kind === "daily" && !challenge)
       reachGoalOnce(FLOW_GOALS.dailyStart, attempt.id, params);
@@ -751,6 +756,7 @@ export function FlowSession({
       const cubes = puzzle?.cells.filter((color) => color >= 0).length ?? 0;
       if (game && cubes > 0 && game.state.collected * 2 >= cubes)
         seenHalfway.current.add(active.id);
+      if (!challenge) bindRecommendationRun("flow", active.id, active.kind);
       reachGoalOnce(FLOW_GOALS.resume, active.id, {
         ...flowAnalyticsParams(active, signed),
         launches: game?.state.launches ?? 0,
@@ -1673,7 +1679,9 @@ export function FlowSession({
                   }}
                 />
               </div>
-              <NextGame game="flow" runId={active.id} confirmed={!save.pending.some(p=>p.id===active.id)} />
+              {isFlowMilestone(active.kind, active.key) ? (
+                <NextGame game="flow" runId={active.id} confirmed={!save.pending.some(p => p.id === active.id)} />
+              ) : !save.pending.some(p => p.id === active.id) && <RouteOffer runId={active.id} />}
               <div className="flow-result-links">
                 <button type="button" onClick={() => replayAttempt("replay")}>
                   Переиграть

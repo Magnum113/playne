@@ -19,7 +19,8 @@ import {
   lineRules,
   lineScoreText,
 } from "./lineContent";
-import { LINE_GOALS, reachGoal } from "./analytics";
+import { LINE_GOALS, reachGoal, reachGoalOnce } from "./analytics";
+import { observeImpression } from "./observeImpression";
 import "./line.css";
 import ShareResult from "./ShareResult";
 import ChallengeContext, {
@@ -105,6 +106,15 @@ export default function LineGame() {
   const rules = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const hintRequest = useRef<{ id: string; path: number[] } | null>(null);
+  const hintButton = useRef<HTMLButtonElement>(null);
+  const highlightHint = index === 2 || index === 3;
+  useEffect(() => {
+    if (!run?.id || phase !== "playing" || !hintButton.current) return;
+    return observeImpression(hintButton.current, () => {
+      reachGoalOnce(LINE_GOALS.hintShown, run.id + ":" + index,
+        { round: index + 1, mode, highlighted: highlightHint });
+    });
+  }, [run?.id, phase, index, mode, highlightHint]);
   const sending = useRef(false);
   const resultRequest = useRef<{
     id: string;
@@ -403,14 +413,17 @@ export default function LineGame() {
         offset: response.serverNow - Date.now(),
         hints: response.hints,
       });
-      setMessage(
-        "Подсказка показала следующий шаг. Если маршрут зашёл в тупик, лишние шаги убраны. −15 очков.",
-      );
+      const corrected = request.path.some((cell, i) => response.path[i] !== cell);
+      setMessage(corrected
+        ? "Убрали тупик и показали ход. −15 очков."
+        : "Подсказка показала следующий шаг. −15 очков.");
       setPath(response.path);
       reachGoal(LINE_GOALS.hintUsed, {
         round: index + 1,
         mode,
         hints: response.hints,
+        highlighted: highlightHint,
+        first_use: response.hints === 1,
       });
       if (puzzle && linePathState(puzzle, response.path).complete)
         await confirmPath(response.path);
@@ -728,7 +741,9 @@ export default function LineGame() {
                       Заново
                     </button>
                     <button
-                      className="secondary-button"
+                      ref={hintButton}
+                      className={highlightHint ? "secondary-button line-hint" : "secondary-button"}
+                      aria-label={busy ? "Загружаем…" : "Подсказка −15 очков. Показать следующий ход"}
                       disabled={busy}
                       onClick={() => void hint()}
                     >

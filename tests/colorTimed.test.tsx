@@ -40,6 +40,7 @@ describe("timed shade lifecycle", () => {
       saveShadeSession(state);
       const targets = [selected, ...state.targets.slice(1)];
       let accepted = 0;
+      const pinnedAt: number[] = [];
       vi.stubGlobal(
         "fetch",
         vi.fn(async (url: string, init?: RequestInit) => {
@@ -59,7 +60,10 @@ describe("timed shade lifecycle", () => {
             };
           else if (url.endsWith("/ready"))
             data = { deadline, serverNow: Date.now() };
-          else if (url.endsWith("/choice")) data = { ok: true };
+          else if (url.endsWith("/choice")) {
+            pinnedAt.push(Date.now());
+            data = { ok: true };
+          }
           else if (url.endsWith("/answers")) {
             accepted++;
             data = {
@@ -112,6 +116,8 @@ describe("timed shade lifecycle", () => {
         await vi.advanceTimersByTimeAsync(5000);
       });
       expect(accepted).toBe(1);
+      expect(pinnedAt).toHaveLength(chosen ? 1 : 0);
+      expect(pinnedAt.every(t => t < deadline)).toBe(true);
       expect(container.textContent).toContain(
         chosen
           ? "Засчитан последний выбранный оттенок."

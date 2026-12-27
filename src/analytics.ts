@@ -45,6 +45,12 @@ export const CIRCLE_GOALS = {
 export const SHADE_GOALS = {
   rulesOpen: "ottenok_rules_open",
   gameStart: "ottenok_game_start",
+  roundStart: "ottenok_round_start",
+  control: "ottenok_control_use",
+  advance: "ottenok_round_next",
+  leave: "ottenok_round_exit",
+  problem: "ottenok_problem",
+  resultView: "ottenok_result_view",
   roundComplete: "ottenok_round_complete",
   gameComplete: "ottenok_game_complete",
   gameRestart: "ottenok_game_restart",
@@ -94,6 +100,7 @@ export const LINE_GOALS = {
   gameComplete: "line_game_complete",
   gameRestart: "line_game_restart",
   hintUsed: "line_hint_used",
+  hintShown: "line_hint_shown",
 } as const;
 
 export const BRAIN_GOALS = {
@@ -146,6 +153,7 @@ export const PLAY_GOALS = {
   todayGame: "playne_today_game",
   nextGame: "playne_next_game",
   nextGameShown: "playne_result_next_shown",
+  nextGameStarted: "playne_result_next_start",
   nextGameCompleted: "playne_result_next_complete",
   weekOpen: "playne_week_open",
 } as const;

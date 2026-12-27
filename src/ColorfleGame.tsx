@@ -39,6 +39,8 @@ import {
   type HSV,
   type ShadeAction,
 } from "./colorfle";
+import { ShadeFeedback } from "./ShadeFeedback";
+import { controlKind, useShadeFunnel, type ShadeControl, type ShadeInput } from "./shadeFunnel";
 import "./colorfle.css";
 
 const colorText = (color: HSV) => hsvToHex(color).toUpperCase();
@@ -48,32 +50,34 @@ export function Swatch({
   hint,
   showHex = true,
   empty = false,
+  waiting = false,
 }: {
   label: string;
   color: HSV;
   hint?: string;
   showHex?: boolean;
   empty?: boolean;
+  waiting?: boolean;
 }) {
   return (
     <div className="shade-swatch-card">
       <span className="shade-label">{label}</span>
       <div
-        className={`shade-swatch${empty ? " shade-swatch-empty" : ""}`}
-        style={{ backgroundColor: empty ? "var(--hover)" : hsvToHex(color) }}
+        className={`shade-swatch${empty || waiting ? " shade-swatch-empty" : ""}${waiting ? " is-waiting" : ""}`}
+        style={{ backgroundColor: empty || waiting ? "var(--hover)" : hsvToHex(color) }}
         role="img"
         aria-label={
-          empty
+          empty || waiting
             ? "Цвет не выбран"
             : showHex
               ? `${label}: ${colorText(color)}`
               : label
         }
       >
-        {empty ? "Нет ответа" : null}
+        {waiting ? "Выбери цвет" : empty ? "Нет ответа" : null}
       </div>
       <div className="shade-value">
-        {empty ? "—" : showHex ? colorText(color) : "Подбери на глаз"}
+        {empty || waiting ? "—" : showHex ? colorText(color) : "Подбери на глаз"}
         {hint && <span>{hint}</span>}
       </div>
     </div>
@@ -85,13 +89,15 @@ export function Palette({
   headingLevel = 2,
 }: {
   value: HSV;
-  onChange: (c: HSV) => void;
+  onChange: (c: HSV, control: ShadeControl, input: ShadeInput) => void;
   headingLevel?: 2 | 3 | 4;
 }) {
   const Heading = `h${headingLevel}` as "h2" | "h3" | "h4";
   const hueId = useId();
   const square = useRef<HTMLDivElement>(null);
-  const setPosition = (clientX: number, clientY: number) => {
+  const hueInput = useRef<ShadeInput>("other");
+  const tappedHue = useRef(false);
+  const setPosition = (clientX: number, clientY: number, input: ShadeInput) => {
     const box = square.current?.getBoundingClientRect();
     if (!box) return;
     onChange({
@@ -102,16 +108,17 @@ export function Palette({
       v: Math.round(
         (1 - Math.max(0, Math.min(1, (clientY - box.top) / box.height))) * 100,
       ),
-    });
+    }, "field", input);
   };
   const pointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || (event.type === "pointerdown" && event.button !== 0)) return;
     if (event.type === "pointerdown")
       event.currentTarget.setPointerCapture(event.pointerId);
     if (
       event.type === "pointerdown" ||
       event.currentTarget.hasPointerCapture(event.pointerId)
     )
-      setPosition(event.clientX, event.clientY);
+      setPosition(event.clientX, event.clientY, controlKind(event.pointerType));
   };
   const keyboard = (event: KeyboardEvent<HTMLDivElement>) => {
     const delta = event.shiftKey ? 10 : 1;
@@ -122,14 +129,38 @@ export function Palette({
     else if (event.key === "ArrowDown") next.v = Math.max(0, next.v - delta);
     else return;
     event.preventDefault();
-    onChange(next);
+    onChange(next, "field", "keyboard");
   };
   return (
     <div className="shade-picker">
-      <div className="shade-picker-heading">
-        <Heading className="shade-picker-title">Подбери оттенок</Heading>
-        <span>Выбери цвет на поле</span>
-      </div>
+      <Heading className="sr-only">Подбери оттенок</Heading>
+      <label className="shade-step" htmlFor={hueId}><span>1</span>Выбери тон</label>
+      <input id={hueId} className="shade-hue" type="range" min="0" max="359" value={value.h}
+        aria-label="Цветовой тон" aria-valuetext={value.h + "°"}
+        onKeyDown={(event) => {
+          hueInput.current = "keyboard";
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onChange(value, "hue", "keyboard");
+          }
+        }}
+        onPointerDown={(event) => {
+          hueInput.current = controlKind(event.pointerType);
+          tappedHue.current = event.isPrimary && event.button === 0;
+        }}
+        onPointerCancel={() => { tappedHue.current = false; }}
+        onPointerUp={event => {
+          // A tap on the initial thumb is a valid choice too. A native range
+          // does not fire change when its numeric value stays the same.
+          if (tappedHue.current && event.isPrimary) onChange(value, "hue", hueInput.current);
+          tappedHue.current = false;
+        }}
+        onChange={(event) => {
+          tappedHue.current = false;
+          onChange({ ...value, h: Number(event.target.value) }, "hue", hueInput.current);
+        }}
+      />
+      <div className="shade-step"><span>2</span>Уточни оттенок</div>
       <div
         ref={square}
         className="shade-square"
@@ -156,25 +187,7 @@ export function Palette({
           }}
         />
       </div>
-      <label className="shade-hue-label" htmlFor={hueId}>
-        Цветовой тон
-      </label>
-      <input
-        id={hueId}
-        className="shade-hue"
-        type="range"
-        min="0"
-        max="359"
-        value={value.h}
-        onChange={(event) =>
-          onChange({ ...value, h: Number(event.target.value) })
-        }
-        aria-label="Цветовой тон"
-      />
-      <p className="shade-picker-tip">
-        Двигай точку по полю и ползунок под ним. На клавиатуре — стрелки; Shift
-        ускоряет шаг.
-      </p>
+      <p className="shade-picker-tip"><span>Ярче ↑</span><span>Насыщеннее →</span></p>
     </div>
   );
 }
@@ -186,11 +199,8 @@ function Rules() {
         палитре.
       </p>
       <ol>
-        <li>
-          Передвигай точку по цветному полю, чтобы выбрать яркость и
-          насыщенность.
-        </li>
-        <li>Ползунком под полем меняй цветовой тон.</li>
+        <li>Выбери цветовой тон на радужной полосе.</li>
+        <li>На поле двигай точку вверх для яркости и вправо для насыщенности. С клавиатуры работают стрелки. Shift увеличивает шаг.</li>
         <li>
           Нажми «Проверить». Увидишь оба цвета рядом и получишь от 0 до 100
           очков. 100 — точное совпадение, 95–99 — почти одинаковые цвета.
@@ -225,6 +235,7 @@ export default function ColorfleGame() {
   const [remaining, setRemaining] = useState(SHADE_TIME_LIMIT_MS / 1000);
   const [showFinal, setShowFinal] = useState(false);
   const lastChoiceSent = useRef(0);
+  const lastDraftSent = useRef<HSV | null>(null);
   const pendingChoice = useRef<ReturnType<typeof setTimeout> | null>(null);
   const entryGeneration = useRef(0);
   const [timerError, setTimerError] = useState("");
@@ -247,16 +258,20 @@ export default function ColorfleGame() {
       : sessionPhase;
   const answer = state.answers[round];
   const total = shadeTotal(state);
+  const funnel = useShadeFunnel(state, phase, !!access.user, ranked.state.status, !!timerError);
   function syncChoice() {
     const latest = current.current;
     if (
       latest.mode !== "timed" ||
       shadePhase(latest) !== "picking" ||
+      !latest.touched ||
       !latest.deadline ||
+      latest.draft === lastDraftSent.current ||
       Date.now() >= latest.deadline
     )
       return;
     lastChoiceSent.current = Date.now();
+    lastDraftSent.current = latest.draft;
     ranked.shadeChoice(latest.round, latest.draft);
   }
   useEffect(
@@ -275,8 +290,15 @@ export default function ColorfleGame() {
       action.type === "submit" &&
       after.answers.length > before.answers.length
     ) {
-      if (before.mode === "timed" && before.touched)
+      if (pendingChoice.current) clearTimeout(pendingChoice.current);
+      pendingChoice.current = null;
+      lastChoiceSent.current = 0;
+      // The server intentionally rejects pins at/after the deadline. Flush a
+      // pending choice only on manual submission, never on a timer tick.
+      if (before.mode === "timed" && !action.expired && before.touched &&
+        before.draft !== lastDraftSent.current && before.deadline && Date.now() < before.deadline)
         ranked.shadeChoice(before.round, before.draft);
+      lastDraftSent.current = null;
       void ranked
         .shadeAnswer(before.round, {
           choice: before.touched ? before.draft : null,
@@ -292,9 +314,12 @@ export default function ColorfleGame() {
             });
         });
     }
-    shadeTransitionGoals(before, after, action).forEach(({ goal, params }) =>
-      reachGoal(goal, params),
-    );
+    shadeTransitionGoals(before, after, action).forEach(({ goal, params }) => {
+      const context = goal === SHADE_GOALS.roundComplete
+        ? { ...funnel.complete(), no_choice: !!after.answers.at(-1)?.noChoice }
+        : funnel.context();
+      reachGoal(goal, { ...params, ...context });
+    });
   }
   async function beginOnline(replay = false, nextMode = mode) {
     if (ranked.state.status === "loading") return;
@@ -345,6 +370,8 @@ export default function ColorfleGame() {
       entryGeneration.current += 1;
       if (pendingChoice.current) clearTimeout(pendingChoice.current);
       pendingChoice.current = null;
+      lastDraftSent.current = null;
+      lastChoiceSent.current = 0;
       dispatch({ type: "reopen" });
     };
     window.addEventListener("pageshow", reopen);
@@ -377,7 +404,7 @@ export default function ColorfleGame() {
     }
   }, [ranked.state, state.rankedId]);
   useEffect(() => {
-    if (!timed || phase !== "picking") return;
+    if (!timed || phase !== "picking") { setTimerError(""); return; }
     let active = true;
     setTimerError("");
     setRemaining(SHADE_TIME_LIMIT_MS / 1000);
@@ -392,7 +419,7 @@ export default function ColorfleGame() {
     return () => {
       active = false;
     };
-  }, [timed, phase, round, timerRetry]);
+  }, [timed, phase, round, timerRetry, state.rankedId]);
   useEffect(() => {
     if (!timed || phase !== "picking" || !state.deadline) return;
     const tick = () => {
@@ -417,6 +444,9 @@ export default function ColorfleGame() {
   useEffect(() => {
     if (phase === "reveal" || phase === "finished")
       result.current?.focus({ preventScroll: true });
+    else if (phase === "picking" && document.activeElement === document.body && round > 0 &&
+      window.matchMedia("(pointer: fine)").matches)
+      playRegion.current?.querySelector<HTMLInputElement>(".shade-hue")?.focus({ preventScroll: true });
   }, [phase, round]);
   useGameViewport(
     playRegion,
@@ -602,24 +632,17 @@ export default function ColorfleGame() {
                   >
                     <p className="eyebrow">ТВОЙ РЕЗУЛЬТАТ</p>
                     <h2>{total} из {ROUND_COUNT * 100}</h2>
-                    <p>Все пять цветов пройдены.</p>
-                    <div className="shade-final-stats">
-                      <span>
-                        Лучший результат{" "}
-                        <strong>
-                          {state.stats.best} / {ROUND_COUNT * 100}
-                        </strong>
-                      </span>
-                      <span>
-                        Партий сыграно <strong>{state.stats.played}</strong>
-                      </span>
-                    </div>
-                    <div className="shade-round-scores">
+                    <div className="shade-round-scores" aria-label="Очки по раундам">
                       {state.answers.map((item, i) => (
-                        <span key={i}>
-                          {i + 1}: {item.score}
+                        <span key={i} aria-label={`Раунд ${i + 1}, ${item.score} из 100`}>
+                          <i style={{ backgroundColor: hsvToHex(state.targets[i]) }} />
+                          {item.score}
                         </span>
                       ))}
+                    </div>
+                    <div className="shade-final-stats">
+                      <span>Рекорд <strong>{state.stats.best} / {ROUND_COUNT * 100}</strong></span>
+                      <span>Партий <strong>{state.stats.played}</strong></span>
                     </div>
                     {access.user && (
                       <button
@@ -641,14 +664,9 @@ export default function ColorfleGame() {
                               ? modePath
                               : loginHref(modePath, loginContext("mode_card","colorfle"))
                           }
-                          variant={otherMode === "timed" ? "shade-timed" : "shade-classic"}
+                          variant="shade-mode"
                           label={access.user ? "Другой режим" : "После входа"}
-                          title={shadeModeName(otherMode)}
-                          hint={
-                            otherMode === "timed"
-                              ? `${SHADE_TIME_LIMIT_MS / 1000} секунд на цвет`
-                              : "Подбирай цвет в своём темпе"
-                          }
+                          title={otherMode === "timed" ? "На время · 30 с" : "Без таймера"}
                           onFollow={(event) => {
                             if (!access.user) {
                               startLogin("mode_card","colorfle",false,otherMode);
@@ -680,79 +698,51 @@ export default function ColorfleGame() {
                 </div>
               ) : (
                 <>
-                  <div className="shade-round-stage">
-                    <div className="shade-play-area" inert={phase === "reveal"}>
-                      <section
-                        className="shade-board"
-                        aria-label="Сравнение цветов"
-                      >
-                        <Swatch
-                          label="Образец"
-                          color={state.targets[round]}
-                          showHex={false}
-                        />
-                        <Swatch
-                          label="Твой выбор"
-                          color={state.draft}
-                          hint={state.touched ? undefined : "Пока не выбран"}
-                        />
-                      </section>
+                  <div className="shade-play-area">
+                    <section className="shade-board" aria-label="Сравнение цветов">
+                      <Swatch label="Образец" color={state.targets[round]} showHex={phase === "reveal"} />
+                      <Swatch
+                        label={phase === "reveal" ? "Твой ответ" : "Твой выбор"}
+                        color={phase === "reveal" ? answer.choice : state.draft}
+                        waiting={phase === "picking" && !state.touched}
+                        empty={phase === "reveal" && !!answer.noChoice}
+                      />
+                    </section>
+                    <div className="shade-round-stage">
+                      <div inert={phase === "reveal" || (timed && !state.deadline)}>
                       <Palette
                         value={state.draft}
-                        onChange={(color) => {
+                        onChange={(color, control, input) => {
                           if (
                             timed &&
                             (!state.deadline || Date.now() >= state.deadline)
                           )
                             return;
+                          funnel.select(control, input);
                           dispatch({ type: "pick", color });
                           if (timed) {
-                            if (Date.now() - lastChoiceSent.current >= 500)
+                            const now = Date.now();
+                            const left = state.deadline! - now;
+                            const interval = left <= 800 ? 100 : 500;
+                            // Coalesce pointermove events even in the final 140 ms.
+                            const delay = Math.min(interval, Math.max(left - 140, 80)) - (now - lastChoiceSent.current);
+                            if (pendingChoice.current) clearTimeout(pendingChoice.current);
+                            pendingChoice.current = null;
+                            if (delay <= 0) syncChoice();
+                            else pendingChoice.current = setTimeout(() => {
+                              pendingChoice.current = null;
                               syncChoice();
-                            else if (!pendingChoice.current)
-                              pendingChoice.current = setTimeout(
-                                () => {
-                                  pendingChoice.current = null;
-                                  syncChoice();
-                                },
-                                500 - (Date.now() - lastChoiceSent.current),
-                              );
+                            }, delay);
                           }
                         }}
                       />
+                      </div>
+                      {phase === "reveal" && (
+                        <section className="shade-result shade-round-result" ref={result} tabIndex={-1} aria-live="polite">
+                          <ShadeFeedback target={state.targets[round]} answer={answer} />
+                        </section>
+                      )}
                     </div>
-                    {phase === "reveal" && (
-                      <section
-                        className="shade-result shade-round-result"
-                        ref={result}
-                        tabIndex={-1}
-                        aria-live="polite"
-                      >
-                        <div className="shade-round-score">
-                          <p className="eyebrow">РЕЗУЛЬТАТ РАУНДА</p>
-                          <h2>{answer.score} из 100</h2>
-                          {answer.timedOut && (
-                            <p className="shade-timeout">
-                              {answer.noChoice
-                                ? "Время вышло. Цвет не выбран — 0 очков."
-                                : "Время вышло. Засчитан последний выбранный оттенок."}
-                            </p>
-                          )}
-                        </div>
-                        <div
-                          className="shade-board"
-                          role="group"
-                          aria-label="Сравнение цветов"
-                        >
-                          <Swatch label="Образец" color={state.targets[round]} />
-                          <Swatch
-                            label="Твой ответ"
-                            color={answer.choice}
-                            empty={answer.noChoice}
-                          />
-                        </div>
-                      </section>
-                    )}
                   </div>
                   <div className="shade-actions">
                     <button
@@ -764,8 +754,11 @@ export default function ColorfleGame() {
                       }
                       onClick={() => {
                         if (phase === "picking") dispatch({ type: "submit" });
-                        else if (round === ROUND_COUNT - 1) setShowFinal(true);
-                        else dispatch({ type: "next" });
+                        else {
+                          funnel.advance();
+                          if (round === ROUND_COUNT - 1) setShowFinal(true);
+                          else dispatch({ type: "next" });
+                        }
                       }}
                     >
                       {phase === "picking"

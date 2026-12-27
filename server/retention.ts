@@ -6,6 +6,7 @@ import { ROUTE_TARGET as TARGET } from "../src/retentionData";
 import { findDailyGeoRun } from "./geo-daily";
 import { geoDailyDate } from "../src/geoDaily";
 import { retentionReport } from "./retention-report";
+import { suggestedAtFinish } from "./result-targets";
 
 type DB = Pick<PoolClient, "query">;
 type Access = {
@@ -100,7 +101,7 @@ async function allocate(c: PoolClient, id: string, admin?: string) {
   const run = (
     await c.query(
       `
-    SELECT browser_hash,owner_id,game,mode,completed_at
+    SELECT browser_hash,owner_id,game,mode,completed_at,challenge->>'kind' AS kind,challenge->>'key' AS key
     FROM playne_games WHERE id=$1 AND completed_at IS NOT NULL
       AND (challenge->>'comparison') IS DISTINCT FROM 'true'`,
       [id],
@@ -143,6 +144,7 @@ async function allocate(c: PoolClient, id: string, admin?: string) {
     [hash, id, admin ?? null],
   );
   if (!rows.length) return;
+  const suggestion = await suggestedAtFinish(c, run);
   const plan = await c.query(
     "SELECT 1 FROM playne_route_plan WHERE name='route_v1' AND closed_at IS NULL FOR UPDATE",
   );
@@ -155,9 +157,9 @@ async function allocate(c: PoolClient, id: string, admin?: string) {
   if (a + b >= TARGET * 2) return;
   const arm = a === b ? (randomInt(2) ? "A" : "B") : a < b ? "A" : "B";
   await c.query(
-    `INSERT INTO playne_route_test(browser_hash,run_id,arm,day,was_guest,already_done,assigned_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7)`,
-    [hash, id, arm, rows[0].day, !run.owner_id, rows[0].done, rows[0].assigned],
+    `INSERT INTO playne_route_test(browser_hash,run_id,arm,day,was_guest,already_done,assigned_at,suggestion)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [hash, id, arm, rows[0].day, !run.owner_id, rows[0].done, rows[0].assigned, suggestion],
   );
   if (a + b + 1 === TARGET * 2)
     await c.query("UPDATE playne_route_plan SET closed_at=now() WHERE name='route_v1'");

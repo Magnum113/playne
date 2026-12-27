@@ -181,12 +181,6 @@
 .press-replay {
   margin-bottom: 16px;
 }
-.pressure-actions .result-next-game {
-  gap: 0;
-}
-.pressure-actions .result-next-game a {
-  justify-content: center;
-}
 .pressure-actions > .primary,
 .press-replay .email-login .primary {
   width: 100%;

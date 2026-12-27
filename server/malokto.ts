@@ -79,7 +79,8 @@ export function registerMaloktoRoutes(app: FastifyInstance, pool: Pool, deps: {
       }
       await client.query("COMMIT");
       reply.header("Cache-Control", "no-store");
-      return { prompt: task.prompt, category: task.category, deadline: run.challenge.rounds[index] + MALOKTO_ROUND_MS, serverNow };
+      return { questionId: task.id, prompt: task.prompt, category: task.category,
+        deadline: run.challenge.rounds[index] + MALOKTO_ROUND_MS, serverNow };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;

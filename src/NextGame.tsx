@@ -1,9 +1,10 @@
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useState, useRef, type MouseEvent, type ReactNode } from "react";
 import type { GameId } from "./account";
 import { playCatalog } from "./playSuggestions";
-import { resultLinks } from "./resultTargets";
+import { chooseResultTarget, type ResultSource, type ResultTarget } from "./resultTargets";
+import { ResultHistory } from "./ResultHistory";
+import { observeImpression } from "./observeImpression";
 import RouteOffer from "./RouteOffer";
-import { reachGoal, PLAY_GOALS } from "./analytics";
 import {
   hasResultRecommendation,
   resultRecommendations,
@@ -12,8 +13,6 @@ import {
   type ResultOffer,
 } from "./resultRecommendation";
 import "./game-results.css";
-
-const next: Partial<Record<GameId, GameId>> = resultLinks;
 
 export function ResultRecommendationCard({
   offer,
@@ -39,26 +38,15 @@ export function ResultRecommendationCard({
   preview?: boolean;
 }) {
   const card = useRef<HTMLAnchorElement>(null);
-  const { from, fromMode } = offer;
+  const { from, fromMode, target, scoreGroup, signed } = offer;
   useEffect(() => {
     const element = card.current;
-    if (!element || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting || entry.intersectionRatio < 0.5) return;
-        element.dataset.visible = "";
-        if (!preview && runId) {
-          const shown: ResultOffer =
-            fromMode === undefined ? { from } : { from: "colorfle", fromMode };
-          trackRecommendationShown(shown, runId);
-        }
-        observer.disconnect();
-      },
-      { threshold: 0.5 },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [from, fromMode, preview, runId]);
+    if (!element) return;
+    return observeImpression(element, () => {
+      element.dataset.visible = "";
+      if (!preview && runId) trackRecommendationShown(offer, runId);
+    });
+  }, [from, fromMode, target, scoreGroup, signed, preview, runId]);
 
   return (
     <a
@@ -98,11 +86,7 @@ export function ResultRecommendationCard({
   );
 }
 
-function RecommendationArt({
-  game,
-}: {
-  game: (typeof resultRecommendations)[keyof typeof resultRecommendations];
-}) {
+function RecommendationArt({ game }: { game: ResultTarget }) {
   return (
     <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
       {game === "naglaz" && (
@@ -139,6 +123,65 @@ function RecommendationArt({
           />
         </>
       )}
+      {game === "geo" && (
+        <>
+          <path d="M18 32S7 21 7 14a11 11 0 0 1 22 0c0 7-11 18-11 18Z" fill="var(--mint)" />
+          <circle cx="18" cy="14" r="4" fill="var(--panel)" />
+        </>
+      )}
+      {game === "rotate" && (
+        <>
+          <path d="M5 18a13 13 0 1 1 15 13M5 18l-3-6m3 6 6-3" stroke="var(--mint)" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M14 13h5v6h6v5H14Z" fill="var(--purple)" />
+        </>
+      )}
+      {game === "slide" && (
+        <>
+          <rect x="4" y="5" width="17" height="7" rx="2" fill="var(--mint)" />
+          <rect x="4" y="15" width="20" height="7" rx="2" fill="var(--purple)" />
+          <rect x="12" y="25" width="17" height="7" rx="2" fill="var(--mint)" />
+          <path d="m28 15 4 3.5-4 3.5" stroke="var(--purple)" strokeWidth="2" />
+        </>
+      )}
+      {game === "dispatch" && (
+        <>
+          <path d="M6 28V18h24V7m-12 11V7" stroke="var(--purple)" strokeWidth="3" strokeLinejoin="round" />
+          <circle cx="6" cy="28" r="4" fill="var(--mint)" />
+          <circle cx="18" cy="7" r="4" fill="var(--purple)" />
+          <circle cx="30" cy="7" r="4" fill="var(--mint)" />
+        </>
+      )}
+      {game === "malokto" && (
+        <>
+          <path d="M4 23q5-4 9 0t10 0 9 0M4 29q5-4 9 0t10 0 9 0" stroke="var(--mint)" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M13 9a5 5 0 1 1 8 4q-3 1-3 4" stroke="var(--purple)" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="18" cy="21" r="1.5" fill="var(--purple)" />
+        </>
+      )}
+      {game === "flow" && (
+        <>
+          <path d="m15 19-9-5m9 10-10 3m17-11 1-10m1 14 8-2M19 26l4 6" stroke="var(--mint)" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="11" cy="25" r="6" fill="var(--purple)" />
+          <circle cx="18" cy="18" r="4" fill="var(--mint)" />
+          <circle cx="25" cy="11" r="6" fill="var(--purple)" />
+        </>
+      )}
+      {game === "flash" && (
+        <>
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => (
+            <rect key={i} x={5 + 9 * (i % 3)} y={5 + 9 * Math.floor(i / 3)} width="7" height="7" rx="2"
+              opacity={[1, 3, 4, 8].includes(i) ? 1 : .22} fill={i === 4 ? "var(--mint)" : "var(--purple)"} />
+          ))}
+        </>
+      )}
+      {game === "perception" && (
+        <>
+          <circle cx="18" cy="18" r="13" stroke="var(--mint)" strokeWidth="2" />
+          <circle cx="18" cy="18" r="7" stroke="var(--mint)" strokeWidth="2" />
+          <path d="M18 18 29 7" stroke="var(--purple)" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="18" cy="18" r="3" fill="var(--purple)" />
+        </>
+      )}
       {game === "line" && (
         <>
           <path
@@ -157,60 +200,46 @@ function RecommendationArt({
   );
 }
 
-export default function NextGame({
-  game,
-  runId,
-  confirmed = true,
-  preview = false,
-  compact = false,
-}: {
+type NextProps = {
   game: GameId;
   runId?: string;
   confirmed?: boolean;
   preview?: boolean;
   compact?: boolean;
-}) {
-  if (hasResultRecommendation(game)) {
-    const id = resultRecommendations[game];
-    const item = playCatalog[id];
-    return (
-      <aside className="result-recommendation" aria-label="Следующая игра">
-        <ResultRecommendationCard
-          offer={{ from: game }}
-          runId={runId}
-          href={item.path}
-          variant={id}
-          label="Следующая игра"
-          title={item.name}
-          hint={compact ? undefined : item.hint}
-          art={<RecommendationArt game={id} />}
-          preview={preview}
-        />
-        {!preview && confirmed && <RouteOffer runId={runId} />}
-      </aside>
-    );
-  }
+  scoreGroup?: "zero" | "positive";
+};
 
-  const id = next[game];
-  if (!id) return null;
-  const item = playCatalog[id];
+export default function NextGame(props: NextProps) {
+  if (!hasResultRecommendation(props.game)) return null;
+  return <Suggestion key={props.game + ":" + props.runId} {...props} game={props.game} />;
+}
+
+function Suggestion({
+  game, runId, confirmed = true, preview = false, compact = false, scoreGroup,
+}: NextProps & { game: ResultSource }) {
+  const history = useContext(ResultHistory);
+  // Do not swap an already visible card during a save, auth refresh or retry.
+  const [offer] = useState<ResultOffer | null>(() => {
+    const target = preview ? resultRecommendations[game] : chooseResultTarget(game, history.completed, history.signed);
+    return target ? { from: game, target, scoreGroup, signed: history.signed } : null;
+  });
+  const route = !preview && confirmed && <RouteOffer runId={runId} />;
+  if (!offer?.target) return route || null;
+  const item = playCatalog[offer.target];
   return (
-    <aside className="result-next-game" aria-label="Следующая игра">
-      <span>{item.hint}</span>
-      <a
+    <aside className="result-recommendation" aria-label="Следующая игра">
+      <ResultRecommendationCard
+        offer={offer}
+        runId={runId}
         href={item.path}
-        onClick={() =>
-          !preview &&
-          reachGoal(PLAY_GOALS.nextGame, {
-            source: "result",
-            from_game: game,
-            game: id,
-          })
-        }
-      >
-        Попробовать «{item.name}» →
-      </a>
-      {!preview && confirmed && <RouteOffer runId={runId} />}
+        variant={offer.target}
+        label="Следующая игра"
+        title={item.name}
+        hint={compact ? undefined : item.hint}
+        art={<RecommendationArt game={offer.target} />}
+        preview={preview}
+      />
+      {route}
     </aside>
   );
 }

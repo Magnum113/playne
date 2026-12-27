@@ -107,6 +107,22 @@ const db = process.env.TEST_DATABASE_URL;
     await main?.end();
   });
 
+  it("freezes the personalised card independently of route assignment, login and later results", async () => {
+    const first = await finish("p");
+    await pool.query("INSERT INTO playne_guest_trials(browser_hash,game,run_id) VALUES($1,'naglaz',$2)", [hash("p"), first]);
+    expect((await get("/api/me", guest("p"))).json().completedGames).toEqual(["naglaz"]);
+    expect((await get("/api/me", guest("q"))).json().completedGames).toEqual([]);
+    const id = await finish("p", { game: "pressure" });
+    await finish("p", { game: "colorfle" });
+    await finish("q", { owner: player, game: "circle" });
+    expect((await get("/api/me", auth("b"))).json().completedGames).toEqual(["circle"]);
+    const other = await finish("q", { owner: player, game: "pressure" });
+    const { rows } = await pool.query("SELECT run_id,suggestion FROM playne_route_test WHERE run_id=ANY($1)", [[id,other]]);
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({ run_id: id, suggestion: "colorfle" });
+    expect(rows).toContainEqual({ run_id: other, suggestion: "naglaz" });
+  });
+
   it("uses only the first safe channel and page, including across login and return", async () => {
     expect((await get("/api/me", guest("x"), "search.naglaz.compact")).statusCode).toBe(200);
     await get("/api/me", guest("x"), "paid.colorfle.wide");

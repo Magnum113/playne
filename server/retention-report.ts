@@ -1,6 +1,11 @@
 import type { Pool } from "pg";
-import { resultLinks, resultRecommendations } from "../src/resultTargets";
 import type { ArmRow, EntryRow, RetentionData, TestSnapshot } from "../src/retentionData";
+
+// Keep the original links for assignments that predate personalised cards.
+const legacyTargets = {
+  perception: "naglaz", geo: "naglaz", naglaz: "colorfle", colorfle: "circle",
+  circle: "pressure", flow: "line", pressure: "line", malokto: "perception", line: "flash",
+};
 
 // Never split the primary test by post-assignment actions. Restrict source
 // filters to the independent acquisition report below.
@@ -13,7 +18,7 @@ async function testSnapshot(pool: Pool, admin: string): Promise<TestSnapshot> {
   const { rows: arms } = await pool.query<ArmRow>(
     `
     WITH members AS (
-      SELECT t.*, g.owner_id, t.assigned_at AS second_at, $2::jsonb->>g.game AS suggested,
+      SELECT t.*, g.owner_id, t.assigned_at AS second_at, nullif(coalesce(t.suggestion,$2::jsonb->>g.game),'none') AS suggested,
         (t.day+1)::timestamp AT TIME ZONE 'Europe/Moscow' AS tomorrow,
         (t.day+2)::timestamp AT TIME ZONE 'Europe/Moscow' AS day_two,
         (t.day+8)::timestamp AT TIME ZONE 'Europe/Moscow' AS end_at
@@ -61,7 +66,7 @@ async function testSnapshot(pool: Pool, admin: string): Promise<TestSnapshot> {
       count(*) FILTER(WHERE mature AND back_at<day_two)::int next_day
     FROM (VALUES ('A'),('B')) arms(arm) LEFT JOIN outcome o ON o.arm=arms.arm
     GROUP BY arms.arm ORDER BY arms.arm`,
-    [admin, { ...resultRecommendations, ...resultLinks }],
+    [admin, legacyTargets],
   );
   return {
     started: plan.started_at.toISOString(),

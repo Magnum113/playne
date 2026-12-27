@@ -1,8 +1,11 @@
 import { MALOKTO_ROUNDS, MALOKTO_ROUND_MS, type MaloktoAnswer } from "../src/malokto";
 import { UNKNOWN_MALOKTO_ANSWER } from "../src/malokto";
 import { winterQuestions } from "./malokto-winter";
+import { maloktoDifficulty } from "./malokto-difficulty";
+import { acceptableSpellings } from "./malokto-spellings";
 
 export const MALOKTO_BANK_START = "2026-11-23";
+export const MALOKTO_WARMUP_START = "2026-12-28";
 const DAY_MS = 86_400_000;
 
 type Section = {
@@ -257,7 +260,8 @@ export const MALOKTO_PACKS: RareQuestion[][] = Array.from({ length: PACK_COUNT }
     const scores = populated.length === 1 ? [70] : populated.length === 2 ? [45, 100] : populated.length === 3 ? [25, 70, 100] : POINTS;
     const answers = populated.flatMap((band, tier) => band.split(",").map(entry => {
       const [name, ...aliases] = entry.split("/").map(item => item.trim());
-      return { name, aliases: [...new Set(aliases)], score: scores[tier] };
+      const answer = { name, aliases, score: scores[tier] };
+      return { ...answer, aliases: acceptableSpellings(`mk-${dayIndex + 1}-${sectionIndex + 1}`, answer) };
     }));
     return { id: `mk-${dayIndex + 1}-${sectionIndex + 1}`, category, prompt, answers };
   }),
@@ -273,13 +277,16 @@ export function maloktoPack(day: string, firstDay: string): RareQuestion[] | und
     MALOKTO_PACKS[(index + cycle * topic) % PACK_COUNT][topic],
   );
   if (content?.length !== MALOKTO_ROUNDS) return;
-  // Rotate the order of topics to keep the first question varied.
+  // Keep the rotating order for tied questions. Never mutate the bank or
+  // reorder a persisted pack. All players get the same questions and points.
   const offset = index % MALOKTO_ROUNDS;
-  return [...content.slice(offset), ...content.slice(0, offset)];
+  const rotated = [...content.slice(offset), ...content.slice(0, offset)];
+  return day < MALOKTO_WARMUP_START ? rotated : rotated.sort((a, b) => maloktoDifficulty(a.id) - maloktoDifficulty(b.id));
 }
 
 export function normalizeRareAnswer(value: string) {
-  const normalized = value.normalize("NFKC").toLowerCase().trim();
+  const normalized = value.normalize("NFKC").toLowerCase().trim()
+    .replace(/^(?:«(.+)»|"(.+)"|“(.+)”)$/u, "$1$2$3").trim();
   if ([...normalized].length === 1) return normalized;
   return normalized.replaceAll("ё", "е").replace(/[’'ʼ.]/g, "")
     .replace(/[\s\p{Pd}]+/gu, " ").trim();

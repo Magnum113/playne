@@ -12,8 +12,16 @@
 .malokto-clock.is-reading { color: var(--purple); }
 .malokto-clock.is-low { color: var(--danger); }
 .malokto-timer { display: block; width: 100%; height: 5px; margin-top: 12px; accent-color: var(--mint); }
-.malokto-task h2 { margin: 24px 0; font-size: clamp(23px, 4vw, 38px); line-height: 1.2; text-wrap: pretty; }
-.malokto-task label { display: block; color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+.malokto-task h2 {
+  margin: 20px 0;
+  font-size: clamp(23px, 2.45vw, 32px);
+  line-height: 1.2;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.malokto-input-heading { font-size: 14px; line-height: 1.4; margin-bottom: 8px; color: var(--muted); }
+.malokto-input-heading [role="status"] { color: var(--danger); }
 .malokto-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
 .malokto-input-row input {
   min-width: 0;
@@ -381,7 +389,7 @@
 
 .malokto-play .perception-progress {
   justify-self: end;
-  width: min(100%, 475px);
+  width: min(48%, 550px);
   margin: 0;
   padding: 7px 14px;
   border: 1px solid #d1edeb4d;
@@ -418,6 +426,18 @@
 
 .malokto-stage-content > .malokto-task { padding: clamp(20px, 3vw, 35px); }
 
+@media (min-width: 801px) {
+  .perception-play.malokto-play { row-gap: 16px; }
+}
+@media (min-width: 801px) and (max-height: 720px) {
+  .malokto-stage-content > .malokto-task { padding: 22px; }
+  .malokto-task h2 { font-size: clamp(21px, 2.25vw, 28px); margin-block: 16px; }
+}
+@media (min-width: 801px) and (max-width: 980px) {
+  .malokto-input-row .primary { padding-inline: 14px; }
+  .malokto-input-row .primary > span { display: none; }
+  .malokto-input-row input { font-size: 16px; padding-inline: 10px; }
+}
 .malokto-stage-content > .malokto-error {
   padding: 10px 14px;
   border-radius: var(--radius-control);
@@ -463,4 +483,15 @@
 @media (max-width: 800px) and (max-height: 720px) {
   .malokto-stage-content { margin-top: 154px; }
   .malokto-scene--play .malokto-depth { inset-block-start: 123px; min-height: 105px; }
+}
+@media (max-width: 520px) and (max-height: 700px) {
+  .malokto-stage-content > .malokto-task { padding: 14px; }
+  .malokto-stage-content .malokto-task h2 {
+    font-size: clamp(18px, 5.6vw, 22px);
+    margin-block: 12px;
+  }
+  .malokto-task .malokto-input-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .malokto-input-row input { font-size: 16px; padding-inline: 10px; }
+  .malokto-input-row .primary { padding-inline: 14px; }
+  .malokto-input-row .primary > span { display: none; }
 }

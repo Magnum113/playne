@@ -11,6 +11,7 @@ export function SaveResult({
   guestAction,
   hideShare = false,
   hideRecommendation = false,
+  scoreGroup,
   compact = false,
   day,
   children,
@@ -20,6 +21,7 @@ export function SaveResult({
   guestAction?: ReactNode;
   hideShare?: boolean;
   hideRecommendation?: boolean;
+  scoreGroup?: "zero" | "positive";
   compact?: boolean;
   day?: string;
   children?: ReactNode;
@@ -54,14 +56,13 @@ export function SaveResult({
       ) : (
         <Status run={run} game={game} day={day} compact={compact} />
       )}
-      {children}
       {!hideRecommendation && card && (
-        <NextGame game={game} runId={run.state.id} compact={compact} confirmed={complete} />
+        <NextGame game={game} runId={run.state.id} compact={compact} confirmed={complete} scoreGroup={scoreGroup} />
       )}
+      {children}
       {complete && !hideShare && game !== "perception" && (
         <ShareResult runId={run.state.id} />
       )}
-      {!hideRecommendation && complete && !card && <NextGame game={game} runId={run.state.id} />}
     </>
   );
 }

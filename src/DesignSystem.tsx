@@ -1,4 +1,5 @@
 import NextGame from "./NextGame";
+import { ShadeFeedback } from "./ShadeFeedback";
 import { RouteCard } from "./RouteOffer";
 import { EmailConsent } from "./EmailPreferences";
 import { AccountBests } from "./AccountBests";
@@ -890,6 +891,7 @@ function PressureDemo() {
 function ShadeDemo() {
   const [value, setValue] = useState<HSV>({ h: 172, s: 62, v: 78 });
   const [empty, setEmpty] = useState(false);
+  const [checked, setChecked] = useState(false);
   const target: HSV = { h: 165, s: 65, v: 82 };
   return (
     <>
@@ -909,17 +911,31 @@ function ShadeDemo() {
       >
         {empty ? "Вернуть выбранный цвет" : "Показать отсутствие ответа"}
       </button>
-      <Palette
-        value={value}
-        onChange={(next) => {
-          setValue(next);
-          setEmpty(false);
-        }}
-        headingLevel={4}
-      />
+      <div className="shade-round-stage">
+        <div inert={checked}>
+          <Palette
+            value={value}
+            onChange={(next) => {
+              setValue(next);
+              setEmpty(false);
+            }}
+            headingLevel={4}
+          />
+        </div>
+        {checked && (
+          <section className="shade-result shade-round-result" aria-live="polite">
+            <ShadeFeedback target={target} answer={{
+              choice: value, score: empty ? 0 : shadeScore(value, target), noChoice: empty, timedOut: empty,
+            }} />
+          </section>
+        )}
+      </div>
+      <div className="shade-actions">
+        <button className="primary" onClick={() => setChecked(v => !v)}>{checked ? "К палитре" : "Проверить"}</button>
+      </div>
       <p className="ds-note">
-        Текущий цвет: {hsvToHex(value).toUpperCase()}. Палитра та же, что в
-        игре.
+        {empty ? "Время вышло без ответа." : `Выбран цвет ${hsvToHex(value).toUpperCase()}.`}
+        {" "}При проверке образцы и кнопка сохраняют положение. На шкалах образец отмечен чертой, ответ кружком.
       </p>
     </>
   );
@@ -1257,8 +1273,9 @@ function Results() {
           <p>Все пять раундов пройдены.</p>
           <div className="shade-round-scores">
             {[88, 94, 89, 83, 84].map((n, i) => (
-              <span key={i}>
-                {i + 1}: {n}
+              <span key={i} aria-label={`Раунд ${i + 1}, ${n} из 100`}>
+                <i style={{ backgroundColor: hsvToHex({ h: i * 57 + 45, s: 57, v: 86 }) }} />
+                {n}
               </span>
             ))}
           </div>
@@ -2221,8 +2238,12 @@ export default function DesignSystem() {
               <div className="ds-grid">
                 <Sample title="После партии" source="ResultStatus · NextGame">
                   <ResultStatus state="saved" ranking="/leaderboard/" />
-                  <NextGame game="geo" preview />
-                  <NextGame game="naglaz" preview />
+                  <NextGame game="pressure" preview />
+                  <p className="ds-note">
+                    Одна карточка под главным действием. После «Жми» сначала предлагаем «На глаз».
+                    Если эту игру уже прошли, выбираем следующую из доступных.
+                    В «Рое» показываем карточку после каждых 12 уровней и задания дня.
+                  </p>
                 </Sample>
                 <Sample title="Приглашение в маршрут" source="RouteCard">
                   <p className="ds-note">

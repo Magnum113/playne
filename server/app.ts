@@ -17,6 +17,7 @@ import { registerLoginReport, loginEvents } from "./login-diagnostics";
 import { registerPressureResults } from "./pressure-results";
 import { entrySeen, entryLogin, registerFinish, registerRetention, registerRouteStart } from "./retention";
 import { maintainRetention } from "./retention-report";
+import { accountGames, completedTrials, trialsSql } from "./result-targets";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { GEO_DAILY_LEADERBOARD_SQL, LEADERBOARD_SQL } from "./leaderboard";
@@ -339,12 +340,13 @@ export async function buildApp(
       ? receipt?.origin : undefined;
     if (req.cookies.playne_email_signup)
       reply.clearCookie("playne_email_signup", { path: "/api/me" });
-    const trials = await pool.query(
-      "SELECT t.game,t.run_id AS id,t.consumed_at,g.mode,g.score_units,g.completed_at,g.published_at,g.owner_id FROM playne_guest_trials t LEFT JOIN playne_games g ON g.id=t.run_id WHERE t.browser_hash=$1",
-      [b],
-    );
+    const [trials, completed] = await Promise.all([
+      pool.query(trialsSql, [b]),
+      signed ? accountGames(pool, signed.id) : null,
+    ]);
     return {
       user: signed,
+      completedGames: completed ?? completedTrials(trials.rows),
       ...(req.headers["x-playne-login"] === "return" && signed
         ? { loginReceipt: await login.confirm(hash(req.cookies.playne_session!)) } : {}),
       ...(emailSignup ? { emailSignup } : {}),

@@ -108,10 +108,6 @@
   }
 }
 
-.result-next-game { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 20px; font-size: 14px; }
-.result-next-game > span { color: var(--muted); }
-.result-next-game a { min-height: 44px; display: flex; align-items: center; }
-
 .result-recommendation {
   margin-block: var(--space-4);
 }
@@ -132,8 +128,23 @@
   text-decoration: none;
 }
 
-.result-next-card--colorfle {
+.result-next-card--colorfle,
+.result-next-card--perception {
   --result-next-tint: var(--purple-tint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .result-next-card--naglaz[data-visible] rect {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: result-compare 760ms var(--ease-out, ease-out) both;
+  }
+  .result-next-card--naglaz[data-visible] rect + rect { animation-delay: 130ms; }
+}
+@keyframes result-compare {
+  from { transform: scaleY(.5); }
+  60% { transform: scaleY(1.12); }
+  to { transform: scaleY(1); }
 }
 
 .result-next-art {

@@ -77,7 +77,8 @@ const origin = "https://malokto.test";
       for (const [index, task] of pack.entries()) {
         const url = `/api/games/${run.id}/malokto/start`;
         const shown = (await post(url, { index }, guest)).json();
-        expect(Object.keys(shown).sort()).toEqual(["category", "deadline", "prompt", "serverNow"]);
+        expect(Object.keys(shown).sort()).toEqual(["category", "deadline", "prompt", "questionId", "serverNow"]);
+        expect(shown.questionId).toBe(task.id);
         expect(shown.prompt).toBe(task.prompt);
         expect(shown.deadline).toBe(current + MALOKTO_READ_MS + MALOKTO_ROUND_MS);
         const answerUrl = `/api/games/${run.id}/answers`;

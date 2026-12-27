@@ -15,7 +15,8 @@ import MaloktoDescent, { maloktoDepth } from "./MaloktoDescent";
 import { MALOKTO_MAX, MALOKTO_ROUNDS, MALOKTO_ROUND_MS, UNKNOWN_MALOKTO_ANSWER, maloktoBoardUrl, maloktoTiers, maloktoTime, type MaloktoAnswer, type MaloktoQuestion, type MaloktoReview } from "./malokto";
 import { geoDailyLabel } from "./geoDaily";
 import { PLAY_PROGRESS_UPDATED } from "./playProgress";
-import { MALOKTO_GOALS, reachGoal, reachGoalOnce } from "./analytics";
+import { bindRecommendationRun, trackRecommendationCompletion } from "./resultRecommendation";
+import { MALOKTO_GOALS, reachGoal, reachGoalOnce, type MetrikaParams } from "./analytics";
 import "./malokto.css";
 
 type Run = {
@@ -32,13 +33,20 @@ type AnswerResponse = { answer: MaloktoAnswer; completed: boolean; published: bo
 type Phase = "welcome" | "ready" | "question" | "reveal" | "result";
 const labelTier = (score: number) => maloktoTiers[score as keyof typeof maloktoTiers];
 const readableError = (error: unknown) => error instanceof Error ? error.message : "Попробуй ещё раз.";
-function problem(error: unknown, stage: "start" | "question" | "answer" | "review" | "daily", round?: number) {
+function questionParams(question?: MaloktoQuestion): MetrikaParams {
+  if (!question) return {};
+  return {
+    question_id: question.questionId ?? "unknown", category: question.category,
+    input_type: question.category === "Числа" ? "number" : "text",
+  };
+}
+function problem(error: unknown, stage: "start" | "question" | "answer" | "review" | "daily", round?: number, extra?: MetrikaParams) {
   const reason = error instanceof ApiError
     ? error.message === UNKNOWN_MALOKTO_ANSWER ? "dictionary"
       : error.status === 409 ? "conflict" : error.status === 429 ? "limited"
       : error.status >= 500 ? "server" : "validation"
     : "network";
-  reachGoal(MALOKTO_GOALS.problem, { game: "malokto", mode: "daily", stage, reason, ...(round ? {round} : {}) });
+  reachGoal(MALOKTO_GOALS.problem, { game: "malokto", mode: "daily", stage, reason, ...(round ? { round } : {}), ...extra });
 }
 
 export default function MaloktoGame() {
@@ -58,6 +66,7 @@ export default function MaloktoGame() {
   const [token] = useState(readChallengeToken);
   const pending = useRef(false);
   const timeoutAttempted = useRef(false);
+  const dictionaryMisses = useRef(0);
   const formInput = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const rules = useRef<HTMLDialogElement>(null);
@@ -110,30 +119,26 @@ export default function MaloktoGame() {
 
   useEffect(() => {
     if (phase !== "question") return;
-    if (reading) {
+    if (!window.matchMedia("(pointer: fine)").matches) {
       heading.current?.focus({ preventScroll: true });
       return;
     }
-    if (
-      window.matchMedia("(pointer: fine)").matches &&
-      (document.activeElement === heading.current || document.activeElement === document.body)
-    ) {
-      formInput.current?.focus({ preventScroll: true });
-    }
-  }, [phase, reading]);
+    formInput.current?.focus({ preventScroll: true });
+  }, [phase]);
 
   async function openQuestion(currentRun: Run, roundIndex: number) {
     const data = await api<MaloktoQuestion>(`/games/${currentRun.id}/malokto/start`, "POST", { index: roundIndex });
     const duration = Math.max(0, data.deadline - data.serverNow);
     deadline.current = performance.now() + duration;
     timeoutAttempted.current = false;
+    dictionaryMisses.current = 0;
     setRemaining(duration);
     setQuestion(data);
     setValue("");
     setPhase("question");
     const p = { game: "malokto", mode: "daily", day: currentRun.challenge.day, signed_in: !!access.user };
     reachGoalOnce(MALOKTO_GOALS.roundStart, currentRun.id + ":" + roundIndex, {
-      ...p, round: roundIndex + 1, category: data.category,
+      ...p, round: roundIndex + 1, ...questionParams(data),
     });
   }
 
@@ -149,6 +154,7 @@ export default function MaloktoGame() {
       if (data.completed) {
         setPhase("result");
       } else {
+        bindRecommendationRun("malokto", data.id, "daily");
         reachGoalOnce(MALOKTO_GOALS.gameStart, data.id, {
           game: "malokto", mode: "daily", day: data.challenge.day, signed_in: !!access.user,
           resumed: data.answers.length > 0 || !!daily?.attempt,
@@ -196,16 +202,29 @@ export default function MaloktoGame() {
       const p = { game: "malokto", mode: "daily", day: run.challenge.day, signed_in: !!access.user };
       reachGoalOnce(MALOKTO_GOALS.roundComplete, run.id + ":" + index, {
         ...p, round: index + 1, score: data.answer.score, timed_out: data.answer.name === null,
-        category: question?.category ?? "unknown",
+        ...questionParams(question), dictionary_misses: dictionaryMisses.current,
+        recovered: dictionaryMisses.current > 0 && data.answer.name !== null,
+        seconds: Math.round(data.answer.elapsedMs / 1000),
       });
-      if (data.completed) reachGoalOnce(MALOKTO_GOALS.gameComplete, run.id, { ...p, score: data.score ?? 0 });
-      if (data.completed) window.dispatchEvent(new Event(PLAY_PROGRESS_UPDATED));
+      if (data.completed) {
+        reachGoalOnce(MALOKTO_GOALS.gameComplete, run.id, { ...p, score: data.score ?? 0 });
+        trackRecommendationCompletion("malokto", run.id, "daily");
+        window.dispatchEvent(new Event(PLAY_PROGRESS_UPDATED));
+      }
     } catch (e) {
-      problem(e, "answer", index + 1);
+      if (e instanceof ApiError && e.message === UNKNOWN_MALOKTO_ANSWER) {
+        dictionaryMisses.current++;
+        if (formInput.current?.value.trim() === answer) {
+          formInput.current.focus({ preventScroll: true });
+          formInput.current.select();
+        }
+      }
+      problem(e, "answer", index + 1, { ...questionParams(question),
+        dictionary_misses: dictionaryMisses.current, signed_in: !!access.user });
       timeoutAttempted.current = answer === null;
       setError(readableError(e));
     } finally { pending.current = false; setBusy(false); }
-  }, [run, index, access.user, question?.category]);
+  }, [run, index, access.user, question]);
 
   useEffect(() => {
     if (phase !== "question") return;
@@ -230,6 +249,7 @@ export default function MaloktoGame() {
   const score = run?.answers.reduce((sum, answer) => sum + answer.score, 0) ?? 0;
   const elapsed = run?.answers.reduce((sum, answer) => sum + answer.elapsedMs, 0) ?? 0;
   const expiredRound = remaining === 0;
+  const dictionaryError = error === UNKNOWN_MALOKTO_ANSWER && !expiredRound;
   const inDescent = phase === "ready" || phase === "question" || phase === "reveal";
   const comparison = review?.beaten
     ? `Больше очков, чем у ${review.beaten}% участников дня`
@@ -287,15 +307,24 @@ export default function MaloktoGame() {
                 </span>
             </div>
             <progress className="malokto-timer" max={MALOKTO_ROUND_MS} value={Math.min(remaining, MALOKTO_ROUND_MS)} aria-label="Оставшееся время" />
-            <h2 ref={heading} tabIndex={-1}>{question.prompt}</h2>
+            <h2 id="malokto-prompt" ref={heading} tabIndex={-1}>{question.prompt}</h2>
             <form onSubmit={send}>
-              <label htmlFor="malokto-answer">Твой ответ</label>
+              <div className="malokto-input-heading">
+                <label htmlFor="malokto-answer" className={dictionaryError ? "sr-only" : undefined}>Твой ответ</label>
+                <span id="malokto-retry" role="status">{dictionaryError ? "Нет в списке. Попробуй ещё." : ""}</span>
+              </div>
               <div className="malokto-input-row">
-                <input id="malokto-answer" ref={formInput} value={value} onChange={event => setValue(event.target.value)}
-                  name="answer" autoComplete="off" spellCheck={false} maxLength={100} disabled={reading} readOnly={expiredRound} enterKeyHint="send" />
+                <input id="malokto-answer" ref={formInput} value={value} className="ym-hide-content ym-disable-keys"
+                  aria-describedby={dictionaryError ? "malokto-prompt malokto-retry" : error ? "malokto-feedback" : "malokto-prompt"}
+                  aria-invalid={dictionaryError}
+                  onChange={event => { setValue(event.target.value); if (error) setError(""); }}
+                  inputMode={question.category === "Числа" ? "numeric" : "text"}
+                  placeholder={question.category === "Числа" ? "Введи число" : "Один вариант"}
+                  name="answer" autoComplete="off" spellCheck={false} maxLength={100} readOnly={expiredRound} enterKeyHint="send" />
                 <button className="primary" disabled={busy || reading || expiredRound || !value.trim()}>Ответить <span aria-hidden="true">→</span></button>
               </div>
             </form>
+            {error && !dictionaryError && <p id="malokto-feedback" className="malokto-error" role="status">{error}</p>}
             {expiredRound && <p role="status">Время вышло.</p>}
             {expiredRound && error && <button className="text-button" onClick={() => void submit(null)} disabled={busy}>Повторить отправку</button>}
           </div>}
@@ -307,7 +336,7 @@ export default function MaloktoGame() {
               {run?.completed ? "Итог дня" : "Следующий вопрос"} <span aria-hidden="true">→</span>
             </button>
           </div>}
-          {error && <p className="malokto-error" role="status">{error}</p>}
+          {error && phase !== "question" && <p className="malokto-error" role="status">{error}</p>}
         </div>
       </section>}
       {phase === "result" && run && <GameResultLayout game="malokto" mode="daily" day={day} refreshKey={String(run.published)}>

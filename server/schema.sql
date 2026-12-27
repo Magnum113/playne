@@ -303,4 +303,6 @@ CREATE TABLE IF NOT EXISTS playne_route_test (
  CHECK (arm='B' OR (viewed_at IS NULL AND clicked_at IS NULL))
 );
 CREATE INDEX IF NOT EXISTS playne_route_test_day ON playne_route_test(day);
+-- NULL means an assignment from before cards became personalised.
+ALTER TABLE playne_route_test ADD COLUMN IF NOT EXISTS suggestion text;
 COMMIT;

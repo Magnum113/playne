@@ -7,6 +7,7 @@ import {
 } from "./rankedQueue";
 import { loginMessages, loginStatus, loginProblem, loginHref, reportBrowserBack, reportLogin, reportReturn, startLogin, type LoginIssue } from "./loginAnalytics";
 import { YandexLogin } from "./EmailPreferences";
+import { ResultHistory } from "./ResultHistory";
 import { trackEmailSignup } from "./emailSignupAnalytics";
 import { entryHeaders } from "./entrySource";
 import { rememberPersonalRecord } from "./recordCelebrationState";
@@ -174,6 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true);
   const [trials, setTrials] = useState<Partial<Record<GameId, GuestTrial>>>({});
+  const [completedGames, setCompletedGames] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [emailSignupAvailable, setEmailSignupAvailable] = useState(false);
   const verified = useRef(false);
@@ -215,6 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(data.user);
       setEmailSignupAvailable(!!data.emailSignupAvailable);
       setTrials(data.trials ?? {});
+      setCompletedGames(data.completedGames ?? []);
       const saved = new URLSearchParams(window.location.search).get("saved");
       setGuestResult(!data.user && !!saved && Object.values<GuestTrial>(data.trials ?? {})
         .some(trial => trial.completed && trial.id === saved));
@@ -315,7 +318,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           <button type="button" aria-label="Закрыть сообщение о входе" onClick={() => setNotice(null)}>×</button>
         </div>
       )}
-      {children}
+      <ResultHistory.Provider value={{ completed: completedGames, signed: !!user }}>
+        {children}
+      </ResultHistory.Provider>
     </AuthContext.Provider>
   );
 }
