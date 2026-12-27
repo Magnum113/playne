@@ -1,9 +1,12 @@
 import { Prix } from './race.js';
 import { HZ, types, settings, leaderboardKey, clamp, mix, angle } from './spec.js';
 
-// Version is part of every championship key. The server verifies the same
-// quantised 60 Hz steering and pedal commands as the local simulation.
-export const GP_VERSION = 1;
+// v2 inputs reserve one tick command for Straight Mode and one for the
+// non-reversing brake. Completed v1 runs still contain compatible poses.
+export const GP_VERSION = 2;
+export const BOARD_VERSION = 1;
+const RUN_SHIFT = 22;
+const LONGEST_RUN = (1 << (32 - RUN_SHIFT)) - 1;
 export const TIMEOUT = 10800;
 // A fresh input on every tick of a full three-hour race is a valid tape.
 // Keep the body on the wire smaller than the reverse proxy's request limit.
@@ -11,7 +14,7 @@ export const MAX_BYTES = HZ * TIMEOUT * 4;
 export const MAX_WIRE_BYTES = 720000;
 export const STRIDE = 12,
   SAMPLE = 6;
-export const boardKey = (c) => GP_VERSION + '-' + leaderboardKey(settings(c));
+export const boardKey = (c) => BOARD_VERSION + '-' + leaderboardKey(settings(c));
 const bytesToString = (bytes) => {
   if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
   let binary = '';
@@ -34,11 +37,13 @@ export function encode(cmd) {
   return (
     steer |
     (power << 6) |
-    (+!!cmd.brake << 12) |
+    (+!!(cmd.brake || cmd.holdBrake) << 12) |
     (+!!cmd.hand << 13) |
     ((cmd.shift === 1 ? 1 : cmd.shift === -1 ? 2 : 0) << 14) |
     (+!!cmd.recover << 16) |
-    (pit << 17)
+    (pit << 17) |
+    (+!!cmd.drs << 20) |
+    (+!!cmd.holdBrake << 21)
   );
 }
 function decode(n) {
@@ -49,6 +54,8 @@ function decode(n) {
     gas: ((n >> 6) & 63) / 63,
     brake: !!(n & 4096),
     hand: !!(n & 8192),
+    drs: !!(n & (1 << 20)),
+    holdBrake: !!(n & (1 << 21)),
     shift: shift === 2 ? -1 : shift,
     recover: !!(n & 65536),
     pit: pit === 0 ? undefined : pit === 6 ? null : types[pit - 1],
@@ -68,13 +75,13 @@ export function tape() {
   return {
     add(raw) {
       const code = encode(raw);
-      if (code !== last || span === 4095) {
+      if (code !== last || span === LONGEST_RUN) {
         if (records.length < MAX_BYTES / 4 + 1) records.push(0);
         span = 0;
         last = code;
         command = decode(code);
       }
-      records[records.length - 1] = last | (++span << 20);
+      records[records.length - 1] = last | (++span << RUN_SHIFT);
       return command;
     },
     pack() {
@@ -103,19 +110,27 @@ export function inspectRecording(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let j = 0; j < view.byteLength; j += 4) {
     const value = view.getUint32(j, true);
-    const count = value >>> 20;
+    const count = value >>> RUN_SHIFT;
     if (!count || (value & 63) === 63 || (value & 49152) === 49152 || ((value >> 17) & 7) === 7) return 0;
+    if (value & (1 << 21) && !(value & 4096)) return 0;
     frames += count;
     if (frames > HZ * TIMEOUT) return 0;
   }
   return frames;
 }
+// Speeds in cm/s occupy -800..10500. The disjoint upper range stores
+// wing position in the existing 12-byte pose, including for shared ghosts.
+const WING_FLAG = 16384;
+const open = (speed) => speed >= WING_FLAG;
+const front = (speed) => Math.abs(speed) >= WING_FLAG;
+const velocity = (speed) => (front(speed) ? Math.abs(speed) - WING_FLAG : speed);
 function frame(view, index, c) {
   const i = index * STRIDE;
   view.setInt32(i, Math.round(c.s * 100), true);
   view.setInt16(i + 4, Math.round(c.d * 1000), true);
   view.setInt16(i + 6, Math.round(c.yaw * 5000), true);
-  view.setInt16(i + 8, Math.round(c.v * 100), true);
+  const v = Math.round(c.v * 100);
+  view.setInt16(i + 8, c.aero >= 0.5 ? v + WING_FLAG : c.flap >= 0.5 ? -v - WING_FLAG : v, true);
   view.setUint8(i + 10, c.gear | (types.indexOf(c.tyre) << 4) | (c.pitting ? 128 : 0));
   view.setInt8(i + 11, Math.round(c.steerAngle * 250));
 }
@@ -130,7 +145,7 @@ export async function verifyRecording(cfg, bytes, rivals = [], yieldTask) {
   for (let i = 0; i < bytes.length; i += 4) {
     const code = record.getUint32(i, true);
     const input = decode(code);
-    for (let j = code >>> 20; j > 0; j--) {
+    for (let j = code >>> RUN_SHIFT; j > 0; j--) {
       if (r.done) return null;
       r.step(input);
       if (r.tick % SAMPLE === 0 || r.done) frame(result, Math.ceil(r.tick / SAMPLE), r.me);
@@ -163,11 +178,15 @@ export function recordedCar(run) {
     const field = (i, step) => mix(data.getInt16(p + i, true), data.getInt16(q + i, true), k) / step;
     const heading = data.getInt16(p + 6, true) / 5000;
     const packed = data.getUint8(p + 10);
+    const v0 = data.getInt16(p + 8, true);
+    const v1 = data.getInt16(q + 8, true);
     return {
       s: mix(data.getInt32(p, true), data.getInt32(q, true), k) / 100,
       d: field(4, 1000),
       yaw: heading + angle(data.getInt16(q + 6, true) / 5000 - heading) * k,
-      v: field(8, 100),
+      v: mix(velocity(v0), velocity(v1), k) / 100,
+      aero: mix(+open(v0), +open(v1), k),
+      flap: mix(+front(v0), +front(v1), k),
       gear: packed & 15,
       tyre: types[(packed >> 4) & 7],
       inPit: !!(packed & 128),

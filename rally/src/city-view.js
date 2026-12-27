@@ -304,9 +304,9 @@ export async function cityView(stage, progress, circuit) {
     if (venue) venue.update(me.s);
     else world.near(cam.position, frustum, reflect ? mirror.frustum : null, sun.shadow.getFrustum());
     shot(sun, reflect);
-    if (race) prepareEffects();
   }
   return {
+    warm: () => prepareEffects(cars.flatMap((car) => car.shell?.prepare() ?? [])),
     select,
     menu() {
       resize(2410000, mirror?.target);

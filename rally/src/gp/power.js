@@ -1,3 +1,4 @@
+import { wings, lowGrip } from './zones.js';
 import { vehicles } from '../vehicles.js';
 import { clamp, mix, ease, angle, mod, sample, compounds, wetTyre, DT } from './spec.js';
 
@@ -64,7 +65,7 @@ const engines = {
   Honda: [406, 1.016],
 };
 
-export function drivetrain(c, gas, brake, requested, straight, manual, shift, control, dt = DT) {
+export function drivetrain(c, gas, brake, requested, open, manual, shift, control, dt = DT) {
   const single = c.single,
     v = Math.abs(c.v),
     box = single ? ratios : roads;
@@ -86,16 +87,9 @@ export function drivetrain(c, gas, brake, requested, straight, manual, shift, co
   );
   const limiter = r >= 1.006 || c.cut > 0;
   const wake = c.draft;
-  const canOpen =
-    single &&
-    !control &&
-    straight &&
-    c.v > 34 &&
-    gas > 0.63 &&
-    !brake &&
-    Math.abs(c.steer) < 0.23 &&
-    c.water < 0.65;
-  c.aero = clamp(c.aero + (canOpen ? 5.8 : -11) * dt);
+  const canOpen = single && open && !control && !brake && gas >= 0.4;
+  c.flap = clamp(c.flap + (canOpen ? 5.8 : -11) * dt);
+  c.aero = clamp(c.aero + (canOpen && !lowGrip(c.water) ? 5.8 : -11) * dt);
   c.boost = 0;
   let drive, drag;
   if (single) {
@@ -119,7 +113,12 @@ export function drivetrain(c, gas, brake, requested, straight, manual, shift, co
     drive =
       Math.min(17.5 * torque * gas, (970 * kilowatts) / (mass * Math.max(15, v))) * (1 - 0.29 * c.suspension);
     drag =
-      (0.00108 - 0.00044 * c.aero) * (1 - 0.17 * wake) * (1 + 0.17 * c.front + 0.14 * c.rear) * v * v + 0.26;
+      (0.00108 - 0.000335 * c.aero - 0.000105 * c.flap) *
+        (1 - 0.17 * wake) *
+        (1 + 0.17 * c.front + 0.14 * c.rear) *
+        v *
+        v +
+      0.26;
   } else {
     const car = vehicles[c.vehicle];
     const peak = car.speed / 3.6;
@@ -177,7 +176,7 @@ export function drive(race, c, input) {
     single = c.single;
   const grip = tyreGrip(c),
     broken = 1 - 0.28 * c.front - 0.23 * c.rear - 0.27 * c.suspension;
-  const aero = single ? (1 - 0.23 * c.aero) * (1 - 0.13 * c.draft) : 1;
+  const aero = single ? (1 - 0.17 * c.aero - 0.06 * c.flap) * (1 - 0.13 * c.draft) : 1;
   const verge = Math.max(0, Math.abs(c.d) - race.track.width * 0.5);
   const surface = 1 - 0.47 * ease(verge, 0.45, 2.1);
   const maxLat =
@@ -200,7 +199,7 @@ export function drive(race, c, input) {
   }
   const assisted = race.config.pro ? 0 : clamp((c.v - target + 1.1) * 0.27);
   let gas = clamp(input.gas || 0),
-    brake = clamp(Math.max(+!!input.brake, assisted));
+    brake = clamp(Math.max(+!!(input.brake || input.holdBrake), assisted));
   if (neutral) brake = Math.max(brake, clamp((c.v - race.paceLimit(c)) * 0.45));
   gas *= 1 - brake;
   c.gas = gas;
@@ -210,12 +209,12 @@ export function drive(race, c, input) {
     gas,
     brake,
     input.hand,
-    g.straight[i],
+    wings(race, c, input.drs),
     race.config.manual,
     input.shift || 0,
     neutral,
   );
-  const reverse = input.brake && c.v < 0.35 && !input.gas && !neutral;
+  const reverse = input.brake && !input.holdBrake && c.v < 0.35 && !input.gas && !neutral;
   const maxBrake = (single ? Math.min(55, 18 + 0.0074 * v2) : 12.2 + 0.0009 * v2) * grip * surface;
   // Browser and Node trig functions can differ by one last bit. Keep
   // angular coefficients in float32 and accumulate distance in float64.

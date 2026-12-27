@@ -36,6 +36,7 @@ let pausedFrom,
   last = 0,
   queued = 0,
   shift = 0,
+  drs = false,
   recover = false,
   pit,
   choosing = false;
@@ -54,9 +55,10 @@ const stick = touchControls(
   () => active() && !choosing,
   (direction) => (shift = direction),
 );
-function clear() {
-  keys.clear();
+function clear(keepKeys = false) {
+  if (!keepKeys) keys.clear();
   stick.clear();
+  drs = false;
   shift = 0;
   recover = false;
 }
@@ -128,6 +130,7 @@ function rev(positions) {
       skid: c.skid,
       boost,
       pit: c.pitting?.phase === 'stop',
+      service: c.service,
       speed: Math.abs(c.v),
       near: near ? 0.7 : 0,
     });
@@ -197,6 +200,7 @@ async function start() {
   view.tick(race);
   view.lights(1);
   view.render(race, 0);
+  await view.warm();
   await hold();
   change('countdown');
   legacy.beep();
@@ -214,7 +218,9 @@ function resume() {
 function pitMenu() {
   if (state !== 'racing' || choosing || !race.formula || race.me.pitting || $('gpPit').disabled) return;
   choosing = true;
-  clear();
+  // Keyup remains live while the dialog is open. Keep a held accelerator
+  // through strategy selection, and release touch contacts and pulses.
+  clear(true);
   silence();
   pitStrategy(race, (type) => {
     pit = type;
@@ -261,7 +267,8 @@ function flyby(dt) {
     c.d *= Math.exp(-dt * 0.62);
     c.lat *= 0.92;
     c.acc = -1.1;
-    c.aero = 0;
+    c.drs = false;
+    c.aero = c.flap = 0;
     c.steerAngle *= 0.91;
     c.rpm = Math.max(3660, c.rpm - 1880 * dt);
     c.gas *= 0.89;
@@ -273,16 +280,20 @@ function flyby(dt) {
 function controls() {
   const u = stick.input;
   const digital = Number(pressed('KeyD', 'ArrowRight')) - Number(pressed('KeyA', 'ArrowLeft'));
+  const holdBrake = keys.has('Space');
   const cmd = {
-    gas: pressed('KeyW', 'ArrowUp') ? 1 : u.gas,
+    gas: holdBrake ? 0 : pressed('KeyW', 'ArrowUp') ? 1 : u.gas,
     steer: digital || u.steer,
-    brake: pressed('KeyS', 'ArrowDown') || u.brake,
-    hand: pressed('Space', 'ShiftLeft', 'ShiftRight') || u.hand,
+    brake: holdBrake || pressed('KeyS', 'ArrowDown') || u.brake,
+    holdBrake,
+    hand: u.hand || (race.me.single ? keys.has('KeyX') : pressed('ShiftLeft', 'ShiftRight')),
+    drs,
     shift,
     recover,
     pit,
   };
   shift = 0;
+  drs = false;
   pit = undefined;
   recover = false;
   return cmd;
@@ -343,7 +354,21 @@ $('recover').onclick = () => {
   recover = true;
   $('recover').blur();
 };
-$('gpPit').onclick = pitMenu;
+$('gpPit').onclick = $('pitApproach').onclick = pitMenu;
+const wing = $('gpWing');
+function toggleWing() {
+  if (state === 'racing' && race.me.single && !choosing) drs = true;
+}
+wing.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  toggleWing();
+});
+wing.onclick = (event) => {
+  if (event.detail === 0) toggleWing();
+};
+wing.title =
+  'DRS · Режим прямой. Нажмите Shift в отмеченной зоне. Торможение или сброс газа закрывает крылья.';
 $('pickTrack').onclick = () =>
   trackPicker(cfg.mode, cfg.track, (track) => {
     if (track !== cfg.track) navigate({ ...cfg, track, laps: cfg.laps > 5 ? rounds[track] : cfg.laps });
@@ -370,6 +395,7 @@ const keyList = [
   'ArrowLeft',
   'ArrowRight',
   'Space',
+  'KeyX',
   'KeyQ',
   'KeyE',
   'ShiftLeft',
@@ -396,12 +422,16 @@ addEventListener('keydown', (e) => {
     else if (state === 'paused') resume();
   }
   if (!active()) return;
+  if (code === 'ShiftLeft' || code === 'ShiftRight') toggleWing();
   if (code === 'KeyB') pitMenu();
   if (code === 'KeyR') recover = true;
   if (code === 'KeyQ' || code === 'KeyE') shift = code === 'KeyQ' ? -1 : 1;
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', pause);
+addEventListener('blur', () => {
+  keys.clear();
+  pause();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
 });

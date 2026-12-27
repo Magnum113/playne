@@ -376,7 +376,7 @@ export function updateHud(race, countdown, touch) {
     else if (me.v < 1 && me.reverse < 0.25) {
       if (!touch) hint = 'Удерживайте W или ↑ для разгона';
       else if (race.time > 1.35) hint = 'Джойстик вверх для разгона';
-    } else if (!touch && race.time > 1.8 && race.time < 5.2 && !me.lock) hint = 'A или D + пробел для заноса';
+    } else if (!touch && race.time > 1.8 && race.time < 5.2 && !me.lock) hint = 'A или D + Shift для заноса';
     else if (!touch && blocked && me.v > 15) hint = '←  Выберите сторону для обгона  →';
   }
   label('hint', hint);

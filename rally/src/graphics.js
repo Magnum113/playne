@@ -18,12 +18,42 @@ export function graphics(stage, city = false) {
   const FX = chain(R, FW, FH, scene, cam, city);
   const effects = new THREE.Group();
   scene.add(effects);
-  let warmed = false;
-  function prepareEffects() {
-    if (warmed) return;
-    // Пускаем сборку скрытых материалов на стартовой решётке.
-    R.compile(effects, cam, scene);
-    warmed = true;
+  const warmed = new WeakSet();
+  // compileAsync alone doesn't upload geometry, textures or shadow variants.
+  // Draw the hidden kit once on the grid, using the race lights and framebuffer.
+  async function prepareEffects(spares = []) {
+    if (!spares.some((o) => !warmed.has(o)) && effects.children.every((o) => warmed.has(o))) return;
+    const saved = [];
+    const target = R.getRenderTarget();
+    const viewport = FX.sc.viewport.clone();
+    const scissor = FX.sc.scissor.clone();
+    const test = FX.sc.scissorTest;
+    for (const o of spares) effects.add(o);
+    try {
+      await R.compileAsync(effects, cam, scene);
+      effects.traverse((o) => {
+        saved.push([o, o.visible, o.frustumCulled]);
+        o.visible = true;
+        o.frustumCulled = false;
+      });
+      FX.sc.viewport.set(0, 0, 2, 2);
+      FX.sc.scissor.set(0, 0, 2, 2);
+      FX.sc.scissorTest = true;
+      R.setRenderTarget(FX.sc);
+      R.shadowMap.needsUpdate = true;
+      R.render(scene, cam);
+      for (const o of effects.children) warmed.add(o);
+    } finally {
+      for (const [o, visible, cull] of saved) {
+        o.visible = visible;
+        o.frustumCulled = cull;
+      }
+      for (const o of spares) effects.remove(o);
+      FX.sc.viewport.copy(viewport);
+      FX.sc.scissor.copy(scissor);
+      FX.sc.scissorTest = test;
+      R.setRenderTarget(target);
+    }
   }
   function resize(budget, mirrorTarget) {
     const ratio = Math.min(devicePixelRatio, Math.sqrt(budget / (innerWidth * innerHeight)));

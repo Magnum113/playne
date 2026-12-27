@@ -127,24 +127,9 @@ ell(.021,0,.60,.164,.213,.018,stripe,ry=-.46)
 ell(-.149,0,.914,.155,.235,.145,fabric,ry=-.48)
 ell(-.135,0,.946,.148,.244,.092,suit,ry=-.48)
 tube((-.183,0,.938),(-.273,0,1.077),.101,fabric)
-ell(-.287,0,1.092,.157,.142,.158,suit,ry=-.47)
-ell(-.327,0,1.085,.14,.146,.114,fabric,ry=-.49)
-ell(-.361,0,1.069,.115,.143,.086,lens,ry=-.51)
-ell(-.363,0,1.032,.112,.136,.04,stripe,ry=-.51)
-ell(-.337,0,1.009,.12,.126,.055,suit,ry=-.51)
 for side in [-1,1]:
-    tube((-.293,side*.138,1.095),(-.293,side*.151,1.095),.033,rim)
     ell(-.115,.231*side,.845,.055,.018,.062,stripe,ry=-.44)
     ell(-.08,.199*side,1,.057,.032,.02,stripe,ry=-.44)
-    # Ear protection, helmet cheek strip and articulated radio cable.
-    tube((-.293,side*.14,1.095),(-.293,side*.156,1.095),.044,fabric)
-    tube((-.293,side*.156,1.095),(-.293,side*.161,1.095),.027,piping)
-    tube((-.248,side*.118,1.165),(-.167,side*.062,1.139),.009,stripe,n=8)
-    tube((-.167,side*.062,1.139),(-.148,side*.002,1.132),.009,stripe,n=8)
-    for p,q in [((-.292,.158,1.077),(-.194,.164,1.014)),
-                ((-.194,.164,1.014),(-.112,.156,1.001)),
-                ((-.112,.156,1.001),(-.065,.148,.934))]:
-        tube((p[0],side*p[1],p[2]),(q[0],side*q[1],q[2]),.009,fabric,n=7)
     for j in range(3):
         tube((-.052+.039*j,side*.12,.946-.078*j),(-.037+.044*j,side*.164,.91-.073*j),.008,piping,n=6)
     tube((-.068,side*.171,.91),(.104,side*.153,.595),.014,fabric,n=7)
@@ -169,34 +154,61 @@ panel.update()
 o=bpy.data.objects.new('Team back',panel)
 bpy.context.collection.objects.link(o)
 paint(o,badge,True)
+bundle('Torso')
+# Helmet is articulated at the base of the neck.
+ell(-.287,0,1.092,.157,.142,.158,suit,ry=-.47)
+ell(-.327,0,1.085,.14,.146,.114,fabric,ry=-.49)
+ell(-.361,0,1.069,.115,.143,.086,lens,ry=-.51)
+ell(-.363,0,1.032,.112,.136,.04,stripe,ry=-.51)
+ell(-.337,0,1.009,.12,.126,.055,suit,ry=-.51)
+for side in [-1,1]:
+    tube((-.293,side*.138,1.095),(-.293,side*.151,1.095),.033,rim)
+    # Ear protection, helmet cheek strip and articulated radio cable.
+    tube((-.293,side*.14,1.095),(-.293,side*.156,1.095),.044,fabric)
+    tube((-.293,side*.156,1.095),(-.293,side*.161,1.095),.027,piping)
+    tube((-.248,side*.118,1.165),(-.167,side*.062,1.139),.009,stripe,n=8)
+    tube((-.167,side*.062,1.139),(-.148,side*.002,1.132),.009,stripe,n=8)
+    for p,q in [((-.292,.158,1.077),(-.194,.164,1.014)),
+                ((-.194,.164,1.014),(-.112,.156,1.001)),
+                ((-.112,.156,1.001),(-.065,.148,.934))]:
+        tube((p[0],side*p[1],p[2]),(q[0],side*q[1],q[2]),.009,fabric,n=7)
+    tube((-.252,.141*side,1.15),(-.222,.135*side,1.09),.009,rim)
+block(-.265,0,1.224,.106,.045,.052,fabric,.018)
+block(-.278,0,1.249,.063,.029,.012,piping,.005)
 bundle('Helmet')
-for gun in (True,False):
-    for side in [-1,1]:
-        shoulder=(-.148,side*.224,.911)
-        elbow=(-.218,side*.252,.611)
-        wrist=(-.472,side*(.064 if gun else .242),.462)
-        tube(shoulder,elbow,.089,suit,.071)
-        ell(*shoulder,.092,.097,.092,suit)
-        ell(*elbow,.077,.079,.077,fabric)
-        tube(elbow,wrist,.076,suit,.044)
-        tube(Vector(elbow).lerp(Vector(wrist),.68),Vector(elbow).lerp(Vector(wrist),.77),.064,stripe,.061)
-        ell(*wrist,.081,.049,.069,fabric,ry=-.85)
-        for f in range(4):
-            centre=(-.51,wrist[1]+side*(.004+f*.01),.439+f*.012)
-            ell(*centre,.053,.021,.022,rubber,ry=-.73)
-        tube(Vector(shoulder).lerp(Vector(elbow),.31),Vector(shoulder).lerp(Vector(elbow),.44),.089,fabric,.085)
-        tube(Vector(shoulder).lerp(Vector(elbow),.44),Vector(shoulder).lerp(Vector(elbow),.51),.086,piping,.084)
-    if gun:
-        tube((-.364,0,.425),(-.565,0,.425),.071,rim,.068,16)
-        tube((-.365,0,.425),(-.408,0,.425),.076,compound)
-        tube((-.565,0,.425),(-.726,0,.425),.038,fabric,.029)
-        tube((-.708,0,.425),(-.756,0,.425),.044,rim)
-        tube((-.454,0,.425),(-.409,.018,.283),.034,fabric)
-        tube((-.41,.018,.29),(-.27,.035,.23),.019,flash,.015)
-        for x in [-.421,-.466,-.51]:
-            tube((x,0,.425),(x-.013,0,.425),.074,fabric)
-        block(-.449,0,.515,.075,.088,.03,led)
-    bundle('WheelGun' if gun else 'Carry')
+
+# Bones are rigid modules along +Z (glTF +Y). The runtime solves the
+# elbow for the current gun socket, tyre shoulder or trolley handle.
+tube((0,0,0),(0,0,.319),.091,suit,.073)
+ell(0,0,0,.094,.096,.092,suit)
+tube((0,0,.087),(0,0,.133),.091,fabric,.087)
+tube((0,0,.133),(0,0,.151),.088,piping,.086)
+ell(0,0,.316,.079,.077,.081,fabric)
+bundle('UpperArm')
+tube((0,0,0),(0,0,.317),.076,suit,.045)
+tube((0,0,.188),(0,0,.231),.065,stripe,.061)
+tube((0,0,.255),(0,0,.305),.06,fabric,.05)
+tube((0,0,.241),(0,0,.256),.059,piping,.058)
+bundle('Forearm')
+ell(.014,0,0,.072,.054,.063,fabric,ry=-.5)
+for f in range(4):
+    ell(-.039,(f-1.5)*.021,.001-f*.006,.041,.013,.024,rubber,ry=-.73)
+ell(-.021,.039,.037,.047,.021,.022,fabric,ry=-.32)
+block(.003,0,.052,.045,.058,.013,stripe,.005)
+bundle('Glove')
+# Tool origin is the centre of the hub socket.
+tube((-.364,0,.425),(-.565,0,.425),.071,rim,.068,16)
+tube((-.365,0,.425),(-.408,0,.425),.076,compound)
+tube((-.565,0,.425),(-.726,0,.425),.038,fabric,.029)
+tube((-.708,0,.425),(-.756,0,.425),.044,rim)
+tube((-.454,0,.425),(-.409,.018,.283),.034,fabric)
+tube((-.41,.018,.29),(-.27,.035,.23),.019,flash,.015)
+for x in [-.421,-.466,-.51]:
+    tube((x,0,.425),(x-.013,0,.425),.074,fabric)
+block(-.449,0,.515,.075,.088,.03,led)
+gun=bundle('WheelGun')
+for v in gun.data.vertices:
+    v.co += Vector((.756,0,-.425))
 
 # New or removed wheel, its rim, raised tyre shoulder and coloured compound ring.
 tube((-.141,0,0),(.141,0,0),.35,rubber,n=40)
@@ -205,6 +217,10 @@ for direction in (-1,1):
     hoop(x,.318,.032,rubber)
     hoop(x*1.225,.299,.009,compound)
     hoop(x*1.19,.278,.0035,compound)
+    for i in range(12):
+        a=i*pi/6
+        tube((x*1.257,.271*sin(a),.271*cos(a)),
+             (x*1.257,.271*sin(a+.11),.271*cos(a+.11)),.0045,compound,n=5)
     hoop(x*1.1,.225,.019,rim)
     tube((x,0,0),(x*1.184,0,0),.23,fabric,n=32)
     tube((x,0,0),(x*1.3,0,0),.063,rim)
@@ -218,10 +234,28 @@ for side in [-1,1]:
     tube((-.82,.13*side,.055),(-.024,.16*side,.055),.033,rim)
     tube((-.075,.12*side,.082),(-.075,.209*side,.082),.08,rubber)
 tube((-.855,-.18,.065),(-.855,.18,.065),.035,rim)
-tube((-.044,0,.066),(.43,0,.829),.032,rim)
-tube((.42,-.237,.822),(.42,.237,.822),.033,compound)
 block(-.37,0,.07,.29,.26,.055,suit,.02)
 bundle('Jack')
+tube((0,0,0),(.474,0,.763),.032,rim)
+tube((.474,-.237,.763),(.474,.237,.763),.033,compound)
+for side in [-1,1]:
+    tube((.474,.102*side,.763),(.474,.225*side,.763),.038,fabric)
+bundle('Handle')
+# A garage-mounted release light, above the driver's line of sight.
+tube((3.57,0,0),(3.57,0,3.37),.061,rim)
+bundle('Post')
+tube((3.57,0,3.28),(-.41,0,3.28),.056,fabric)
+tube((3.57,0,2.38),(2.47,0,3.28),.034,rim)
+tube((3.28,0,3.28),(3.28,0,3.34),.066,suit)
+block(0,0,3.08,1.23,.22,.52,fabric,.05)
+block(0,-.03,3.347,1.31,.327,.055,suit)
+for x in [-.39,0,.39]:
+    tube((x,0,3.085),(x,-.128,3.085),.178,rubber,n=24)
+bundle('Release')
+for x in [-.39,0,.39]:
+    tube((x,-.127,3.085),(x,-.155,3.085),.149,led,n=24)
+bundle('Lamps')
+
 block(0,0,.039,1.06,.213,.076,fabric,.03)
 for i in [-1,1]:
     block(i*.366,0,.113,.336,.182,.095,flash,.023)
@@ -257,12 +291,29 @@ def instance(name,x,y,z,yaw=0):
     obj.location=(x,y,z)
     obj.rotation_mode='XYZ'
     obj.rotation_euler=(0,0,yaw)
+    return obj
+
+def point_bone(name,a,b):
+    obj=instance(name,*a)
+    setaxis(obj,b-a)
+    obj.scale.z=(b-a).length/.318
 for i in [1,-1]:
     for j in [1,-1]:
         for off in [0,.74,-.74]:
-            for n in ('Knees','Helmet','Carry' if off else 'WheelGun'):
+            for n in ('Knees','Torso','Helmet'):
                 instance(n,i*1.74,j*1.7+off,0,0 if i>0 else pi)
+            at=Vector((i*1.74,j*1.7+off,0))
+            if not off:instance('WheelGun',i*1.0,at.y,.415,0 if i>0 else pi)
+            for hand in [-1,1]:
+                a=at+Vector((-.148*i,hand*.224,.911))
+                b=at+Vector((-.218*i,hand*.252,.611))
+                c=at+Vector((-.472*i,hand*(.242 if off else .064),.462))
+                point_bone('UpperArm',a,b)
+                point_bone('Forearm',b,c)
+                instance('Glove',*c,0 if i>0 else pi)
         instance('Spare',i*1.18,j*1.7+.74,.35)
     instance('Jack',0,i*3.35,0,i*pi/2)
+    instance('Handle',0,i*3.306,.066,i*pi/2)
+for n in ['Post','Release','Lamps']:instance(n,0,5,0)
 bpy.ops.wm.save_as_mainfile(filepath=str(scenes/'gp-pit.blend'),compress=True)
 print('Exported',out.stat().st_size)

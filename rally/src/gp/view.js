@@ -6,21 +6,17 @@ import { evening, harbor } from '../harbor.js';
 import { createVehicle, getModel } from '../models.js';
 import { V, U } from '../world.js';
 import { resolution } from '../resolution.js';
-import { loadCars, createCar } from './cars.js';
+import { loadCars, createCar, warmTyres, hubs as hubPositions } from './cars.js';
+import { NOSE_OFF, NOSE_ON, pitMotion } from './pit.js';
+import { raceMarkers } from './markers.js';
 import { makeTrack } from './scenery.js';
 import { brakeLine, contactShadow, debris, rain, reflections, rolling } from './effects.js';
-import { clamp, ease, mix, angle, sample, port } from './spec.js';
+import { clamp, ease, mix, angle, sample, port, types } from './spec.js';
 import { equipment, roadEquipment, paddock, poseGT } from './paddock.js';
 
 const direction = (v, h, across, up, forward) =>
   v.set(Math.cos(h) * across + Math.sin(h) * forward, up, Math.sin(h) * across - Math.cos(h) * forward);
 const mobile = matchMedia('(pointer:coarse)').matches;
-const hubPositions = [
-  [-0.804, 0.3525, -1.7],
-  [0.804, 0.3525, -1.7],
-  [-0.765, 0.355, 1.7],
-  [0.765, 0.355, 1.7],
-];
 
 async function buildVehicle(c, low = false, ghost = false) {
   let object;
@@ -77,7 +73,9 @@ function applyPose(car, c, p, t, weather, menu = false) {
     poseGT(car, c, p);
     return;
   }
-  const up = 0.094 * ease(c.service, 0.1, 0.34) * (1 - ease(c.service, 0.61, 0.88));
+  const service = c.pitting?.phase === 'stop' ? pitMotion(c.pitting) : null;
+  const up = service?.lift ?? 0;
+  const repair = service?.repair ?? 0;
   const rumble = c.rumble ?? 0;
   car.root.position.set(p.x, p.y + 0.014 + up + rumble, p.z);
   car.root.rotation.set(Math.atan(p.grade) * Math.cos(c.yaw), -p.h - c.yaw, 0, 'YXZ');
@@ -87,14 +85,16 @@ function applyPose(car, c, p, t, weather, menu = false) {
     distance: c.distance,
     steer: menu ? -0.07 : c.steerAngle,
     tyre: c.tyre,
-    front: c.front,
+    front: repair >= NOSE_ON ? 0 : c.front,
+    changeNose: repair >= NOSE_OFF && repair < NOSE_ON,
     rear: c.rear,
     wheel: c.wheel,
     service: c.service,
     aero: c.aero,
+    flap: c.flap,
     roll: c.lat * 0.00077,
     pitch: c.acc * 0.00062,
-    wear: c.wear,
+    wear: c.service >= 0.57 ? 0 : c.wear,
     wet: weather,
     grime: c.grime,
     heat: c.heat,
@@ -183,7 +183,10 @@ function captions(camera) {
 export async function makeView(stage, initial, progress) {
   const track = initial.track,
     city = track === port;
-  const { R, FX, scene, cam, resize, shot, effects } = graphics(stage, city ? true : 'circuit');
+  const { R, FX, scene, cam, resize, shot, effects, prepareEffects } = graphics(
+    stage,
+    city ? true : 'circuit',
+  );
   const budget = resolution(mobile);
   const tags = captions(cam);
   const night = venues[track.key]?.night;
@@ -232,6 +235,7 @@ export async function makeView(stage, initial, progress) {
   const particles = debris(effects, track, parts);
   const drops = rain(effects, mobile);
   const guidance = brakeLine(effects, track);
+  const markers = raceMarkers(effects, track);
   const beams = [-1, 1].map(() => {
     const light = new THREE.SpotLight(0xffe6c6, 0, 63, 0.26, 0.56, 1.56);
     scene.add(light, light.target);
@@ -303,7 +307,10 @@ export async function makeView(stage, initial, progress) {
       pit?.dispose();
       pit = null;
     }
-    if (!menu && r.formula && !pit) pit = await paddock(scene, track, r.me.team);
+    if (!menu && r.formula && !pit) {
+      pit = await paddock(effects, track, r.me.team, models[0]);
+      warmTyres(R, types);
+    }
     world.setTeam?.(Math.max(0, r.me.vehicle - 11));
     current = r;
     lastTime = shake = 0;
@@ -356,14 +363,6 @@ export async function makeView(stage, initial, progress) {
         cam.fov = 52 + 9 * narrow;
         if (!narrow) cam.setViewOffset(width, height, -0.104 * width, 0, width, height);
         cam.lookAt(aim);
-      } else if (c.pitting?.phase === 'stop') {
-        const f = c.service;
-        const x = track.pitSide * (3.52 + 0.72 * Math.sin(f * 3.1));
-        cam.position.copy(position(p, p.h, x, 2.31 + 1.16 * f, 3.15 - 6.1 * f));
-        aim.copy(p);
-        aim.y += 0.58;
-        cam.fov = 65 + 27 * narrow;
-        cam.lookAt(aim);
       } else {
         const height = (c.single ? 1.63 : 1.94) + 0.36 * narrow + 0.12 * fast;
         const back = (c.single ? 6.76 : 6.25) + 0.53 * fast + 1.55 * narrow;
@@ -377,6 +376,23 @@ export async function makeView(stage, initial, progress) {
           cam.position.x += Math.cos(t * 97) * rumble * 0.8;
         }
         cam.fov = (c.single ? 50 : 52) + 5 * fast + 9 * narrow;
+        // Blend into an elevated pit-wall view during the final approach.
+        // On a phone, look along the car so both jacks remain in frame.
+        const pit = c.pitting;
+        if (pit && Math.abs(pit.box - c.s) < 22) {
+          const gap = pit.box - c.s;
+          const enter = ease(gap, 22, 0.45) * ease(gap, -19, -0.3);
+          const f = pit.phase === 'stop' ? ease(pit.time, 0, pit.pen + pit.duration) : +(pit.phase === 'out');
+          const side = -track.pitSide * mix(5.25 + 0.12 * f, 0.98, narrow);
+          const back = mix(4.75 - 1.67 * f, 9.18, narrow);
+          const up = mix(4.12 + 0.49 * f, 6.1, narrow);
+          const wide = ease(ratio, 1.15, 1.8);
+          aim.lerp(cam.position, 0.59);
+          cam.position.lerp(position(p, p.h, side, up, -back), enter);
+          // Keep the focus close to the car as the lens orbits.
+          aim.lerp(position(p, p.h, 0, 0.32, 0.03), 1 - (1 - enter) ** 2);
+          cam.fov = mix(cam.fov, mix(72 - 16 * wide, 69, narrow), enter);
+        }
         cam.lookAt(aim);
         cam.rotateZ(0.00046 * c.lat + rumble * Math.sin(t * 29) * 0.031);
       }
@@ -483,6 +499,7 @@ export async function makeView(stage, initial, progress) {
     if (skipMotion) FX.cam.pVP.value.copy(lastCam);
     const cars = wheels.render(menu ? null : r, cam.position);
     drops(water, c.v);
+    markers(menu ? null : r);
     guidance(menu ? null : r);
     particles.frame(menu ? null : r, cam.position);
     const reflect = reflection.prepare(s, c.d, water, menu);
@@ -503,6 +520,7 @@ export async function makeView(stage, initial, progress) {
   picture(initial, 0, true);
   return {
     select,
+    warm: () => prepareEffects(models.flatMap((m) => m.shell?.prepare(false) ?? [])),
     lights: (n) => world.setLights?.(n),
     menu: (r) => picture(r, 0, true),
     render: (r, dt, film) => picture(r, dt, false, film),

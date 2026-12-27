@@ -29,7 +29,7 @@ if (!process.argv.includes('--offline')) {
         `<link rel="canonical" href="https://playne.ru/race/" />
     <meta property="og:url" content="https://playne.ru/race/" />
     <meta property="og:title" content="Гонки — Формула 1, асфальт и снежное ралли | Playne" />
-    <meta property="og:description" content="Выберите болид и трассу. Гран-при на семи автодромах, городская гонка в Порту Аврора или ралли на Северном перевале. Соревнуйтесь с призраками лучших пилотов." />
+    <meta property="og:description" content="Выберите болид и трассу. Гран-при на 23 автодромах, городская гонка в Порту Аврора или ралли на Северном перевале. Соревнуйтесь с призраками лучших пилотов." />
     <meta property="og:site_name" content="Playne" />
   </head>`,
       ),

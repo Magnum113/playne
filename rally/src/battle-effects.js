@@ -101,6 +101,9 @@ const mat4 = new T.Matrix4(),
   euler = new T.Euler();
 function batch(scene, geometry, mat, max) {
   const mesh = new T.InstancedMesh(geometry, mat, max);
+  // Keep the vertex layout stable from warm-up to the first explosion.
+  mesh.setColorAt(0, rgb);
+  mesh.instanceColor.setUsage(T.DynamicDrawUsage);
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   mesh.frustumCulled = false;
   mesh.castShadow = mat.isMeshStandardMaterial === true;

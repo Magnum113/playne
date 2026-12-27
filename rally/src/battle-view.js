@@ -164,6 +164,11 @@ function supplyModels(scene, models) {
     pools[k].push(item);
     return item;
   }
+  // Both supply materials must participate in the staging render.
+  for (const k of [0, 1]) {
+    const { c, ring } = make(k);
+    c.visible = ring.visible = false;
+  }
   return (race, time) => {
     used.fill(0);
     if (race)

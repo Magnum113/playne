@@ -129,7 +129,8 @@ export function bodywork(id, root) {
   }
   depth.onBeforeCompile = patchShape;
   const paints = new Map();
-  let mounts;
+  let mounts, mountSample;
+  const spares = new Map();
   function paint(m, name) {
     if (paints.has(name)) return;
     paints.set(name, m);
@@ -159,6 +160,8 @@ export function bodywork(id, root) {
     }
   }
   function detached(side) {
+    let ready = spares.get(side);
+    if (ready) return { frame: ready.frame.parent ? ready.frame.clone() : ready.frame, offset: ready.offset };
     const part = parts.get(key + '_' + side);
     const frame = new THREE.Group();
     for (const { geometry, material } of part.meshes) {
@@ -176,13 +179,25 @@ export function bodywork(id, root) {
       mesh.castShadow = mesh.receiveShadow = true;
       frame.add(mesh);
     }
-    return {
-      frame,
-      offset: part.origin,
-      release() {
-        for (const mesh of frame.children) mesh.material.dispose();
-      },
-    };
+    ready = { frame, offset: part.origin };
+    spares.set(side, ready);
+    return ready;
   }
-  return { paint, update, detached, depth };
+  // Bodywork shared by the snow and GT models. Keep one copy of each
+  // detachable panel per livery; only the moving rigid body is per hit.
+  function prepare(detachable = true) {
+    if (!parts) return [];
+    mounts ??= [support(root, front, -1), support(root, back, 1)];
+    mountSample ??= mounts[0].clone();
+    return detachable
+      ? [mountSample, detached('nose').frame, detached('tail').frame]
+      : [mountSample];
+  }
+  function dispose() {
+    depth.dispose();
+    for (const { frame } of spares.values())
+      for (const child of frame.children) child.material.dispose();
+    spares.clear();
+  }
+  return { paint, update, prepare, detached, depth, dispose };
 }

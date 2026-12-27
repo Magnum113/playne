@@ -1,7 +1,7 @@
 import { battleUrl } from '../battle-routes.js';
-import { setupDial } from '../dial.js';
+import { mountInstruments } from './telemetry.js';
+export { instruments } from './telemetry.js';
 import { A } from '../world.js';
-import { motors, motorRPM } from '../motors.js';
 import { vehicles } from '../vehicles.js';
 import {
   compounds,
@@ -11,12 +11,9 @@ import {
   weatherNames,
   surfaces,
   clock,
-  clamp,
-  sample,
   leaderboardKey,
-  mod,
 } from './spec.js';
-import { $, svg, showCar, tyreTag, mapInfo, save, read } from './pickers.js';
+import { $, svg, showCar, tyreTag, save, read } from './pickers.js';
 
 export function text(id, content) {
   const node = $(id);
@@ -73,24 +70,11 @@ export function setup() {
   $('closeCredits').onclick = () => $('credits').close();
   $('start').firstElementChild.textContent = 'На старт';
   const hood = $('hud');
-  const status = el(
-    'button',
-    '<span id="gpTyre"></span><span class="gpBoxInfo"><b id="gpCall"></b><small id="gpTemp"></small></span><kbd>B</kbd>',
-    hood,
-    'gpPit',
-  );
-  status.setAttribute('aria-label', 'Выбор шин и пит-стоп');
-  el('div', '<i><span id="powerLevel"></span></i><b id="powerLabel"></b>', hood, 'hybrid');
-  el('div', '', hood, 'raceRadio').setAttribute('role', 'status');
-  el('div', '', hood, 'raceControl');
-  el('div', '', hood, 'gpHealth');
-  el('div', '', hood, 'gpGhost');
-  $('map').width = 400;
-  $('map').height = 248;
+  mountInstruments(hood);
   document.querySelector('.lights').innerHTML = '<i></i>'.repeat(5);
   document.body.dataset.lights = '5';
   document.querySelector('.help').innerHTML =
-    '<span><kbd>W</kbd> Газ</span><span><kbd>S</kbd> Тормоз</span><span><kbd>A</kbd><kbd>D</kbd> Руль</span><span id="boostKey"></span><span class="shiftHelp"><kbd>Q</kbd><kbd>E</kbd> Передачи</span><span id="boxKey"><kbd>B</kbd> Боксы</span><span><kbd>R</kbd> На трассу</span><span><kbd>Esc</kbd> Пауза</span>';
+    '<span><kbd>W</kbd> Газ</span><span><kbd>Пробел</kbd> Тормоз</span><span><kbd>S</kbd> Назад</span><span><kbd>A</kbd><kbd>D</kbd> Руль</span><span id="wingKey"><kbd>Shift</kbd> DRS</span><span id="boostKey"></span><span class="shiftHelp"><kbd>Q</kbd><kbd>E</kbd> Передачи</span><span id="boxKey"><kbd>B</kbd> Боксы</span><span><kbd>R</kbd> На трассу</span><span><kbd>Esc</kbd> Пауза</span>';
 }
 
 export function preview(r) {
@@ -144,8 +128,10 @@ export function preview(r) {
   const hand = document.querySelector('[data-control="hand"]');
   hand.innerHTML = c.single ? svg('energy') + 'Буст' : svg('slip') + 'Ручник';
   hand.setAttribute('aria-label', c.single ? 'Электрический буст' : 'Ручник для дрифта');
-  $('boostKey').innerHTML = '<kbd>Пробел</kbd> ' + (c.single ? 'Буст' : 'Дрифт');
-  $('boxKey').hidden = !r.formula;
+  $('boostKey').innerHTML = c.single ? '<kbd>X</kbd> Буст' : '<kbd>Shift</kbd> Дрифт';
+  $('wingKey').hidden = !c.single || t.key === 'monaco';
+  $('gpWing').hidden = !c.single;
+  $('boxKey').hidden = !r.formula || cfg.laps < 2;
   $('gpPit').hidden = !r.formula;
   $('hybrid').hidden = !c.single;
   $('picked').hidden = !r.ghost;
@@ -153,171 +139,6 @@ export function preview(r) {
     text('opponent', r.ghost.name);
     text('targetTime', clock(r.ghost.ms / 1000));
   }
-}
-
-function minimap(r) {
-  const context = $('map').getContext('2d');
-  const { path, xy } = mapInfo(r.track),
-    loop = new Path2D(path);
-  const dot = (s, color, size, stroke) => {
-    const [x, y] = xy(sample(r.track, s));
-    context.fillStyle = color;
-    context.beginPath();
-    context.arc(x, y, size, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = stroke;
-    context.lineWidth = 1.5;
-    context.stroke();
-  };
-  context.setTransform(2, 0, 0, 2, 0, 0);
-  return () => {
-    context.clearRect(0, 0, 200, 124);
-    context.lineJoin = 'round';
-    context.lineWidth = 10;
-    context.strokeStyle = '#040914bb';
-    context.stroke(loop);
-    context.lineWidth = 4.2;
-    context.strokeStyle = '#fffef2ee';
-    context.stroke(loop);
-    for (const c of r.cars)
-      if (c.id && !c.dnf && !c.finish) dot(c.s, c.team?.color || '#bd9bfa', 3.65, '#15141c');
-    if (r.sc) dot(r.sc.s, '#ffb32a', 5, '#3b2501');
-    if (r.ghost) dot(r.ghost.at(r.time).s, '#7beeff', 4.8, '#1f3540');
-    dot(r.me.s, '#60ffcf', 7, '#102123');
-  };
-}
-
-export function instruments(r) {
-  const c = r.me,
-    t = r.track;
-  const meter = minimap(r);
-  const max = setupDial(c.single ? { redline: 12600 } : motors[c.vehicle]);
-  const position = $('place');
-  position.nextElementSibling.textContent = ' / ' + r.cars.length;
-  const names = r.cars.map((car) => {
-    const row = document.createElement('li');
-    row.innerHTML = '<b></b><span></span><i></i>';
-    row.children[1].textContent = car.name;
-    row.classList.toggle('mine', !car.id);
-    row.style.setProperty('--paint', car.team?.color || '#bea5f7');
-    return row;
-  });
-  const bulbs = document.querySelectorAll('.lights i');
-  let update = -1,
-    last = '',
-    compound,
-    openAt = -1;
-  const health = $('gpHealth');
-  return (waiting = 0) => {
-    const lights = waiting > 0 ? clamp(1 + Math.floor((4.25 - waiting) / 0.67), 1, 5) : 0;
-    document.querySelector('.lights').hidden = !lights;
-    bulbs.forEach((lamp, i) => lamp.classList.toggle('lit', i < lights));
-    const rev = c.single ? c.rpm : motorRPM(motors[c.vehicle], c.rpm / 8300);
-    const speed = Math.round(Math.abs(c.v) * 3.6),
-      rpm = clamp(rev / max);
-    text('timer', clock(r.time));
-    text('speed', speed);
-    text('gear', c.v < -0.2 ? 'R' : c.gear);
-    text('place', c.order);
-    $('revLevel').style.transform = 'scaleX(' + rpm.toFixed(3) + ')';
-    $('arc').style.strokeDashoffset = 100 - 100 * rpm;
-    $('dialTip').setAttribute('transform', 'rotate(' + (-135 + 270 * rpm) + ' 120 120)');
-    $('speedometer').classList.toggle('redline', rpm > 0.89);
-    const percent = 100 * clamp(c.s / r.total) + '%';
-    $('progress').style.width = percent;
-    $('marker').style.left = percent;
-    if (r.time < update) return;
-    update = r.time + 0.081;
-    const until = t.length - mod(Math.max(0, c.s), t.length);
-    text('remaining', 'Круг ' + c.lap + '/' + r.config.laps + ' · ' + Math.ceil(until) + ' м');
-    const order = r.order,
-      from = clamp(c.order - 2, 0, Math.max(0, order.length - 3));
-    const nearby = order.slice(from, from + 3);
-    const key = nearby.map((o) => o.id).join('-');
-    if (last !== key) {
-      $('standings').replaceChildren(...nearby.map((o) => names[o.id]));
-      last = key;
-    }
-    for (const entry of nearby) {
-      const row = names[entry.id];
-      row.firstElementChild.textContent = entry.order;
-      const gap = (entry.s - c.s) / Math.max(9, c.v, entry.v);
-      row.lastElementChild.textContent = entry.dnf
-        ? 'Сход'
-        : entry.finish
-          ? 'Финиш'
-          : entry.pitting
-            ? 'BOX'
-            : entry.id === 0
-              ? entry.team?.name || ''
-              : (gap > 0 ? '+' : '') + gap.toFixed(1) + ' с';
-    }
-    if (compound !== c.tyre) {
-      compound = c.tyre;
-      $('gpTyre').innerHTML = tyreTag(c.tyre);
-    }
-    const inLane = c.pitting;
-    const pct = Math.max(0, Math.round((1 - c.wear) * 100));
-    const noPit = c.lap === r.config.laps || (c.lap === r.config.laps - 1 && c.s > 0 && until <= t.pitIn);
-    text(
-      'gpCall',
-      inLane ? 'Пит-лейн' : c.request ? 'Шины ' + c.request : noPit ? 'Остаток ' + pct + '%' : 'Боксы',
-    );
-    text('gpTemp', (noPit ? '' : pct + '% · ') + Math.round(c.temp) + ' °C');
-    $('gpPit').disabled = !!inLane || !!waiting || noPit;
-    $('gpPit').classList.toggle('called', !!c.request);
-    $('gpPit').classList.toggle(
-      'needed',
-      !c.request && r.mandatory && ((!r.hasStrategy() && c.lap === r.config.laps - 1) || c.wear > 0.74),
-    );
-    const energy = clamp(c.energy * 0.25);
-    $('powerLevel').style.transform = 'scaleX(' + energy.toFixed(3) + ')';
-    text(
-      'powerLabel',
-      (c.boost > 0.1 ? 'Буст' : c.overtake ? 'Обгон' : 'ERS') + ' ' + Math.round(energy * 100) + '%',
-    );
-    $('hybrid').classList.toggle('deploying', c.boost > 0.1);
-    const msg = r.news?.until > r.time ? r.news : null;
-    if (c.aero > 0.78) {
-      if (openAt < 0) openAt = r.time;
-    } else if (c.aero < 0.15) openAt = -1;
-    const flag = r.sc
-      ? msg?.text.startsWith('Машина безопасности')
-        ? ''
-        : 'SC · Без обгонов'
-      : r.yellow > r.time
-        ? 'Жёлтый флаг'
-        : openAt >= 0 && r.time - openAt < 1.6
-          ? 'Крылья открыты'
-          : '';
-    text('raceControl', flag);
-    $('raceControl').classList.toggle('warning', !!r.sc || r.yellow > r.time);
-    const service = inLane?.phase === 'stop';
-    let radio = service
-      ? (inLane.time < inLane.pen ? 'Штраф' : c.front > 0.22 ? 'Замена крыла' : 'Пит-стоп') +
-        ' · ' +
-        inLane.time.toFixed(1) +
-        ' с'
-      : r.time < 0.9 && !waiting
-        ? 'Старт!'
-        : msg?.text || '';
-    if (!radio && c.request && until < t.pitIn + 310 && until > t.pitIn)
-      radio = 'Въезд в боксы через ' + Math.round(until - t.pitIn) + ' м';
-    text('raceRadio', radio);
-    $('raceRadio').dataset.flag = msg?.flag || 'normal';
-    const damage = Math.max(c.front, c.rear, c.suspension);
-    const warn =
-      damage > 0.2
-        ? (c.front === damage && c.single ? 'Нос' : 'Урон') + ' ' + Math.round(damage * 100) + '%'
-        : '';
-    const penalty = c.pen ? '+' + c.pen + ' с' : '';
-    health.textContent = [warn, penalty].filter(Boolean).join(' · ');
-    if (r.ghost) {
-      const pose = r.ghost.at(r.time);
-      text('gpGhost', r.ghost.name + ' ' + (pose.s > c.s ? '+' : '') + Math.round(pose.s - c.s) + ' м');
-    } else text('gpGhost', '');
-    meter();
-  };
 }
 
 export function result(r) {

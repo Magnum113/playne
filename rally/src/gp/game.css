@@ -257,12 +257,121 @@
   border-radius: 15px;
   text-align: left;
 }
-.pitPicker #selectionBody p {
-  margin-bottom: 8px;
+#selection.pitPicker {
+  width: min(94vw, 446px);
+}
+.pitPlan {
+  padding: 14px;
+  color: #fff;
+  background: linear-gradient(110deg, #162036, #211c35);
+  border-radius: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.pitPlan > div {
+  display: flex;
+  align-items: center;
+  font-size: 0.91em;
+  gap: 0.6em;
+}
+.pitPlan > div > span {
+  color: #c3c4d2;
+}
+.pitPlan em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 740;
+  color: #6cf4d7;
+}
+#selectionBody .pitPlan p {
+  color: #f7f9fe;
+  margin-top: 0.52em;
+  line-height: 1.28;
+}
+.pitPlan > b {
+  display: block;
+  color: #ffd48b;
+  font-size: 0.8em;
+  margin-top: 0.39em;
+}
+.pitPicker #selectionBody button {
+  font-size: clamp(14px, 1.08vw, 17px);
+}
+.pitPicker #selectionBody button:disabled {
+  opacity: 0.52;
 }
 .pitPicker #selectionBody small {
-  margin-left: auto;
+  font-size: 0.815em;
+  line-height: 1.2;
+  margin-top: 0.12em;
+}
+.pitPicker #selectionBody button strong {
   color: var(--teal);
+  margin-left: auto;
+  font-size: 0.81em;
+}
+.pitPicker #selectionBody button.teamAdvice {
+  border-color: var(--teal);
+}
+.pitPicker #selectionBody button:not([data-tyre]) {
+  text-align: center;
+  justify-content: center;
+  min-height: 44px;
+  background: transparent;
+}
+@media (max-width: 455px), (max-height: 690px) {
+  #selection[open].pitPicker {
+    padding: 14px;
+    gap: 12px;
+  }
+  .pitPicker #selectionBody {
+    gap: 6px;
+  }
+  .pitPicker #selectionBody button {
+    min-height: 47px;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 12px;
+  }
+  .pitPicker .tyreIcon {
+    width: 27px;
+    height: 27px;
+    border-width: 2px;
+    font-size: 11px;
+  }
+  .pitPlan {
+    padding: 10px;
+    font-size: 14px;
+    border-radius: 12px;
+  }
+  #selectionBody .pitPlan p {
+    font-size: 12px;
+  }
+  .pitPicker #selectionBody button.teamAdvice {
+    padding-right: 44px;
+  }
+  .pitPicker #selectionBody button strong {
+    position: absolute;
+    top: 8px;
+    right: 9px;
+    font-size: 10px;
+  }
+  .pitPicker #selectionBody button.teamAdvice small {
+    margin-right: -34px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #selection.pitPicker {
+    width: min(95vw, 780px);
+  }
+  .pitPicker #selectionBody {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pitPicker .pitPlan {
+    grid-row: span 2;
+  }
+  .pitPicker #selectionBody button {
+    font-size: 13px;
+  }
 }
 .gpBoard #selectionBody button > div {
   min-width: 0;
@@ -521,9 +630,6 @@
   font-size: 13px;
   gap: 6px;
 }
-.gp #speedometer {
-  background: radial-gradient(circle, #0b10204f 10%, #0a10264d 56%, transparent 70%);
-}
 .gp #hud .lights {
   top: 26%;
   background: #0c0e18e6;
@@ -539,152 +645,6 @@
   box-shadow:
     0 0 0.59em #f11d3e99,
     inset 0 1px 2px #ffd9d888;
-}
-.gp #map {
-  height: auto;
-  aspect-ratio: 200/124;
-  width: clamp(142px, min(17vw, 29vh), 294px);
-}
-.gp #standings {
-  width: 14.4em;
-}
-#raceControl,
-#raceRadio,
-#gpHealth,
-#gpGhost,
-#gpPit,
-#hybrid {
-  position: absolute;
-  font-size: var(--small-number);
-  font-weight: 690;
-  color: var(--white);
-  text-shadow:
-    0 1px 5px #0e1520,
-    0 1px 2px #0008;
-}
-:is(#raceControl, #raceRadio, #gpHealth, #gpGhost):empty {
-  display: none;
-}
-#gpPit {
-  display: flex;
-  align-items: center;
-  left: var(--race-l);
-  top: calc(var(--race-t) + clamp(49px, 6.05vh, 68px) + 8.53em);
-  padding: 0.62em 0.8em;
-  min-height: 48px;
-  gap: 0.62em;
-  background: var(--instruments);
-  border: var(--hud-border);
-  border-radius: 14px;
-  pointer-events: auto;
-  text-align: left;
-  backdrop-filter: blur(4px);
-}
-#gpPit:disabled {
-  opacity: 0.94;
-}
-#gpPit.needed {
-  border-color: var(--peach);
-  color: var(--peach);
-}
-#gpPit.called {
-  background: #103733de;
-  border-color: var(--mint);
-  color: var(--mint);
-}
-.gpBoxInfo {
-  display: grid;
-  gap: 0.12em;
-}
-.gpBoxInfo small {
-  font-size: 0.84em;
-  color: #eaedf7;
-}
-#gpPit kbd {
-  font-size: 0.86em;
-}
-#gpTyre {
-  display: flex;
-}
-#gpHealth {
-  left: var(--race-l);
-  top: calc(var(--race-t) + clamp(49px, 6.05vh, 68px) + 13.42em);
-  background: #472133cf;
-  border-radius: 7px;
-  padding: 0.35em 0.62em;
-  color: #ffcba2;
-}
-#hybrid {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.68em;
-  bottom: var(--race-b);
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--instruments);
-  padding: 0.55em 0.9em;
-  border-radius: 12px;
-}
-#hybrid > i {
-  width: 8em;
-  height: 0.52em;
-  border-radius: 6px;
-  background: #fff3;
-  overflow: hidden;
-}
-#powerLevel {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--mint);
-  border-radius: inherit;
-  transform-origin: left;
-}
-#hybrid.deploying #powerLevel {
-  background: var(--lilac);
-}
-#powerLabel {
-  min-width: 5.7em;
-  text-align: center;
-  white-space: nowrap;
-}
-#raceControl,
-#raceRadio,
-#gpGhost {
-  top: calc(var(--race-t) + 69px);
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 10px;
-  background: #10142799;
-  padding: 0.4em 0.86em;
-  text-align: center;
-  max-width: min(47vw, 570px);
-}
-#raceControl {
-  color: var(--mint);
-}
-#raceControl.warning,
-#raceRadio[data-flag='warn'] {
-  color: #ffdc7f;
-  background: #281a0cde;
-}
-#raceRadio {
-  top: calc(var(--race-t) + 108px);
-  color: #fff;
-}
-#raceRadio[data-flag='green'] {
-  color: var(--mint);
-}
-#gpGhost {
-  top: calc(var(--race-t) + 72px);
-  left: auto;
-  right: var(--race-r);
-  transform: none;
-  color: #b1f5ff;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @media (max-width: 1220px) {
@@ -1137,107 +1097,6 @@
     margin-top: 6px;
   }
 }
-@media (pointer: coarse), (max-width: 760px) {
-  .gp #standings {
-    width: 12.4em;
-  }
-  .gp #map {
-    width: clamp(83px, 23vw, 126px);
-  }
-  #gpPit {
-    top: calc(var(--race-t) + 69px + 4.28em);
-    min-height: 44px;
-    padding: 4px 8px;
-    gap: 5px;
-    background: #0d13256b;
-    border-radius: 12px;
-  }
-  #gpPit kbd {
-    display: none;
-  }
-  #gpPit .tyreIcon {
-    width: 27px;
-    height: 27px;
-    font-size: 11px;
-    border-width: 2px;
-  }
-  #gpHealth {
-    top: calc(var(--race-t) + 118px + 4.28em);
-    font-size: 10px;
-  }
-  #raceControl,
-  #raceRadio {
-    font-size: clamp(10.5px, 2.75vw, 13px);
-    padding: 0.38em 0.74em;
-    line-height: 1.21;
-    max-width: 55vw;
-    border-radius: 8px;
-    top: calc(var(--race-t) + 19vh + 36px);
-  }
-  #raceRadio {
-    top: calc(var(--race-t) + 19vh + 65px);
-    width: max-content;
-    max-width: 75vw;
-  }
-  #gpGhost {
-    right: var(--race-r);
-    font-size: 10.5px;
-    max-width: 40vw;
-    top: calc(var(--race-t) + 148px);
-  }
-  #hybrid {
-    background: none;
-    bottom: var(--race-b);
-    flex-direction: column;
-    gap: 4px;
-    line-height: 1;
-    padding: 0;
-  }
-  #hybrid > i {
-    width: 5.45em;
-    height: 4px;
-  }
-  #powerLabel {
-    font-size: 10px;
-  }
-  .gp #hud #speedometer {
-    bottom: calc(var(--race-b) + var(--stick) * 0.225);
-  }
-  .gp #hud .lights {
-    top: 31%;
-  }
-}
-@media (orientation: landscape) and (pointer: coarse), (orientation: landscape) and (max-width: 760px) {
-  #gpPit {
-    top: calc(var(--race-t) + 49px + 4em);
-  }
-  #gpHealth {
-    top: calc(var(--race-t) + 95px + 4em);
-  }
-  .gp #hud #speedometer {
-    bottom: calc(var(--race-b) + 20px);
-  }
-  #hybrid {
-    left: auto;
-    right: var(--dial-right);
-    width: var(--dial-size);
-    transform: none;
-  }
-  #raceControl {
-    top: calc(var(--race-t) + 44px);
-  }
-  #raceRadio {
-    top: calc(var(--race-t) + 71px);
-    max-width: 48vw;
-  }
-  #gpGhost {
-    top: calc(var(--race-t) + 54px);
-    max-width: 24vw;
-  }
-  .gp #hud .lights {
-    top: 23%;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   .gp #raceRadio:not(:empty),
   .gp #raceControl:not(:empty) {
@@ -1265,12 +1124,6 @@
     row-gap: 12px;
   }
 }
-@media (max-width: 375px) and (orientation: portrait) {
-  .gp #hud #speedometer {
-    bottom: calc(var(--race-b) + var(--stick) * 0.225);
-  }
-}
-
 #circuitFilters {
   width: min(100%, 520px);
   align-self: center;

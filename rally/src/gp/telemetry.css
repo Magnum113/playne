@@ -1,0 +1,1289 @@
+/* Гран-при и асфальт. Таблица, приборы и сигналы боксов занимают
+   отдельные края кадра, центр остаётся для трассы. */
+.gp #hud {
+  --dash-bg: linear-gradient(114deg, #0e1224ed, #101628cc);
+  --dash-line: 1px solid #ffffff24;
+  --race-mint: #63f2cf;
+  --pod: clamp(216px, 16.9vw, 300px);
+  --data: clamp(13px, 1vw, 18px);
+  --wheel-width: clamp(236px, 18.3vw, 326px);
+  --drive-height: clamp(118px, 9vw, 165px);
+  --chip: clamp(42px, 3.54vw, 64px);
+  --dash-shadow: 0 2px 6px #03061d26, 0 6px 21px #03061d25;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.gp #hud [hidden] {
+  display: none !important;
+}
+#gpTower,
+#gpClock,
+#gpMessages,
+#gpDrive,
+#gpWing,
+#pitApproach,
+#gpService {
+  position: absolute;
+  font-size: var(--data);
+  line-height: 1.13;
+  font-weight: 690;
+}
+#gpTower {
+  left: var(--race-l);
+  top: var(--race-t);
+  width: var(--pod);
+  filter: drop-shadow(0 3px 8px #05092026);
+}
+.towerHeader,
+.towerPosition,
+.towerLap,
+#gpPit,
+#gpDrive .driveRow,
+#gpClock > div:not(#gpGhost),
+#hybrid,
+#gpWing,
+.wingMark,
+.boxButton,
+#pitApproach,
+.laneStatus,
+.jobStatus,
+#jobTyres {
+  display: flex;
+  align-items: center;
+}
+.towerHeader {
+  height: var(--chip);
+  background: var(--dash-bg);
+  border-radius: 12px 12px 0 0;
+  overflow: hidden;
+}
+.towerPosition {
+  justify-content: center;
+  gap: 0.32em;
+  background: var(--mint);
+  color: var(--ink);
+  height: 100%;
+  width: 43%;
+  padding-right: 0.8em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.95em) 100%, 0 100%);
+}
+.towerHeader b,
+.driveRow b,
+.wingMark b,
+#gpClock time,
+#entryDistance,
+.laneStatus time,
+#jobTime {
+  font-family: var(--display);
+  font-weight: 900;
+  font-style: normal;
+  transform: skewX(-9deg);
+  letter-spacing: -0.04em;
+  line-height: 1.06;
+}
+.towerPosition b {
+  font-size: 2.16em;
+}
+.towerPosition span,
+.towerLap span:last-child {
+  padding-top: 0.3em;
+  white-space: nowrap;
+  font-size: 1.01em;
+  opacity: 0.81;
+}
+.towerLap {
+  flex: 1;
+  gap: 0.36em;
+  justify-content: center;
+  padding-right: 0.63em;
+}
+.towerLap span:first-child,
+.jobClock small,
+#gpClock span,
+.driveSpeed small {
+  font-size: 0.78em;
+  letter-spacing: 0.075em;
+  font-weight: 790;
+  text-transform: uppercase;
+  color: #cad0e2;
+}
+.towerLap b {
+  font-size: 1.48em;
+}
+.sectorBand {
+  display: flex;
+  gap: 3px;
+  height: 3px;
+  background: #101325d9;
+}
+.sectorBand > i {
+  flex: 1;
+  background: #ffffff30;
+}
+.sectorBand i i,
+.engineLights i,
+#powerLevel,
+#jobBar i {
+  display: block;
+  height: 100%;
+  background: var(--race-mint);
+  transform-origin: left;
+}
+.sectorBand i.faster i {
+  background: var(--lilac);
+}
+.sectorBand i.slower i {
+  background: #ffbc61;
+}
+#gpTower #standings {
+  display: grid;
+  position: static;
+  inset: auto;
+  width: 100%;
+  margin: 0;
+  list-style: none;
+  font-size: 1em;
+  gap: 1px;
+  padding: 0.28em 0;
+  background: linear-gradient(104deg, #0d1323e0, #11172cc2);
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  box-shadow: none;
+  color: #fff;
+  text-shadow: none;
+  backdrop-filter: none;
+}
+#gpTower #standings li {
+  display: grid;
+  grid-template-columns: 1.65em minmax(0, 1fr) max-content max-content;
+  gap: 0.55em;
+  align-items: center;
+  height: 2.06em;
+  margin: 0;
+  padding: 0 0.72em 0 0.45em;
+  border-radius: 0;
+  color: inherit;
+  font-size: 1em;
+  font-weight: 650;
+  line-height: 1;
+}
+#gpTower #standings li.mine {
+  background: #bdabff;
+  color: #151126;
+}
+#gpTower #standings li b {
+  all: unset;
+  text-align: center;
+  font: 900 0.89em/1 var(--display);
+  transform: skewX(-10deg);
+}
+#gpTower #standings li span {
+  all: unset;
+  display: block;
+  position: relative;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0.16em 0 0.16em 0.76em;
+}
+#gpTower #standings li span:before {
+  content: '';
+  display: block;
+  position: absolute;
+  left: 0.1em;
+  top: 0.16em;
+  width: 0.245em;
+  height: 1em;
+  border-radius: 1px;
+  background: var(--paint);
+  transform: skewX(-10deg);
+}
+#gpTower #standings li time {
+  font-size: 0.91em;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+  opacity: 0.92;
+}
+#gpTower li.inBox:not(.mine) time {
+  color: var(--race-mint);
+}
+#gpTower #standings em {
+  display: grid;
+  place-items: center;
+  color: var(--rubber);
+  border: 1.65px solid;
+  background: #101320;
+  box-shadow: 0 0 0 1.45px #101320;
+  height: 1.61em;
+  width: 1.61em;
+  border-radius: 50%;
+  font:
+    900 0.76em/1 Inter,
+    system-ui;
+}
+#gpTower #standings em:empty {
+  display: none;
+}
+#gpPit {
+  margin-top: 0.55em;
+  width: 100%;
+  min-height: 50px;
+  padding: 0.51em 0.81em 0.51em 0.65em;
+  gap: 0.58em;
+  text-align: left;
+  color: #ffffff;
+  background: var(--dash-bg);
+  border: var(--dash-line);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+#gpPit.needed {
+  color: #ffd39e;
+  border-color: #ffc78a;
+}
+#gpPit.called {
+  background: linear-gradient(100deg, #123b3eea, #0c252cde);
+  color: var(--race-mint);
+  border-color: #65ffd7a3;
+}
+#gpPit:disabled {
+  opacity: 0.94;
+  pointer-events: none;
+}
+#gpPit:disabled .boxButton {
+  display: none;
+}
+#gpPit:hover:not(:disabled),
+#gpWing:hover[aria-disabled='false'],
+#pitApproach:hover:not(:disabled) {
+  border-color: var(--race-mint);
+}
+.gpBoxInfo {
+  display: grid;
+  gap: 0.22em;
+}
+#gpTyre {
+  display: flex;
+}
+#gpCall {
+  font-size: 1.02em;
+  font-weight: 790;
+}
+#gpTemp {
+  font-weight: 550;
+  font-size: 0.86em;
+  color: #e3e7f2;
+}
+.boxButton {
+  margin-left: auto;
+  gap: 0.58em;
+}
+.boxButton svg {
+  width: 1em;
+  height: 1em;
+}
+.gp #hud kbd {
+  font-size: 0.84em;
+  border-radius: 5px;
+  line-height: 1;
+  box-shadow: none;
+  padding: 0.37em 0.55em;
+  background: #ffffff14;
+  border: 1px solid #ffffff4d;
+  color: currentColor;
+}
+#gpHealth,
+#gpGhost {
+  font-size: 0.9em;
+  line-height: 1.24;
+  background: #221523de;
+  color: #ffce96;
+  padding: 0.47em 0.77em;
+  border-radius: 9px;
+  margin-top: 0.48em;
+  width: fit-content;
+  max-width: 100%;
+}
+#gpGhost {
+  margin-left: auto;
+  color: #a8f4ff;
+  background: #0f1b30df;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+:is(#gpHealth, #gpGhost, #raceControl, #raceRadio):empty {
+  display: none;
+}
+#gpClock {
+  top: calc(var(--race-t) + clamp(44px, 3.35vw, 64px) + 10px);
+  right: var(--race-r);
+  text-align: right;
+  width: var(--pod);
+  display: grid;
+  justify-items: end;
+}
+#gpClock > div:not(#gpGhost) {
+  justify-content: space-between;
+  gap: 1em;
+  min-width: 12.1em;
+  background: var(--dash-bg);
+  padding: 0.54em 0.79em 0.39em;
+  border-radius: 11px 11px 0 0;
+}
+#gpClock time {
+  font-size: 1.13em;
+}
+#gpClock .lapBest b {
+  font-size: 0.95em;
+}
+.gp #hud #map {
+  position: absolute;
+  left: var(--race-l);
+  bottom: var(--race-b);
+  top: auto;
+  width: clamp(182px, min(22vw, 34vh), 336px);
+  height: auto;
+  aspect-ratio: 200/124;
+  filter: drop-shadow(0 2px 4px #10132166);
+}
+#gpMessages,
+#pitApproach,
+#gpService {
+  left: 50%;
+  transform: translateX(-50%);
+}
+#gpMessages {
+  top: var(--race-t);
+  display: grid;
+  justify-items: center;
+  gap: 0.49em;
+  width: max-content;
+  max-width: min(42vw, 540px);
+  text-align: center;
+}
+#raceControl,
+#raceRadio {
+  background: var(--dash-bg);
+  color: white;
+  padding: 0.69em 1em;
+  border-radius: 10px;
+  box-shadow: var(--dash-shadow);
+}
+#raceControl,
+#raceRadio[data-flag='warn'] {
+  background: #312415ec;
+  color: #ffda74;
+}
+#raceRadio[data-flag='green'] {
+  color: var(--race-mint);
+}
+#raceControl {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+}
+#raceControl:before {
+  content: '';
+  background: currentColor;
+  width: 1.3em;
+  height: 0.87em;
+  transform: skewX(-11deg);
+}
+#gpMessages #raceControl:empty,
+#gpMessages #raceRadio:empty {
+  display: none;
+}
+
+/* Приборы болида */
+#gpDrive,
+#gpWing {
+  right: var(--race-r);
+  width: var(--wheel-width);
+  box-shadow: var(--dash-shadow);
+  background: var(--dash-bg);
+  border: var(--dash-line);
+  border-radius: 14px;
+}
+#gpDrive {
+  bottom: var(--race-b);
+  height: var(--drive-height);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.47em;
+  padding: 0.66em 0.93em 0.73em;
+}
+#gpDrive #speedometer,
+#gpDrive #revLevel,
+#gpDrive #speed,
+#gpDrive #gear {
+  all: unset;
+  display: block;
+  box-sizing: border-box;
+}
+#gpDrive #speedometer {
+  display: grid;
+  gap: 0.35em;
+  min-width: 0;
+}
+.engineLights {
+  height: 0.52em;
+  width: 100%;
+  transform: skewX(-19deg);
+  background: #ffffff32;
+  mask-image: repeating-linear-gradient(90deg, black 0 5.2%, transparent 5.2% 6.25%);
+}
+#gpDrive #revLevel {
+  height: 100%;
+  display: block;
+  transform-origin: left;
+  background: linear-gradient(90deg, var(--mint) 16%, #83e9ea 52%, #c9a7ff 79%, #ff714f 98%);
+}
+#gpDrive .redline #revLevel {
+  background: #ff6e55;
+}
+#gpDrive .driveRow {
+  gap: 0.84em;
+}
+#gpDrive #gear,
+#gpDrive #speed {
+  transform: skewX(-9deg);
+  font: 900 2.85em/1 var(--display);
+  letter-spacing: -0.05em;
+}
+#gpDrive #gear {
+  display: grid;
+  place-items: center;
+  height: 1.28em;
+  min-width: 1.32em;
+  padding-right: 0.075em;
+  font-size: 2.63em;
+  background: var(--mint);
+  color: var(--ink);
+  border-radius: 0.18em;
+}
+#gpDrive .redline #gear {
+  background: #ff875d;
+}
+.driveSpeed {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 0.4em;
+  justify-items: end;
+}
+.driveSpeed small {
+  font-size: 0.74em;
+  letter-spacing: 0;
+  padding-bottom: 0.22em;
+  white-space: nowrap;
+}
+.pedalInput {
+  width: 1.01em;
+  height: 3.1em;
+  background: linear-gradient(90deg, #ffffff37 40%, transparent 40% 60%, #ffffff37 60%);
+  display: flex;
+  justify-content: space-between;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.pedalInput i {
+  height: 100%;
+  width: 40%;
+  background: var(--race-mint);
+  transform-origin: bottom;
+}
+.pedalInput #gpBrake {
+  background: #ff8768;
+}
+#hybrid {
+  gap: 0.59em;
+  min-height: 1.34em;
+  font-size: 0.95em;
+}
+#hybrid > i {
+  flex: 1;
+  height: 0.38em;
+  border-radius: 1px;
+  background: #ffffff30;
+  overflow: hidden;
+}
+#hybrid kbd {
+  padding: 0.25em 0.4em;
+  min-width: 1.7em;
+}
+#hybrid.deploying {
+  color: #dcbdff;
+}
+#hybrid.deploying #powerLevel {
+  background: #c39bff;
+}
+#powerLabel {
+  min-width: 3em;
+  text-align: right;
+}
+#gpWing {
+  bottom: calc(var(--race-b) + var(--drive-height) + 0.49em);
+  min-height: 48px;
+  padding: 0.62em 0.91em;
+  justify-content: space-between;
+  gap: 0.52em;
+  border-radius: 12px;
+  pointer-events: auto;
+  color: #e7eaf3;
+  touch-action: none;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+#gpWing[aria-disabled='true'] {
+  cursor: default;
+}
+.wingMark {
+  gap: 0.37em;
+}
+.wingMark svg {
+  width: 1.84em;
+  height: 1.31em;
+}
+.wingMark b {
+  font-size: 0.98em;
+}
+.wingStatus {
+  display: grid;
+  text-align: left;
+  gap: 0.15em;
+  flex: 1;
+  margin-left: 0.1em;
+  line-height: 1;
+  white-space: nowrap;
+}
+#wingLabel {
+  font-size: 0.9em;
+}
+#wingDistance {
+  font-size: 0.94em;
+  font-weight: 720;
+}
+#gpWing[data-state='next'] #wingLabel {
+  font-size: 0.77em;
+  font-weight: 500;
+  opacity: 0.86;
+}
+#gpWing[data-state='ready'] {
+  border-color: #65ffdc;
+  color: #9fffe6;
+  background: #0e3639f0;
+}
+#gpWing[data-state='ready'] kbd {
+  background: var(--race-mint);
+  color: var(--ink);
+}
+#gpWing[data-state='open'] {
+  background: var(--race-mint);
+  border-color: #b6ffea;
+  color: #0a2728;
+  box-shadow: 0 0 18px #3bf2c038;
+}
+#gpWing[data-state='open'] kbd {
+  border-color: #1d6b6199;
+}
+#gpWing[data-state='open'] .activeFlap {
+  transform: translateY(-5px);
+}
+#gpWing[data-state='blocked'] {
+  color: #ffd49f;
+}
+#gpWing .activeFlap {
+  transition: transform 0.19s var(--ease);
+}
+#gpWing:active[aria-disabled='false'] {
+  scale: 0.974;
+}
+#gpWing[data-state='none'] {
+  display: none;
+}
+
+/* Въезд и выпуск */
+#pitApproach {
+  --signal: var(--lilac);
+  top: var(--race-t);
+  min-height: 4.15em;
+  background: linear-gradient(115deg, #100f20f7, #15192ce8);
+  color: white;
+  overflow: hidden;
+  pointer-events: auto;
+  padding: 0 1.07em 0 0;
+  gap: 0.92em;
+  text-align: left;
+  border: var(--dash-line);
+  border-radius: 13px;
+  box-shadow: var(--dash-shadow);
+}
+#pitApproach.urgent {
+  --signal: #ffd390;
+}
+#pitApproach.booked {
+  --signal: var(--race-mint);
+}
+.boxArrow {
+  align-self: stretch;
+  width: 3.9em;
+  display: grid;
+  place-items: center;
+  padding-right: 0.46em;
+  background: var(--signal);
+  color: var(--ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.74em) 100%, 0 100%);
+}
+.boxArrow svg {
+  width: 2.25em;
+  height: 2.25em;
+}
+.left .boxArrow svg {
+  transform: scaleX(-1);
+}
+.entryCopy {
+  display: grid;
+  gap: 0.22em;
+  white-space: nowrap;
+}
+.entryCopy b {
+  font-weight: 770;
+  font-size: 1.08em;
+}
+.entryCopy span {
+  color: var(--signal);
+  font-size: 0.88em;
+}
+#entryDistance {
+  font-size: 1.31em;
+  min-width: 4.65em;
+  text-align: right;
+  white-space: nowrap;
+}
+.entryMeter {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  transform-origin: left;
+  background: var(--signal);
+  transform: scaleX(var(--until));
+}
+#gpService {
+  top: var(--race-t);
+  display: grid;
+  justify-items: center;
+  gap: 0.65em;
+  text-shadow: none;
+  white-space: nowrap;
+}
+.laneStatus,
+.jobStatus {
+  background: var(--dash-bg);
+  border-radius: 14px;
+  border: var(--dash-line);
+  gap: 1em;
+  padding: 0.48em 0.94em 0.48em 0.55em;
+  box-shadow: var(--dash-shadow);
+}
+#pitLimit {
+  display: grid;
+  place-items: center;
+  min-width: 2.47em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 0.255em solid #ff3b4e;
+  background: white;
+  color: #101424;
+  font-weight: 900;
+  font-size: 1.13em;
+}
+#pitLimit.slowing {
+  color: #cb112a;
+}
+.laneStatus time {
+  font-size: 1.32em;
+  color: var(--race-mint);
+}
+#gpService .jobStatus {
+  display: none;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+#hud[data-pit='stop'] .jobStatus,
+#gpService.sent .jobStatus {
+  display: flex;
+}
+#hud[data-pit='stop'] .laneStatus,
+#gpService.sent .laneStatus {
+  display: none;
+}
+#hud[data-pit='stop'] #gpService,
+#gpService.sent {
+  top: auto;
+  bottom: var(--race-b);
+}
+.jobClock {
+  display: grid;
+  background: #22223dd9;
+  padding: 1.05em 1.4em 1em 1.1em;
+  gap: 0.25em;
+  align-content: center;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 1em) 100%, 0 100%);
+}
+.jobClock small {
+  color: #d8d1ff;
+}
+#jobTime {
+  display: inline-block;
+  font-size: 2.05em;
+  min-width: 3.15em;
+  font-style: normal;
+}
+.jobWork {
+  display: grid;
+  gap: 0.38em;
+  padding: 0.69em 1.2em 0.8em 0.64em;
+  min-width: 12.4em;
+  text-align: left;
+}
+#jobTyres {
+  gap: 0.31em;
+}
+#jobTyres svg {
+  width: 1.01em;
+  height: 1.01em;
+}
+#jobTyres .tyreIcon {
+  width: 2.11em;
+  height: 2.11em;
+  font-size: 0.81em;
+  border-width: 2px;
+}
+#jobStage {
+  font-size: 1.09em;
+}
+#jobBar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: 4px;
+  gap: 4px;
+  background: linear-gradient(90deg, #ffffff26, #ffffff21);
+}
+#jobBar i {
+  background: var(--lilac);
+}
+.sent #jobBar i,
+.sent .jobClock {
+  background: var(--race-mint);
+}
+.sent #jobStage {
+  color: var(--race-mint);
+}
+.sent .jobClock,
+.sent .jobClock small {
+  color: var(--ink);
+}
+#hud:is([data-pit='in'], [data-pit='stop'], [data-pit='out']) :is(#gpWing, #hybrid, #gpPit) {
+  display: none;
+}
+#hud[data-pit='stop'] :is(#gpDrive, #map, #gpClock, #gpHealth, #standings),
+#hud[data-pit='stop'] .touch {
+  visibility: hidden;
+}
+#hud[data-pit='stop'] .towerHeader {
+  border-radius: 11px;
+}
+#hud[data-pit='stop'] .sectorBand {
+  visibility: hidden;
+}
+#hud:is([data-pit='in'], [data-pit='out']) .touch {
+  opacity: 0.33;
+}
+#hud:not([data-pit='']) #gpMessages {
+  top: calc(var(--race-t) + 5.3em);
+}
+#hud[data-pit='stop'] #gpMessages {
+  top: var(--race-t);
+}
+.gp .help {
+  gap: clamp(10px, 1vw, 22px);
+  font-size: clamp(12px, 0.92vw, 18px);
+}
+@media (max-width: 1320px) {
+  .gp .help span:has(kbd):nth-last-child(-n + 2) {
+    display: none;
+  }
+}
+
+.boxButton svg,
+#jobTyres svg {
+  transform: rotate(180deg);
+}
+#gpClock > div.lapBest:not(#gpGhost) {
+  border-radius: 0 0 11px 11px;
+  background: #0b1229ad;
+  padding: 0.34em 0.79em 0.52em;
+  color: #eee8ff;
+}
+#gpClock[data-sector='gain'] .lapBest b {
+  color: #71f6ce;
+}
+#gpClock[data-sector='loss'] .lapBest b {
+  color: #ffcb84;
+}
+@media (max-height: 640px) and (pointer: fine) and (min-width: 761px) {
+  #gpTower #standings .far {
+    display: none;
+  }
+  .gp #hud {
+    --pod: 202px;
+    --data: 12px;
+    --drive-height: 103px;
+    --chip: 38px;
+    --wheel-width: 216px;
+  }
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .gp #hud {
+    --pod: clamp(143px, 40.5vw, 192px);
+    --data: clamp(11px, 2.85vw, 14px);
+    --chip: clamp(33px, 8.5vw, 40px);
+    --dash-bg: linear-gradient(112deg, #0d1328ce, #0c1027a8);
+    --wheel-width: calc(var(--pedal-w) * 2 + var(--pedal-gap));
+  }
+  #gpTower {
+    top: calc(var(--race-t) + 4px);
+    filter: none;
+  }
+  .towerHeader {
+    border-radius: 9px 9px 0 0;
+  }
+  .towerPosition {
+    padding-right: 0.55em;
+    gap: 0.22em;
+  }
+  .towerPosition b {
+    font-size: 1.75em;
+  }
+  .towerPosition span,
+  .towerLap span:last-child {
+    font-size: 0.96em;
+  }
+  .towerLap {
+    padding-right: 0.5em;
+    gap: 0.24em;
+  }
+  .towerLap b {
+    font-size: 1.22em;
+  }
+  .towerLap span:first-child {
+    letter-spacing: 0.03em;
+  }
+  #gpTower #standings {
+    padding: 0.17em 0;
+    gap: 0;
+    border-radius: 0 0 9px 9px;
+    background: linear-gradient(108deg, #0a10269c, #0d112682);
+  }
+  #gpTower #standings .far,
+  #gpTower #standings li.mine {
+    display: none;
+  }
+  #gpTower #standings li {
+    gap: 0.38em;
+    height: 1.78em;
+    line-height: 1;
+    padding: 0 0.6em 0 0.36em;
+    grid-template-columns: 1.46em minmax(0, 1fr) max-content max-content;
+  }
+  #gpTower #standings li time {
+    font-weight: 730;
+    font-size: 0.94em;
+  }
+  #gpTower #standings em {
+    font-size: 0.735em;
+    border-width: 1.5px;
+  }
+  #gpPit {
+    min-height: 44px;
+    margin-top: 5px;
+    border-radius: 10px;
+    padding: 0.29em 0.59em;
+    gap: 0.46em;
+  }
+  #gpPit .tyreIcon {
+    width: 26px;
+    height: 26px;
+    border-width: 2px;
+    font-size: 10px;
+  }
+  #gpCall {
+    font-size: 1.03em;
+  }
+  #gpTemp {
+    font-size: 0.87em;
+  }
+  #gpHealth {
+    font-size: 0.9em;
+    padding: 0.39em 0.62em;
+  }
+  #gpWing kbd,
+  #gpPit kbd,
+  #hybrid kbd,
+  #gpClock > div.lapBest:not(#gpGhost) {
+    display: none;
+  }
+  #gpClock {
+    top: calc(var(--race-t) + 48px);
+    width: min(42vw, 210px);
+  }
+  #gpClock > div:not(#gpGhost) {
+    border-radius: 7px;
+    min-width: 0;
+    gap: 0.65em;
+    padding: 0.55em 0.61em;
+    background: #0b112698;
+  }
+  #gpClock time {
+    font-size: 1.02em;
+  }
+  #gpClock[data-sector] > div:first-child:not(#gpGhost) {
+    display: none;
+  }
+  #gpClock[data-sector] > div.lapBest:not(#gpGhost) {
+    display: flex;
+    border-radius: 7px;
+    background: #10162bcb;
+    min-width: 0;
+    padding: 0.55em 0.61em;
+    white-space: nowrap;
+  }
+  #gpGhost {
+    margin-top: 5px;
+    border-radius: 7px;
+  }
+  .gp #hud #map {
+    top: calc(var(--race-t) + 79px);
+    right: var(--race-r);
+    width: clamp(102px, 30vw, 143px);
+    bottom: auto;
+    left: auto;
+  }
+  .gp #hud:has(#gpGhost:not(:empty)) #map {
+    top: calc(var(--race-t) + 105px);
+  }
+  #gpDrive {
+    left: calc(var(--race-l) + var(--stick) + 3px);
+    right: calc(var(--race-r) + var(--wheel-width) + 3px);
+    bottom: calc(var(--race-b) + 0.09 * var(--stick));
+    align-items: center;
+    width: auto;
+    height: auto;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    text-shadow: var(--hud-copy);
+    font-size: clamp(9.5px, 2.65vw, 14px);
+  }
+  #gpDrive #speedometer {
+    gap: 0.6em;
+    min-width: 0;
+    justify-items: center;
+    filter: drop-shadow(0 1px 5px #0f1731bc);
+  }
+  #gpDrive .engineLights {
+    width: 94%;
+    height: 0.45em;
+    background: #0d1426a9;
+  }
+  #gpDrive .driveRow {
+    display: grid;
+    grid-template-areas: 'speed speed' 'unit gear';
+    align-items: center;
+    justify-content: center;
+    gap: 0.41em;
+  }
+  #gpDrive .driveSpeed {
+    display: contents;
+  }
+  #gpDrive #speed {
+    grid-area: speed;
+    min-width: 2.33em;
+    text-align: center;
+    font-size: min(3em, 7.15vw);
+    text-shadow: var(--hud-copy);
+  }
+  #gpDrive #gear {
+    grid-area: gear;
+    min-width: 1.57em;
+    width: 1.57em;
+    height: 1.26em;
+    font-size: 1.39em;
+    text-shadow: none;
+  }
+  #gpDrive .driveSpeed small {
+    grid-area: unit;
+    font-size: 0.87em;
+    color: white;
+    text-shadow: var(--hud-copy);
+    justify-self: end;
+  }
+  #gpDrive .pedalInput {
+    display: none;
+  }
+  #hybrid {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 0.39em;
+    row-gap: 0.31em;
+    justify-items: center;
+    font-size: 1em;
+  }
+  #hybrid > i {
+    grid-column: span 2;
+    grid-row: 1;
+    width: 100%;
+    height: 4px;
+    background: #0c1327ae;
+    border-radius: 2px;
+  }
+  #powerLabel {
+    min-width: 0;
+  }
+  #gpWing {
+    bottom: calc(var(--race-b) + var(--pedal-h) + var(--pedal-gap) + (var(--stick) - var(--pedal-h)) * 0.2);
+    height: 44px;
+    min-height: 44px;
+    padding: 0.3em 0.68em;
+    border-radius: 13px;
+    gap: 0.56em;
+    justify-content: center;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    background: linear-gradient(110deg, #0f192ece, #15172ba8);
+    border-color: #dbe7ff80;
+  }
+  [data-manual] #gpWing {
+    bottom: calc(
+      var(--race-b) + max(50px, var(--stick) * 0.5) + max(44px, var(--stick) * 0.36) + 2 * var(--pedal-gap)
+    );
+  }
+  .wingMark {
+    gap: 0.28em;
+  }
+  .wingMark svg {
+    width: 1.54em;
+  }
+  .wingMark b {
+    font-size: 0.94em;
+  }
+  .wingStatus {
+    gap: 0.22em;
+    flex: none;
+    margin: 0;
+    font-size: 1.04em;
+  }
+  #wingLabel {
+    font-size: 0.91em;
+  }
+  #gpMessages {
+    top: calc(var(--race-t) + max(172px, 16vh + 36px));
+    max-width: 80vw;
+  }
+  #raceControl,
+  #raceRadio {
+    padding: 0.5em 0.73em;
+    border-radius: 8px;
+  }
+  .gp #hud .lights {
+    top: 29.5%;
+  }
+  #pitApproach,
+  #gpService {
+    top: calc(var(--race-t) + max(174px, 15vh + 42px));
+    max-width: calc(100vw - var(--race-r) - var(--race-l));
+  }
+  #pitApproach {
+    min-height: 46px;
+    gap: 0.61em;
+    padding-right: 0.8em;
+    border-radius: 10px;
+  }
+  #entryDistance {
+    font-size: 1.21em;
+  }
+  #hud:not([data-pit='']) #gpMessages {
+    top: calc(var(--race-t) + max(228px, 15vh + 96px));
+  }
+  #hud[data-pit='stop'] #gpMessages {
+    top: calc(var(--race-t) + 57px);
+  }
+  .laneStatus,
+  .jobStatus {
+    background: linear-gradient(110deg, #0e1020f2, #111628dc);
+  }
+  .jobClock {
+    min-width: 9em;
+  }
+  .jobWork {
+    min-width: 11.2em;
+  }
+  #hud[data-pit='stop'] #gpService,
+  #gpService.sent {
+    bottom: calc(var(--race-b) + 3.2vh);
+    top: auto;
+  }
+  #hud:is([data-pit='in'], [data-pit='out']) #gpDrive {
+    bottom: calc(var(--race-b) + 0.21 * var(--stick));
+  }
+  #gpService.sent {
+    bottom: calc(var(--race-b) + var(--stick) + 6px);
+  }
+}
+@media (max-width: 370px) and (orientation: portrait) {
+  .wingMark svg {
+    display: none;
+  }
+  #gpDrive #speed {
+    font-size: 6.64vw;
+  }
+  #gpDrive {
+    font-size: 9px;
+  }
+  #gpDrive #gear {
+    font-size: 1.32em;
+  }
+  .gp #hud .lights {
+    top: 32%;
+  }
+  #hud[data-pit='approach'] #gpHealth {
+    display: none;
+  }
+  #gpService,
+  #pitApproach {
+    top: calc(var(--race-t) + 144px);
+  }
+  #hud:not([data-pit='']) #gpMessages {
+    top: calc(var(--race-t) + 196px);
+  }
+}
+@media (orientation: landscape) and (pointer: coarse), (orientation: landscape) and (max-width: 760px) {
+  .gp #hud {
+    --pod: clamp(144px, 20vw, 205px);
+    --data: var(--small-number);
+    --chip: 32px;
+  }
+  .gp #hud #map,
+  .gp #hud:has(#gpGhost:not(:empty)) #map {
+    top: auto;
+    bottom: var(--race-b);
+    left: var(--map-left);
+    right: auto;
+    width: clamp(90px, 18vw, 161px);
+  }
+  #gpDrive,
+  #hud:is([data-pit='in'], [data-pit='out']) #gpDrive {
+    left: auto;
+    right: var(--dial-right);
+    width: var(--dial-size);
+    bottom: var(--race-b);
+    font-size: clamp(9px, 1.3vw, 13px);
+  }
+  #gpTower #standings {
+    font-size: 0.96em;
+  }
+  #gpTower #standings li {
+    height: 1.6em;
+  }
+  #gpMessages,
+  #pitApproach,
+  #gpService {
+    top: calc(var(--race-t) + 4px);
+  }
+  #gpMessages {
+    max-width: 44vw;
+  }
+  #hud:not([data-pit='']) #gpMessages {
+    top: calc(var(--race-t) + 56px);
+  }
+  #hud[data-pit='stop'] #gpMessages {
+    top: calc(var(--race-t) + 3px);
+  }
+  #hud[data-pit='stop'] #gpService,
+  #gpService.sent {
+    bottom: var(--race-b);
+    top: auto;
+  }
+  #gpService .jobWork {
+    padding: 0.55em 0.86em 0.55em 0.33em;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.47em;
+  }
+  .jobClock {
+    padding: 0.52em 1.53em 0.47em 0.93em;
+  }
+  #jobTime {
+    font-size: 1.45em;
+  }
+  #jobBar {
+    grid-column: 1/-1;
+  }
+  #gpDrive #speed {
+    font-size: clamp(21px, 3.8vw, 42px);
+  }
+  .gp #hud .lights {
+    top: 24%;
+  }
+  #gpGhost {
+    max-width: 24vw;
+  }
+}
+@media (max-height: 386px) and (orientation: landscape) {
+  .gp #hud {
+    --chip: 28px;
+  }
+  #gpTower #standings li {
+    height: 1.52em;
+  }
+  #gpDrive,
+  #hud:is([data-pit='in'], [data-pit='out']) #gpDrive {
+    right: calc(var(--race-r) + var(--wheel-width) + 7px);
+  }
+  #gpService.sent {
+    bottom: calc(var(--race-b) + var(--stick) + 4px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #gpWing[data-state='ready'] .wingMark svg {
+    animation: wingReady 0.48s ease-out 2;
+  }
+  @keyframes wingReady {
+    50% {
+      transform: translateY(-2px);
+      filter: drop-shadow(0 0 2px currentColor);
+    }
+  }
+  #gpService:not([hidden]),
+  #pitApproach:not([hidden]) {
+    animation: radio-in 0.24s var(--ease);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gpWing,
+  #gpWing .activeFlap {
+    transition: none;
+  }
+}

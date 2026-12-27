@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { library } from '../models.js';
+import { WHEEL_OFF, WHEEL_ON } from './pit.js';
 import { teams } from './teams.js';
 import { livery, rubber } from './coats.js';
 import { paintSurface, tyreSurface, tireNormals, lampSurface, clearcoatProperties } from './finish.js';
@@ -8,7 +9,7 @@ import { paintSurface, tyreSurface, tireNormals, lampSurface, clearcoatPropertie
 let pending, parts;
 const cars = new Map(),
   tyres = new Map();
-const hubs = [
+export const hubs = [
   [-0.804, 0.3525, -1.7],
   [0.804, 0.3525, -1.7],
   [-0.765, 0.355, 1.7],
@@ -45,6 +46,74 @@ function compound(code) {
     tyres.set(code, map);
   }
   return tyres.get(code);
+}
+
+// Prepare the tread and relief together. The first pair of rain tyres
+// otherwise triggers a canvas readback in the middle of a service frame.
+export function warmTyres(renderer, types) {
+  for (const code of types) {
+    const map = compound(code);
+    renderer.initTexture(map);
+    renderer.initTexture(tireNormals(map));
+  }
+}
+
+// The wheel leaving the hub has the very same Blender geometry and rotation
+// as the attached one. It gets an independent material, so changing compounds
+// cannot repaint a used wheel already in a mechanic's hands.
+export function spareSet(car, parent) {
+  const state = new THREE.Vector4();
+  const material = tyreSurface(compound('M'), state);
+  const wheels = hubs.map((_, i) => {
+    const mesh = new THREE.Mesh(car.root.children[i + 1].geometry, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  });
+  return {
+    wheels,
+    fit(code, wear, wet) {
+      state.set(wear, wet, 0, 0);
+      if (material.map.name === code) return;
+      material.map = compound(code);
+      material.normalMap = tireNormals(material.map);
+    },
+    dispose: () => material.dispose(),
+  };
+}
+
+// Two complete nose assemblies. Use the same hinge as the rendered car at
+// the hand-off, and keep the discarded wing beside its own mechanic.
+export function spareNose(car, parent, used) {
+  const wear = new THREE.Vector2();
+  const surface = new THREE.Vector4();
+  const material = paintSurface(car.root.children[5].material.map, wear, surface);
+  const nose = new THREE.Group();
+  const origin = new THREE.Vector3(...frontHinge);
+  const parts = [5, 6].map((i) => {
+    const mesh = new THREE.Mesh(car.root.children[i].geometry, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.position.copy(origin).negate();
+    return mesh;
+  });
+  const base = new THREE.Group(),
+    flap = new THREE.Group();
+  base.position.copy(origin);
+  base.add(parts[0], flap);
+  flap.add(parts[1]);
+  nose.add(base);
+  parent.add(nose);
+  return {
+    nose,
+    fit(car) {
+      const damage = used ? car.pitting.damage : 0;
+      base.rotation.set(damage * 0.11, damage * 0.21, damage * 0.064, 'YXZ');
+      flap.rotation.x = -damage * 0.47;
+      wear.set(damage, 0);
+      surface.set(0, car.water, used ? car.grime : 0, 0);
+    },
+    dispose: () => material.dispose(),
+  };
 }
 
 // Развёртки в координатах Blender разделены по деталям. Сворачиваем кузов и
@@ -232,10 +301,12 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
     rear = 0,
     wheel = 0,
     aero = 0,
+    flap = aero,
     brake = 0,
     roll = 0,
     pitch = 0,
     service = 0,
+    changeNose = false,
     wear = 0,
     wet = 0,
     grime = 0,
@@ -253,7 +324,7 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
     surface.set(wear, wet, grime, heat);
     const chassis = rig[0];
     chassis.makeRotationFromEuler(angles.set(pitch, 0, roll));
-    const lifted = service >= 0.37 && service < 0.6;
+    const lifted = service >= WHEEL_OFF && service < WHEEL_ON;
     for (let i = 1; i <= 4; i++) {
       if (lifted || i === wheel) {
         hide(i);
@@ -267,12 +338,12 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
         .makeRotationFromEuler(angles.set((x < 0 ? distance : -distance) / y, turn, 0))
         .setPosition(x, y, z);
     }
-    if (front >= 0.85) {
+    if (changeNose || front >= 0.85) {
       hide(5);
       hide(6);
     } else {
       hinge(5, frontHinge, front * 0.11, front * 0.21, front * 0.064, 0);
-      hinge(6, frontHinge, aero * 0.29 - front * 0.47, 0, 0, 5);
+      hinge(6, frontHinge, flap * 0.29 - front * 0.47, 0, 0, 5);
     }
     if (rear >= 0.85) {
       hide(7);

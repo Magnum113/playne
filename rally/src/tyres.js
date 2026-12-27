@@ -157,11 +157,14 @@ export function traction(body, c, id, command, city, grip, airborne, contact = t
     live && c.steer * c.sl > 0 ? sm(Math.abs(c.sl), 0.09, 0.29) * Math.min(0.46, Math.abs(c.sl) * 0.73) : 0;
   const limit = steerLimit(speed, city) + catchAngle;
   c.st = approach(c.st, c.steer * limit, opposite ? 3.7 : 2.86);
-  const brake = command.brk;
-  const gas = command.thr;
-  if (brake && speed < 0.6 && !gas && !hand) c.reverse += DT;
+  // Space is always the service brake, even when rolling backwards.
+  // S and the down arrow keep their brake-to-reverse behaviour.
+  const brake = command.holdBrake ? 1 : command.brk;
+  const gas = command.holdBrake ? 0 : command.thr;
+  if (command.holdBrake) c.reverse = 0;
+  else if (brake && speed < 0.6 && !gas && !hand) c.reverse += DT;
   else if (!brake || gas || hand || v > 1) c.reverse = 0;
-  const backwards = c.reverse > 0.35 || v < -0.65;
+  const backwards = !command.holdBrake && (c.reverse > 0.35 || v < -0.65);
   const foot = backwards ? gas : brake;
   const drive = backwards ? -brake : gas * (brake ? 0 : 1);
   const maxV = city ? spec.speed / 3.6 : 59.5;

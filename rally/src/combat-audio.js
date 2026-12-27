@@ -41,8 +41,8 @@ const maxVoices = 36;
 const direct = { pan: 0, level: 1, delay: 0, cutoff: 16000 };
 const detune = () => 0.965 + Math.random() * 0.07;
 const imports = {
-  contacts: () => import('../sound/contacts.json', { with: { type: 'json' } }),
-  combat: () => import('../sound/combat.json', { with: { type: 'json' } }),
+  contacts: () => import('../sound/contacts.js'),
+  combat: () => import('../sound/combat.js'),
 };
 
 export function createEffects(ctx, master, unpack) {

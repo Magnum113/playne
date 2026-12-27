@@ -270,9 +270,9 @@ export async function createView(stage, progress) {
     if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits, race.grid);
     FX.FN.u.ex.value = 0.285 * (1 + 0.85 * dk);
     shot(sun, ice.visible ? mirror : undefined);
-    if (!menu) prepareEffects();
   }
   return {
+    warm: () => prepareEffects(CARS.flatMap((car) => car.shell?.prepare() ?? [])),
     async select(id, lineup = [id]) {
       const models = await Promise.all(lineup.map((key) => (key ? getModel(key) : null)));
       models.forEach((model, i) => {

@@ -78,7 +78,7 @@ export function glassShower(scene) {
   const shapes = [-0.53, 0, 0.53].map((x, i) => split(x, 19, 531 + 17 * i));
   // Первый комплект готовим на старте, чтобы компиляция шейдера
   // не задерживала кадр первого разбитого стекла.
-  const pool = [pane(shapes[0])];
+  const pool = shapes.map(pane);
   let used = 0;
   function pane(geo) {
     const o = new THREE.Mesh(

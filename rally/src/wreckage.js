@@ -16,6 +16,13 @@ function tearOff(scene, h, car, wing, winter, circuit) {
     ? { frame: car.wing.clone(true), offset: car.wing.position }
     : car.shell.detached(h.bumper);
   const object = part.frame;
+  // A reused bumper was already tumbling and shrinking on the previous lap.
+  // Compute its local hit box before applying the new world transform.
+  if (!wing) {
+    object.position.set(0, 0, 0);
+    object.quaternion.identity();
+    object.scale.setScalar(1);
+  }
   const origin = new THREE.Vector3(h.originX, h.y, h.originZ);
   const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(h.p, -h.h, h.q, 'YXZ'));
   const position = part.offset.clone().applyQuaternion(rotation).add(origin);

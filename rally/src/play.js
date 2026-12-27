@@ -23,7 +23,7 @@ const stage = $('stage'),
   coarse = matchMedia('(pointer:coarse)');
 const touch = () => coarse.matches || innerWidth <= 760;
 const keys = new Set();
-const driving = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
+const driving = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight'];
 let view,
   circuit,
   race,
@@ -74,11 +74,13 @@ function controls() {
   const { gas, steer, brake, hand } = pad.input;
   const left = keys.has('KeyA') || keys.has('ArrowLeft');
   const right = keys.has('KeyD') || keys.has('ArrowRight');
+  const holdBrake = keys.has('Space');
   return {
-    gas: keys.has('KeyW') || keys.has('ArrowUp') ? 1 : gas,
+    gas: holdBrake ? 0 : keys.has('KeyW') || keys.has('ArrowUp') ? 1 : gas,
     steer: left || right ? Number(right) - Number(left) : steer,
-    brake: brake || keys.has('KeyS') || keys.has('ArrowDown'),
-    hand: hand || keys.has('Space'),
+    brake: holdBrake || brake || keys.has('KeyS') || keys.has('ArrowDown'),
+    holdBrake,
+    hand: hand || keys.has('ShiftLeft') || keys.has('ShiftRight'),
     shift: gearStep,
   };
 }
@@ -114,6 +116,7 @@ async function go() {
   quality.reset();
   countdown = 3;
   view.render(race, DT, quality.pixels);
+  await view.warm();
   transition('countdown');
   instruments();
   audio.rev(race, true);
@@ -213,7 +216,7 @@ addEventListener('keydown', (e) => {
     document.querySelector('dialog[open]')
   )
     return;
-  if ((e.code === 'Enter' || e.code === 'Space') && e.target.closest?.('button,a')) return;
+  if ((e.code === 'Enter' || (e.code === 'Space' && !active())) && e.target.closest?.('button,a')) return;
   if (driving.includes(e.code) || e.code === 'Enter') e.preventDefault();
   if (e.repeat) return;
   switch (e.code) {

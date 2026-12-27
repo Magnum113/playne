@@ -127,20 +127,35 @@ function voice(ctx, engine) {
 
   let previousGear,
     wasInPit = false,
+    wheelProgress = 0,
     shiftTime = -1,
     last = -1;
-  function update({ rpm, gear, gas = 0, speed = 0, skid = 0, near = 0, pit = false, boost = 0 }) {
+  function update({
+    rpm,
+    gear,
+    gas = 0,
+    speed = 0,
+    skid = 0,
+    near = 0,
+    pit = false,
+    service = 0,
+    boost = 0,
+  }) {
     const t = ctx.currentTime;
     const shifted = previousGear != null && previousGear !== gear && !pit;
     if (!shifted && pit === wasInPit && t - last < 0.011) return;
     last = t;
-    if (pit && !wasInPit) {
-      // Снятие и затяжка гаек на обеих сторонах машины. Проезд по пит-лейну тихий.
-      play(tools[0], gain(out, 0.55), false, 1, 0.04);
-      play(tools[0], gain(out, 0.3), false, 1.12, 0.16);
-      play(tools[1], gain(out, 0.52), false, 1.05, 1.14);
-      play(tools[1], gain(out, 0.29), false, 0.96, 1.25);
+    // Tie each pair of tool sounds to a socket contact. Penalties and a
+    // restart from pause cannot trigger both sounds before work begins.
+    if (pit && service >= 0.07 && service < 0.28 && wheelProgress < 0.07) {
+      play(tools[0], gain(out, 0.55), false, 1);
+      play(tools[0], gain(out, 0.3), false, 1.12, 0.065);
     }
+    if (pit && service >= 0.663 && service < 0.852 && wheelProgress < 0.663) {
+      play(tools[1], gain(out, 0.52), false, 1.05);
+      play(tools[1], gain(out, 0.29), false, 0.96, 0.075);
+    }
+    wheelProgress = pit ? service : 0;
     if (shifted) {
       shiftTime = t;
       play(motor.shift, gain(out, gear > previousGear ? 0.59 : 0.34), false, 0.96 + 0.08 * gas);

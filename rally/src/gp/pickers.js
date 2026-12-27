@@ -1,3 +1,4 @@
+import { mustChange, pitDistance, PIT_LIMIT } from './pit.js';
 import { A } from '../world.js';
 import { byCircuit } from '../battle-routes.js';
 import { START, LENGTH } from '../plan.js';
@@ -320,38 +321,51 @@ export function strategy(config, apply) {
   }
   refresh();
 }
+const stints = {
+  S: 'Лучшее сцепление, быстрый износ',
+  M: 'Баланс скорости и ресурса',
+  H: 'Для длинного отрезка',
+  I: 'Влажная трасса и слабый дождь',
+  W: 'Для сильного дождя',
+};
+
 export function pitStrategy(r, apply) {
-  const root = selection('Пит-лейн · 80 км/ч', 'Боксы', 'pitPicker');
-  const current = r.me.tyre,
-    advice = r.advice();
-  const msg = document.createElement('p');
-  const requiresChange = !r.hasStrategy() && r.me.lap === r.config.laps - 1;
-  msg.textContent =
-    'Сейчас ' +
-    compounds[current].name.toLowerCase() +
-    ' шины. ' +
-    (requiresChange ? 'Нужен другой состав до конца круга. ' : '') +
-    'Выберите комплект, и на следующем въезде машина сама свернёт в боксы.';
-  root.append(msg);
+  const c = r.me;
+  const distance = pitDistance(r);
+  const required = mustChange(r, distance);
+  const direction = r.track.pitSide > 0 ? 'справа' : 'слева';
+  const advice = r.advice();
+  const root = selection(
+    'Въезд ' + direction + ' · ' + Math.ceil(distance) + ' м',
+    'Пит-стоп',
+    'pitPicker',
+  );
+  const summary = document.createElement('section');
+  summary.className = 'pitPlan';
+  const wear = Math.max(0, Math.round((1 - c.wear) * 100));
+  const jobs = [];
+  if (c.pen) jobs.push('Штраф +' + c.pen + ' с');
+  if (c.front > 0.22) jobs.push('Замена крыла +5,3 с');
+  summary.innerHTML =
+    '<div>' + tyreTag(c.tyre) + '<strong>Остаток ' + wear + '%</strong><span>' +
+    Math.round(c.temp) + ' °C</span><em>' + Math.round(3.6 * PIT_LIMIT) + ' км/ч</em></div>' +
+    '<p>Выберите шины для автозаезда в боксы.</p>' +
+    (required ? '<b>Последний въезд. Нужен другой состав.</b>' : '') +
+    (jobs.length ? '<b>' + jobs.join(' · ') + '</b>' : '');
+  root.append(summary);
+
   for (const t of types) {
-    const b = item(
-      root,
-      tyreTag(t) +
-        '<b>' +
-        compounds[t].name +
-        '</b><small>' +
-        (t === advice
-          ? 'Совет команды'
-          : t === current
-            ? requiresChange
-              ? 'Вне зачёта'
-              : 'Новый комплект'
-            : '') +
-        '</small>',
-      r.me.request === t,
-      () => accept(apply, t),
+    const invalid = required && c.tyre === t;
+    const note = invalid ? 'Уже использован' : stints[t];
+    const label = c.request === t ? 'Выбрано' : t === advice ? 'Совет' : '';
+    const button = item(root,
+      tyreTag(t) + '<span><b>' + compounds[t].name + '</b><small>' + note + '</small></span>' +
+      (label ? '<strong>' + label + '</strong>' : ''),
+      c.request === t, () => accept(apply, t),
     );
-    b.dataset.tyre = t;
+    button.dataset.tyre = t;
+    button.classList.toggle('teamAdvice', t === advice);
+    button.disabled = invalid;
   }
-  if (r.me.request) item(root, 'Отменить заезд в боксы', undefined, () => accept(apply, null));
+  if (c.request) item(root, 'Отменить заезд в боксы', undefined, () => accept(apply, null));
 }

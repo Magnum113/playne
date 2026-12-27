@@ -1,3 +1,5 @@
+import { wings } from './zones.js';
+import { pitDistance, pitMotion, pitPath, PIT_LIMIT, BOX } from './pit.js';
 import { teams } from './teams.js';
 import { vehicles } from '../vehicles.js';
 import { obstacles } from '../circuit.js';
@@ -14,7 +16,6 @@ import {
   wetTyre,
   wetness,
   sample,
-  lane,
   wall,
   port,
   DT,
@@ -25,7 +26,7 @@ import { guide, drive, drivetrain, tyreGrip, tyres } from './power.js';
 const endOfLap = (s, t) => (Math.floor(s / t.length) + 1) * t.length;
 const relative = (s, lap) => s - Math.round(s / lap) * lap;
 const laneSpace = 1.96;
-export const PIT_LIMIT = 80 / 3.6;
+export { PIT_LIMIT };
 const speedOrder = (a, b) =>
   a.dnf !== b.dnf
     ? a.dnf
@@ -129,6 +130,9 @@ function grid(race, rivals) {
       cooldown: 0,
       powerLoss: 0,
       aero: 0,
+      flap: 0,
+      drs: false,
+      recordedWings: false,
       peak: 0,
       off: 0,
       warnings: 0,
@@ -205,6 +209,8 @@ export class Prix {
     if (c.pitting || c.dnf || c.finish || c.cooldown > 0) return;
     // Do not advance to the next turn or allow a reset to repair a car.
     c.yaw = c.v = c.kick = c.acc = c.lat = c.slip = c.steer = 0;
+    c.drs = false;
+    c.flap = c.aero = 0;
     c.gear = 1;
     c.d = clamp(c.d, -this.track.width * 0.4, this.track.width * 0.4);
     c.cooldown = 2.2;
@@ -281,8 +287,7 @@ export class Prix {
     }
   }
   request(type) {
-    if (!this.formula || this.me.pitting || this.me.dnf || this.me.finish || this.me.lap === this.config.laps)
-      return;
+    if (!Number.isFinite(pitDistance(this))) return;
     this.me.request = types.includes(type) ? type : null;
     this.radio(this.me.request ? 'Боксы · шины ' + this.me.request : 'Пит-стоп отменён', 2);
   }
@@ -316,12 +321,18 @@ export class Prix {
       c.request = change;
   }
   enter(c, line) {
-    const t = this.track;
-    const pitBox = -136 + 20 * ((c.vehicle - this.me.vehicle + 16) % 11);
+    const pitBox = BOX + 20 * (((c.vehicle - this.me.vehicle + 16) % 11) - 5);
     c.pitting = {
       line,
       start: c.s,
       from: c.d,
+      heading: c.yaw,
+      previous: c.tyre,
+      damage: c.front,
+      wear: c.wear,
+      repair: c.front > 0.22,
+      pen: c.pen,
+      release: 0,
       box: line + pitBox,
       phase: 'in',
       type: c.request,
@@ -329,10 +340,10 @@ export class Prix {
       duration: 0,
     };
     c.request = null;
-    c.yaw = 0;
     c.steer = c.steerAngle = 0;
     c.lat = 0;
-    c.aero = 0;
+    c.drs = false;
+    c.flap = c.aero = 0;
     c.boost = 0;
     c.skid = 0;
     c.slip = 0;
@@ -345,10 +356,11 @@ export class Prix {
     c.pitLane += DT;
     if (pit.phase === 'stop') {
       pit.time += DT;
-      c.service = clamp((pit.time - pit.pen) / pit.duration);
+      const motion = pitMotion(pit);
+      c.service = motion.wheels;
       c.rpm = 4800 + 540 * Math.sin(pit.time * 14);
       if (c.service >= 0.57 && c.tyre !== pit.type) c.tyre = pit.type;
-      if (c.service >= 1) {
+      if (motion.remaining <= 0) {
         c.used.add(pit.type);
         c.stops++;
         c.temp = wetTyre(c.tyre) ? 54 : 72;
@@ -363,6 +375,7 @@ export class Prix {
       }
     } else {
       const inBox = pit.phase === 'in';
+      if (!inBox) pit.release += DT;
       const gap = pit.box - c.s;
       const limit = Math.sqrt(PIT_LIMIT ** 2 + Math.max(0, pit.line - 156 - c.s) * 31);
       let target = inBox ? Math.min(limit, Math.sqrt(Math.max(0, gap) * 28)) : PIT_LIMIT;
@@ -377,24 +390,21 @@ export class Prix {
       c.s += DT * c.v;
       c.gas = c.acc > 0 ? 0.6 : 0.16;
       c.brake = c.acc < 0 ? 1 : 0;
-      if (inBox && (pit.box - c.s < 0.12 || c.s >= pit.box)) {
+      if (inBox && pit.box - c.s < 0.004) {
         c.s = pit.box;
         c.v = 0;
         c.acc = 0;
         c.brake = 1;
         c.gas = 0.12;
         pit.phase = 'stop';
-        pit.pen = c.pen;
-        pit.duration = 2.24 + 0.52 * rnd(c.number + c.stops * 3) + (c.front > 0.22 ? 5.3 : 0);
+        pit.wheelTime = 2.24 + 0.52 * rnd(c.number + c.stops * 3);
+        pit.duration = pit.wheelTime + (pit.repair ? 5.3 : 0);
         c.gear = 1;
       }
-      const entry = ease(c.s, pit.start, pit.line - 150);
-      const offset =
-        lane(t, c.s) -
-        t.pitSide * 3.53 * ease(Math.abs(c.s - pit.box), 3, 18) * ease(Math.abs(lane(t, c.s)), 0, 10);
       const old = c.d;
-      c.d = offset + (1 - entry) * pit.from;
-      c.yaw = pit.phase === 'stop' ? 0 : Math.atan2(c.d - old, Math.max(0.15, c.s - prior));
+      c.d = pitPath(t, c.s, pit);
+      const heading = Math.atan2(c.d - old, Math.max(0.15, c.s - prior));
+      c.yaw = pit.phase === 'stop' ? 0 : mix(pit.heading, heading, ease(c.s - pit.start, 0, 11));
       c.steerAngle = clamp(c.yaw, -0.37, 0.37);
       c.distance += c.s - prior;
       c.h = sample(t, c.s).h;
@@ -433,6 +443,7 @@ export class Prix {
     // player's recorded braking points and line unless traffic intervenes.
     if (c.recorded) {
       const pace = c.recorded.line(c.s + Math.max(3, c.v * 0.07));
+      c.recordedWings = pace.flap >= 0.5;
       const path = c.recorded.line(c.s + Math.max(6, c.v * 0.48));
       const blend = ease(c.s, 4, 125);
       if (!pace.inPit)
@@ -496,7 +507,7 @@ export class Prix {
     c.gas = clamp(0.15 + delta * 0.22);
     c.brake = clamp(-delta * 0.36);
     const boost = c.energy > 1.3 && (c.gap < 42 || this.time < 12) && c.v > 30;
-    const a = drivetrain(c, c.gas, c.brake, boost, g.straight[i], false, 0, !!this.sc);
+    const a = drivetrain(c, c.gas, c.brake, boost, wings(this, c, false, true), false, 0, !!this.sc);
     c.acc = clamp(Math.min(delta / DT, a - 9.81 * g.grade[i]), c.single ? -43 : -15, 18);
     c.v = Math.max(0, c.v + c.acc * DT);
     let change = clamp((c.lane - c.d) * 1.8, -c.lateralRate, c.lateralRate) * ease(c.v, 0, 6);
@@ -521,6 +532,7 @@ export class Prix {
   contact(c, impact, location = 'front', side = 1, wallHit = false) {
     if (impact < 1.6 || c.dnf || c.pitting || c.cooldown > 0 || this.time - c.lastHit < 0.44) return;
     c.lastHit = this.time;
+    c.drs = false;
     if (wallHit) c.lastWall = this.time;
     const severe = clamp((impact - 2) / (c.single ? 30 : 37));
     c[location] = clamp(c[location] + severe * (location === 'suspension' ? 0.56 : 1.04));
@@ -697,7 +709,7 @@ export class Prix {
       c.nextOvertake = !!c.ahead && c.gap < Math.max(4, c.v) && !this.sc && !c.pitting;
     }
     const sector = ((c.sectors.length + 1) * t.length) / 3;
-    if (c.s >= sector) c.sectors.push(this.time);
+    if (c.s >= sector) c.sectors.push(this.time - DT * clamp((c.s - sector) / (c.s - before)));
     if (c.s < line) return;
     const cross = this.time - DT * clamp((c.s - line) / (c.s - before));
     c.laps.push(cross - c.lastLap);
@@ -779,6 +791,9 @@ export class Prix {
       this.timing(c, before);
     }
     this.collisions();
+    // A finish, flag, impact or zone edge can be reached mid-tick. Clear the
+    // latch now, while the actual flaps still take a few frames to close.
+    for (const car of this.cars) if (car.drs) wings(this, car, false);
     const me = this.me;
     if (!me.pitting) me.h = sample(this.track, me.s).h;
     this.order.sort(speedOrder);

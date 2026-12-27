@@ -181,7 +181,7 @@ export function createVehicle(model, override, winter = false, reflection) {
       for (const [m, tail] of lights) m.emissiveIntensity = tail ? (p.brake ? 13 : 3.4) : 1.88;
     },
     release() {
-      shell?.depth.dispose();
+      shell?.dispose();
       for (const m of new Set(materials.values())) m.dispose();
     },
   };

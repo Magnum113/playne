@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { library, getModel, createVehicle } from '../models.js';
 import { preparePanels } from '../crumple.js';
 import { place } from '../car.js';
-import { sample, lane, clamp, ease, mix, compounds } from './spec.js';
+import { sample } from './spec.js';
+import { pitCrew } from './crew.js';
 
 let kit;
 export async function equipment() {
@@ -96,47 +97,19 @@ export function poseGT(car, c, p) {
   });
 }
 
-export async function paddock(scene, track, team) {
+export async function paddock(scene, track, team, player) {
   const [parts, model] = await Promise.all([equipment(), getModel(3), roadEquipment()]);
-  const box = new THREE.Group(),
-    crew = [],
-    jacks = [];
-  const base = sample(track, -36, lane(track, -36));
-  box.position.set(base.x, base.y + 0.028, base.z);
-  box.rotation.set(Math.atan(base.grade), -base.h, 0, 'YXZ');
+  const box = new THREE.Group();
   box.visible = false;
   scene.add(box);
   const shapes = new Map();
   const shadow = uniform(team);
   const color = new THREE.Color(team.color);
-  function shape(name, t = 'M') {
-    const id = name + (name === 'Spare' ? t : '');
-    if (!shapes.has(id)) shapes.set(id, painted(parts.get(name), color, new THREE.Color(compounds[t].color)));
-    return shapes.get(id);
+  function shape(name) {
+    if (!shapes.has(name)) shapes.set(name, painted(parts.get(name), color, new THREE.Color('#ffdc50')));
+    return shapes.get(name);
   }
-  function mechanic(direction, offset, z, axle, jack = false) {
-    const mount = new THREE.Group(),
-      torso = new THREE.Group(),
-      arm = new THREE.Group();
-    box.add(mount);
-    mount.add(torso);
-    part(shape('Knees'), shadow, mount);
-    torso.position.set(0.085, 0.49, 0);
-    part(shape('Helmet'), shadow, torso).position.set(-0.085, -0.49, 0);
-    torso.add(arm);
-    arm.position.set(-0.23, 0.41, 0);
-    part(shape(offset || jack ? 'Carry' : 'WheelGun'), shadow, arm).position.set(0.145, -0.9, 0);
-    const spare = offset ? part(shape('Spare'), shadow, box) : null;
-    crew.push({ mount, torso, arm, direction, offset, z, axle, spare, jack });
-  }
-  for (const side of [-1, 1]) {
-    for (const z of [-1.7, 1.7])
-      for (const offset of [0, -1, 1]) mechanic(side, offset, z, z < 0 ? 0.804 : 0.765);
-    const jack = part(shape('Jack'), shadow, box);
-    jack.rotation.y = (side * Math.PI) / 2;
-    jacks.push({ side, jack });
-    mechanic(side, 0, 0, 0, true);
-  }
+  const crew = pitCrew(box, track, player, shape, shadow);
   const pace = createVehicle(model);
   const beacon = new THREE.Group();
   pace.root.add(beacon);
@@ -148,15 +121,33 @@ export async function paddock(scene, track, team) {
     part(m.geometry, mat, beacon);
     if (mat.name === 'Amber' || mat.name === 'Signal') flash.push(mat);
   }
+  // Changing the light count recompiles every PBR material on the circuit.
+  // The emissive lenses and their local halos leave the scene lights constant.
+  const pixels = new Uint8Array(32 * 32 * 4).fill(255);
+  for (let i = 0; i < 32 * 32; i++) {
+    const r = Math.hypot((i % 32) - 15.5, (i >> 5) - 15.5) / 16;
+    pixels[i * 4 + 3] = 255 * Math.max(0, 1 - r) ** 2.8;
+  }
+  const halo = new THREE.DataTexture(pixels, 32, 32);
+  halo.minFilter = halo.magFilter = THREE.LinearFilter;
+  halo.needsUpdate = true;
   for (const side of [-1, 1]) {
-    const lamp = new THREE.PointLight(0xff7400, 0, 5);
-    lamp.position.set(side * 0.41, 0.16, 0);
+    const lamp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: halo,
+        color: new THREE.Color(4.5, 1.15, 0.08),
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+      }),
+    );
+    lamp.position.set(side * 0.41, 0.12, 0.085);
+    lamp.scale.set(1.43, 0.99, 1);
     glow.push(lamp);
     beacon.add(lamp);
   }
   pace.root.visible = false;
   scene.add(pace.root);
-  let startTyre = 'M';
   return {
     pace,
     update(race) {
@@ -165,53 +156,7 @@ export async function paddock(scene, track, team) {
         sc = race?.sc;
       const t = race?.time ?? 0;
       box.visible = !!pit && Math.abs(pit.box - car.s) < 70;
-      if (box.visible) {
-        const dist = pit.box - car.s;
-        const service = car.service;
-        const approach = pit.phase === 'stop' ? 1 : ease(Math.abs(dist), 8, 0.1);
-        const clear = pit.phase === 'out' ? 1 : ease(service, 0.8, 1);
-        const active = approach * (1 - clear);
-        if (pit.phase === 'in') startTyre = car.tyre;
-        const lift = ease(service, 0.1, 0.36) * (1 - ease(service, 0.61, 0.88));
-        for (const { side, jack } of jacks) {
-          jack.position.z = -side * (side > 0 ? 3.29 : 2.99);
-          jack.position.x = (1 - active) * 1.99;
-          jack.rotation.x = side * lift * 0.096;
-        }
-        for (const { mount, torso, arm, direction, offset, z, axle, spare, jack } of crew) {
-          const forward = offset === 1;
-          const carry = offset
-            ? forward
-              ? ease(service, 0.38, 0.595) * (1 - ease(service, 0.62, 0.89))
-              : ease(service, 0.19, 0.34) * (1 - ease(service, 0.365, 0.54))
-            : active;
-          if (jack) {
-            mount.position.set((1 - active) * 2.12, 0, -direction * (direction === 1 ? 3.94 : 3.64));
-            mount.rotation.y = (direction * Math.PI) / 2;
-          } else {
-            mount.position.set(
-              direction * (1.79 + 0.86 * (1 - active) + Math.abs(offset) * 0.12 - 0.13 * carry),
-              0,
-              z + offset * (0.83 - 0.38 * carry),
-            );
-            mount.rotation.y = (direction === 1 ? 0 : Math.PI) - direction * offset * 0.25 * carry;
-            if (spare) {
-              spare.geometry = shape('Spare', forward ? pit.type : startTyre);
-              const pull = forward ? ease(service, 0.36, 0.6) : 1 - ease(service, 0.37, 0.59);
-              spare.visible = forward
-                ? service < 0.6 && pit.phase !== 'out'
-                : service >= 0.37 || pit.phase === 'out';
-              spare.position.set(
-                direction * (mix(1.37, axle, pull) + 0.81 * (1 - active)),
-                0.357 + lift * 0.092,
-                z + offset * mix(0.92, 0, pull),
-              );
-            }
-          }
-          torso.rotation.z = -0.15 + 0.23 * carry;
-          arm.rotation.z = -0.17 * lift + 0.065 * active * Math.sin(t * 84);
-        }
-      }
+      if (box.visible) crew.pose(car);
       pace.root.visible = !!sc;
       if (sc) {
         const amber = sc.phase !== 'restart';
@@ -221,7 +166,7 @@ export async function paddock(scene, track, team) {
           lamp.emissiveIntensity = lit ? (Math.sin(31 * t) > 0.1 ? 7 : 0.2) : 0;
         }
         glow.forEach((g, i) => {
-          g.intensity = amber && Math.sin(t * 26 + i * Math.PI) > 0.16 ? 4 : 0;
+          g.visible = amber && Math.sin(t * 26 + i * Math.PI) > 0.16;
         });
         poseGT(
           pace,
@@ -241,11 +186,13 @@ export async function paddock(scene, track, team) {
       }
     },
     dispose() {
+      crew.dispose();
       shadow.map.dispose();
       shadow.dispose();
       for (const geo of shapes.values()) geo.dispose();
       scene.remove(box, pace.root);
       pace.release();
+      halo.dispose();
       for (const m of beacon.children) m.material?.dispose();
     },
   };

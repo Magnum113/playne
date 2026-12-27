@@ -237,10 +237,10 @@ it("ограничивает адрес возврата на трассу по�
       const result = complete.json();
       expect(result).toMatchObject({
         signedIn: false,
-        ms: 101785,
-        place: 2,
+        ms: 102898,
+        place: 4,
         stops: 0,
-        peak: 312,
+        peak: 311,
       });
       expect((await post(browser, path + "/finish", input)).json()).toEqual(result);
       expect((await get(browser, board)).json().rows).toEqual([]);
@@ -302,6 +302,19 @@ it("ограничивает адрес возврата на трассу по�
       ).toHaveLength(0);
       expect((await get(other, "/api/race/gp/replay/" + id)).json().frames).toBe(
         playback.frames,
+      );
+      // Older completed runs have the same pose layout. Their leaderboard,
+      // direct challenge and public preview must survive an input version bump.
+      await pool.query("UPDATE playne_gp_runs SET version=1 WHERE id=$1", [id]);
+      expect((await get(owner, board)).json().rows[0].id).toBe(id);
+      expect((await get(stranger, u.pathname)).body).toContain(token);
+      expect((await get(other, "/api/race/gp/replay/" + id)).json().frames).toBe(
+        playback.frames,
+      );
+      expect((await get(other, "/api/race/gp/duel/" + token)).json().id).toBe(id);
+      expect((await post(owner, path + "/challenge")).json().token).toBe(token);
+      expect((await post(browser, begin, { setup, version: 1 })).statusCode).toBe(
+        409,
       );
       const join = async (b: string, vehicle: number, ghost?: string) =>
         (

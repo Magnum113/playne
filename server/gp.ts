@@ -8,6 +8,7 @@ import { entrySeen, entryFinish } from "./retention";
 import { raceLink, type RaceCard } from "./race-preview";
 import {
   GP_VERSION,
+  BOARD_VERSION,
   MAX_BYTES,
   MAX_WIRE_BYTES,
   TIMEOUT,
@@ -94,7 +95,7 @@ export async function publicGrandPrix(pool: Pool, code: string) {
             r.elapsed_ms AS ms,r.setup,r.vehicle
      FROM playne_gp_runs r LEFT JOIN playne_users u ON u.id=r.owner_id
      WHERE r.challenge_code=$1 AND r.challenge_id IS NOT NULL
-       AND r.completed_at IS NOT NULL AND r.version=$2
+       AND r.completed_at IS NOT NULL AND r.version BETWEEN 1 AND $2
        AND (r.owner_id IS NOT NULL OR r.started_at > now() - interval '24 hours')`,
     [code, GP_VERSION],
   );
@@ -139,7 +140,7 @@ export function registerGrandPrix(
       if (
         typeof key !== "string" ||
         key.length > 80 ||
-        !key.startsWith(GP_VERSION + "-")
+        !key.startsWith(BOARD_VERSION + "-")
       )
         return old();
       const hash = browser(req, reply),
@@ -330,7 +331,7 @@ export function registerGrandPrix(
         const { rows } = await pool.query(
           `SELECT r.id,r.setup,r.vehicle,r.elapsed_ms AS ms,r.frames,coalesce(u.nickname,'Гость') AS name
          FROM playne_gp_runs r LEFT JOIN playne_users u ON u.id=r.owner_id
-         WHERE r.version=$2 AND r.completed_at IS NOT NULL AND
+         WHERE r.version BETWEEN 1 AND $2 AND r.completed_at IS NOT NULL AND
           ${
             duel
               ? "r.challenge_id=$1 AND (r.owner_id IS NOT NULL OR r.started_at>now()-interval '24 hours')"
@@ -353,7 +354,7 @@ export function registerGrandPrix(
       const { rows } = await pool.query(
         `UPDATE playne_gp_runs SET challenge_id=coalesce(challenge_id,gen_random_uuid()),
               challenge_code=coalesce(challenge_code,$5)
-       WHERE id=$1 AND version=$2 AND completed_at IS NOT NULL
+       WHERE id=$1 AND version BETWEEN 1 AND $2 AND completed_at IS NOT NULL
          AND (owner_id=$3 OR (owner_id IS NULL AND browser_hash=$4
               AND started_at>now()-interval '24 hours'))
        RETURNING challenge_id AS token,challenge_code AS code,

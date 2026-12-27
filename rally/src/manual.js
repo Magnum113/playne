@@ -78,6 +78,7 @@ function driver(input) {
     st: input.steer ?? Number(!!input.right) - Number(!!input.left),
     thr: Number(input.gas || 0),
     brk: Number(!!input.brake),
+    holdBrake: !!input.holdBrake,
     hand: !!input.hand,
   };
 }

@@ -9,7 +9,7 @@ const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 export function buttons(input, recover = false) {
   return (
     (input.gas ? 1 : 0) |
-    (input.brake ? 2 : 0) |
+    (input.brake || input.holdBrake ? 2 : 0) |
     ((input.steer ?? -Number(!!input.left)) < 0 ? 4 : 0) |
     ((input.steer ?? Number(!!input.right)) > 0 ? 8 : 0) |
     (input.hand ? 16 : 0) |
@@ -41,9 +41,10 @@ export function recorder(manual, kit) {
       if (size++ >= MAX_TICKS) return;
       const turn = input.steer ?? Number(!!input.right) - Number(!!input.left);
       const flags =
-        (input.brake ? 1 : 0) |
+        (input.brake || input.holdBrake ? 1 : 0) |
         (input.hand ? 2 : 0) |
         (recover ? 4 : 0) |
+        (input.holdBrake ? 32 : 0) |
         (manual && input.shift ? (input.shift === 1 ? 8 : 16) : 0);
       const code =
         alphabet[31 + Math.round(31 * turn)] + alphabet[Math.round(63 * (input.gas || 0))] + alphabet[flags];
@@ -74,8 +75,9 @@ export function recordingTicks(text) {
     const pattern = battle ? /^!B[AM][A-I][a-zA-Z0-9_-]+$/ : /^![AM][a-zA-Z0-9_-]+$/;
     if ((text.length - offset) % 4 || !pattern.test(text)) return 0;
     for (let i = offset; i < text.length; i += 4) {
-      if (text[i + 1] === '_' || alphabet.indexOf(text[i + 3]) >= (text[battle ? 2 : 1] === 'M' ? 24 : 8))
-        return 0;
+      const flags = alphabet.indexOf(text[i + 3]);
+      if (text[i + 1] === '_' || (flags & 31) >= (text[battle ? 2 : 1] === 'M' ? 24 : 8)) return 0;
+      if ((flags & 32) && !(flags & 1)) return 0;
       ticks += (alphabet.indexOf(text[i]) & (battle ? 15 : 63)) + 1;
     }
   } else {
@@ -118,6 +120,7 @@ export function reader(text) {
         recover: !!(flags & 4),
         shift: flags & 8 ? 1 : flags & 16 ? -1 : 0,
       };
+      if (flags & 32) input.holdBrake = true;
       if (battle) {
         input.fire = !!(run & 16);
         input.heavy = !!(run & 32);

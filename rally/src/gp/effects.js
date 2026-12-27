@@ -6,7 +6,8 @@ import { impacts } from '../impacts.js';
 import { moisture } from '../asphalt.js';
 import { spray } from '../car.js';
 import { axles } from '../tyres.js';
-import { clamp, ease, mod, sample, port } from './spec.js';
+import { pitDistance, pitPath, BOX } from './pit.js';
+import { clamp, ease, mod, sample, lane, port } from './spec.js';
 
 const fracZ = (s) => mod(s + 350, 1200) - 350;
 function drying(s) {
@@ -171,7 +172,9 @@ export function rolling(scene, track, world, mobile) {
         gy = p.y;
       const [f, b] = axles[c.single ? 10 : c.vehicle];
       o.s = s;
-      o.d = d;
+      // Spray uses the lateral distance from the local road centre. The
+      // paved pit lane must not be interpreted as gravel or a wall scrape.
+      o.d = c.pitting ? d - lane(track, s) : d;
       o.x = p.x;
       o.z = p.z;
       o.y = o.gy = gy;
@@ -180,7 +183,7 @@ export function rolling(scene, track, world, mobile) {
       o.vx = Math.sin(h) * v;
       o.vz = -Math.cos(h) * v;
       o.offAngle = c.yaw;
-      o.rub = clamp(Math.abs(d) - track.width * 0.5) * 0.24;
+      o.rub = c.pitting ? 0 : clamp(Math.abs(d) - track.width * 0.5) * 0.24;
       o.sl = c.slip;
       o.skid = c.skid;
       o.st = c.steer;
@@ -271,6 +274,11 @@ export function debris(scene, track, parts) {
       const mat = material.clone();
       if (mat.name === 'Uniform') mat.color.set(0xffffff);
       const mesh = new THREE.InstancedMesh(geometry, mat, name === 'Chip' ? 180 : 14);
+      // Set up the final shader variant before the first impact.
+      if (mat.name === 'Uniform') mesh.setColorAt(0, mat.color);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
       mesh.frustumCulled = false;
       mesh.visible = false;
       scene.add(mesh);
@@ -280,6 +288,7 @@ export function debris(scene, track, parts) {
   }
   const lines = new THREE.BufferGeometry();
   const coords = new THREE.BufferAttribute(new Float32Array(400 * 6), 3);
+  coords.setUsage(THREE.DynamicDrawUsage);
   lines.setAttribute('position', coords);
   const sparks = new THREE.LineSegments(
     lines,
@@ -290,12 +299,23 @@ export function debris(scene, track, parts) {
   scene.add(sparks);
   const events = [];
   const hue = new THREE.Color();
+  // Only upload the ranges used by visible particles this frame.
+  function upload(attribute, count) {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, count * attribute.itemSize);
+    attribute.needsUpdate = true;
+  }
   let active;
   function tick(r) {
     if (active !== r) {
       active = r;
       events.length = 0;
     }
+    // A scrape only emits short-lived sparks. It must not flush persistent
+    // bodywork from the pool when the field runs over the same kerb.
+    let alive = 0;
+    for (const event of events) if (r.time - event.born < (event.skid ? 0.48 : 3.54)) events[alive++] = event;
+    events.length = alive;
     for (const event of r.events)
       if (event.kind === 'crash') {
         const c = r.cars[event.id];
@@ -311,6 +331,8 @@ export function debris(scene, track, parts) {
         if (
           c.single &&
           !c.pitting &&
+          !c.dnf &&
+          events.length < 54 &&
           c.v > 36 &&
           (Math.abs(Math.abs(c.d) - track.width * 0.5 - 0.4) < 0.58 ||
             c.front > 0.67 ||
@@ -326,7 +348,7 @@ export function debris(scene, track, parts) {
             pose: sample(track, c.s, c.d),
           });
         }
-    while (events.length > 30 || events[0]?.born < r.time - 3.8) events.shift();
+    if (events.length > 64) events.splice(0, events.length - 64);
   }
   function frame(r, eye) {
     let n = 0;
@@ -342,8 +364,8 @@ export function debris(scene, track, parts) {
         const shift = event.skid ? -1.26 : event.location === 'rear' ? -2.03 : 1.9;
         const startX = p.x + sx * shift - sz * side * (event.skid ? 0.42 : 0.74);
         const startZ = p.z + sz * shift + sx * side * (event.skid ? 0.42 : 0.74);
-        if (age < 0.51)
-          for (let k = 0; k < (event.skid ? 9 : 35) && n < 796; k++) {
+        if (age < 0.47)
+          for (let k = 0; k < (event.skid ? 9 : 35) && n + 2 <= coords.count; k++) {
             const w = k * 13.8 + event.s;
             const burn = 0.18 + hash(w) * 0.29;
             if (age > burn) continue;
@@ -362,13 +384,16 @@ export function debris(scene, track, parts) {
               );
             }
           }
-        if (event.skid || age > 3.5) continue;
+        if (event.skid) continue;
         hue.set(event.color);
         const count = Math.floor(2 + event.impact * 0.63);
         for (let j = 0; j < count; j++) {
           const type = j === 0 && event.wheel ? 2 : j < 2 && event.part ? 1 : 0;
           const set = objects[type];
-          if (set[0].count >= set[0].instanceMatrix.count) continue;
+          if (set[0].count >= set[0].instanceMatrix.count) {
+            if (type === 0) break;
+            continue;
+          }
           const seed = j * 31.92 + event.s;
           const vy = 1.44 + hash(seed) * 4;
           const drop = vy * 0.2038;
@@ -400,23 +425,33 @@ export function debris(scene, track, parts) {
       for (const mesh of set) {
         mesh.visible = mesh.count > 0;
         if (mesh.visible) {
-          mesh.instanceMatrix.needsUpdate = true;
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          upload(mesh.instanceMatrix, mesh.count);
+          if (mesh.instanceColor) upload(mesh.instanceColor, mesh.count);
         }
       }
     lines.setDrawRange(0, n);
     sparks.visible = n > 0;
-    if (n) coords.needsUpdate = true;
+    if (n) upload(coords, n);
   }
   return { tick, frame };
 }
 
 export function brakeLine(scene, track) {
+  const tip = new THREE.BufferGeometry();
+  tip.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [-0.54, 0, 0.21, 0, 0, -0.96, 0.54, 0, 0.21, 0.54, 0, 0.83, 0, 0, -0.24, -0.54, 0, 0.83],
+      3,
+    ),
+  );
+  tip.setIndex([0, 5, 4, 0, 4, 1, 1, 4, 3, 1, 3, 2]);
   const arrows = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(0.76, 1.6).rotateX(-Math.PI / 2),
+    tip,
     new THREE.MeshBasicMaterial({
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.51,
+      side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -425,16 +460,57 @@ export function brakeLine(scene, track) {
     40,
   );
   arrows.frustumCulled = false;
+  arrows.material.forceSinglePass = true;
+  arrows.setColorAt(0, new THREE.Color());
   scene.add(arrows);
   const o = new THREE.Object3D();
   const aqua = new THREE.Color('#52ffe2'),
     amber = new THREE.Color('#ff9c36'),
-    red = new THREE.Color('#ff283e');
+    red = new THREE.Color('#ff283e'),
+    purple = new THREE.Color(1.38, 0.68, 2.42);
   return (r) => {
-    arrows.visible = !!r && !r.config.pro && !r.me.pitting && !r.done;
-    if (!arrows.visible) return;
+    arrows.visible = false;
+    if (!r || r.done) return;
     const c = r.me,
       g = c.guide;
+    const distance = c.request ? pitDistance(r) : Infinity;
+    if (c.pitting || distance < 275) {
+      const start = c.s + distance,
+        line = start + track.pitIn;
+      const pit = c.pitting || { start, line, from: c.d, box: line + BOX };
+      const gap = pit.box - c.s;
+      if (pit.phase === 'stop' || Math.abs(gap) < 19) return;
+      arrows.count = 0;
+      arrows.material.opacity = 0.83;
+      const entry = track.pitSide * (track.width / 2 - 1.6);
+      const path = (s) =>
+        s < pit.start
+          ? entry * ease(s, pit.start - 140, pit.start - 44)
+          : pitPath(track, s, pit) + (c.pitting ? 0 : (entry - c.d) * ease(s, pit.line - 150, pit.start));
+      const from = Math.ceil((c.s + 4) / 4) * 4;
+      for (let i = 0; i < 34; i++) {
+        const s = from + i * 4;
+        if (s > pit.line + track.pitOut || (gap > 0 && s > pit.box - 4.3)) break;
+        const d = path(s),
+          p = sample(track, s, d);
+        const turn = Math.atan((path(s + 1) - path(s - 1)) * 0.5);
+        o.position.set(p.x, p.y + 0.055, p.z);
+        o.rotation.set(Math.atan(p.grade), -p.h - turn, 0, 'YXZ');
+        const size = 1.48 - 0.019 * i;
+        o.scale.set(size, 1, 1.27);
+        o.updateMatrix();
+        arrows.setMatrixAt(i, o.matrix);
+        arrows.setColorAt(i, i % 4 === Math.floor(r.time * 6) % 4 ? aqua : purple);
+        arrows.count++;
+      }
+      arrows.visible = arrows.count > 0;
+      arrows.instanceMatrix.needsUpdate = arrows.instanceColor.needsUpdate = true;
+      return;
+    }
+    if (r.config.pro) return;
+    arrows.visible = true;
+    arrows.count = 40;
+    arrows.material.opacity = 0.49;
     const from = Math.ceil((c.s + 6) / 4.2) * 4.2;
     for (let i = 0; i < 40; i++) {
       const s = from + i * 4.2,
