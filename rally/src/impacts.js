@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { road, obstacles } from './circuit.js';
 import { V, hash } from './world.js';
 import { crash } from './audio.js';
+import { axles } from './tyres.js';
 
 const fragments = {
   Crate: ['Plank', 'Plank', 'Plank', 'Slat'],
@@ -156,6 +157,7 @@ export function impacts(scene, city) {
 }
 
 function tyres(scene) {
+  const smoke = tyreSmoke(scene);
   const geo = new THREE.BufferGeometry();
   const coords = new THREE.BufferAttribute(new Float32Array(4 * 2 * 32 * 6 * 3), 3);
   geo.setAttribute('position', coords);
@@ -174,23 +176,26 @@ function tyres(scene) {
   );
   marks.frustumCulled = false;
   scene.add(marks);
+  let back, track;
   return (race) => {
+    smoke(race);
     let n = 0;
     const point = (c, side, edge) => {
-      const x = side * 0.79 + edge * 0.105;
+      const x = side * track + edge * 0.115;
       coords.setXYZ(
         n++,
-        c.x + x * Math.cos(c.h) - Math.sin(c.h) * 1.3,
-        c.gy + 0.029 - 1.3 * (c.p - c.pitch),
-        c.z + Math.sin(c.h) * x + Math.cos(c.h) * 1.3,
+        c.x + x * Math.cos(c.h) - Math.sin(c.h) * back,
+        c.gy + 0.035 - back * (c.p - c.pitch),
+        c.z + Math.sin(c.h) * x + Math.cos(c.h) * back,
       );
     };
     if (race)
       for (let i = 0; i < 4; i++) {
+        [, back, , track] = axles[race.grid[i]];
         let a = race.cars[i];
         for (let j = 1; j <= 32; j++) {
           const b = race.sample(i, race.time - j * 0.04);
-          if (a.v > 8 && (Math.abs(a.sl) > 0.099 || (a.brake && Math.abs(a.u) > 2.1)) && a.s - b.s > 0.05) {
+          if (a.skid > 0.15 && Math.hypot(a.x - b.x, a.z - b.z) > 0.05) {
             for (const d of [-1, 1]) {
               point(a, d, -1);
               point(b, d, -1);
@@ -206,5 +211,92 @@ function tyres(scene) {
     marks.visible = n > 0;
     geo.setDrawRange(0, n);
     if (n) coords.needsUpdate = true;
+  };
+}
+
+// Облака вырастают из пятна контакта задних шин. Фиксированная частота
+// эмиссии сохраняет плотность и при смене частоты кадров.
+function tyreSmoke(scene) {
+  const rate = 72,
+    lifetime = 1.1,
+    slots = Math.ceil(rate * lifetime);
+  const N = 4 * 2 * slots;
+  const geo = new THREE.InstancedBufferGeometry();
+  const plane = new THREE.PlaneGeometry(1, 1);
+  geo.setIndex(plane.index);
+  geo.setAttribute('position', plane.attributes.position);
+  const center = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4);
+  const opacity = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
+  geo.setAttribute('bubble', center);
+  geo.setAttribute('strength', opacity);
+  const mesh = new THREE.Mesh(
+    geo,
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+    attribute vec4 bubble;
+    attribute float strength;
+    varying vec2 offset;
+    varying float density;
+    void main() {
+      offset=position.xy*2.;
+      density=strength;
+      vec4 c=modelViewMatrix*vec4(bubble.xyz,1.);
+      gl_Position=projectionMatrix*(c+vec4(position.xy*bubble.w,0.,0.));
+    }`,
+      fragmentShader: `
+    varying vec2 offset;
+    varying float density;
+    void main(){
+      float r=dot(offset,offset);
+      float billow=sin(offset.x*7.+offset.y*4.)*cos(offset.y*9.-offset.x*4.);
+      float a=pow(max(0.,1.-r),1.85)*(.9+.1*billow);
+      gl_FragColor=vec4(vec3(.76,.815,.9)*(1.-.24*r+.07*billow),density*a);
+    }`,
+    }),
+  );
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return (race) => {
+    let count = 0;
+    if (race) {
+      const now = race.time,
+        start = Math.floor(now * rate);
+      for (let i = 0; i < 4; i++) {
+        const [, back, , span] = axles[race.grid[i]];
+        for (let n = start; n > start - slots && n > 0; n--) {
+          const t = n / rate,
+            age = now - t;
+          const c = race.sample(i, t);
+          if (c.skid < 0.11 || c.v < 7 || c.air > 0.04 || (race.times[i] !== null && t > race.times[i]))
+            continue;
+          for (const side of [-1, 1]) {
+            const seed = i * 67 + n * 5 + side;
+            const x = side * span + (hash(seed) - 0.5) * (0.19 + age * 1.35);
+            const z = back + 0.21 + age * (1.4 + hash(seed + 27));
+            // У земли дым тянется за шиной, затем замедляется и поднимается.
+            const carried = 0.137 * (1 - Math.exp(-age * 3.1));
+            center.setXYZW(
+              count,
+              c.x + Math.cos(c.h) * x - Math.sin(c.h) * z + c.vx * carried,
+              c.gy + 0.145 + age * (0.93 + 0.8 * hash(seed + 1)),
+              c.z + Math.sin(c.h) * x + Math.cos(c.h) * z + c.vz * carried,
+              0.75 + age * (3.28 + hash(seed + 5)),
+            );
+            opacity.setX(
+              count++,
+              c.skid * (0.36 + 0.24 * hash(seed + 2)) * Math.max(0, 1 - age / lifetime) ** 2,
+            );
+          }
+        }
+      }
+    }
+    geo.instanceCount = count;
+    mesh.visible = !!count;
+    if (count) {
+      center.needsUpdate = true;
+      opacity.needsUpdate = true;
+    }
   };
 }

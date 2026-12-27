@@ -520,13 +520,25 @@ def build(key):
     origin[0] = mid(rubber @ rot)[0]
     origin[2] = rubber[:, 2].min()
     tyres = (rubber @ rot - origin) * scale
-    pivots = {}
+    pivots, alignment = {}, {}
     for i, mask in zip(("F", "R"), (front, ~front)):
         for s in (-1, 1):
             points = tyres[mask & (tyres[:, 0] * s > 0)]
             pivot = mid(points)
             tag = "Wheel" + i + ("L" if s < 0 else "R")
-            pivots[tag] = pivot
+            # В некоторых исходниках руль уже вывернут. Восстанавливаем ось
+            # ступицы по облаку точек покрышки и направляем её вдоль X.
+            _, axes = np.linalg.eigh(np.cov(points.T))
+            axis = axes[:, 0] * np.sign(axes[0, 0])
+            rotation = np.array(Vector(axis).rotation_difference(Vector((1, 0, 0))).to_matrix()).T
+            pts = (points - pivot) @ rotation
+            offset = mid(pts)
+            half = np.ptp(pts, axis=0) * 0.5
+            # Приводим шины с запечённым сжатием в пятне контакта к круглому профилю.
+            scale_y = half[2] / half[1]
+            assert 0.88 < scale_y < 1.12, (key, tag, half)
+            alignment[tag] = (pivot, rotation, offset, scale_y)
+            pivots[tag] = np.array([pivot[0], pivot[1], half[2]])
     sections = defaultdict(list)
     used = {}
     for j, m, points, tris, norm, uv in objects:
@@ -542,7 +554,10 @@ def build(key):
         if key == "ferrari" and j >= 20:
             isWheel = points[:, 2].max() < 0.83 and np.abs(points[:, 0]).min() > 0.38
         if key == "bmw":
-            isWheel = isWheel and np.abs(points[:, 0]).min() > 0.47
+            # Хром кузова и дисков имеет общий материал.
+            isWheel = isWheel and 48 <= j <= 120 and j != 78
+        if key == "formula":
+            isWheel = j in {22, 23, 24, 26, 44, 45}
         if key == "ferrari":
             # FBX содержит копии лицевых полигонов с обратной нормалью.
             # Оставляем один слой до упрощения геометрии, иначе поверхности мерцают.
@@ -577,17 +592,30 @@ def build(key):
         left = np.ones(len(tris), dtype=bool)
         for wh, pv in pivots.items():
             match = (center[:, 0] * pv[0] > 0) & (center[:, 1] * pv[1] > 0)
-            if key == "formula":
-                match &= np.abs(center[:, 0]) > 0.59
-            left &= ~match
             if match.any():
-                sections[wh].append((tag, points, tris[match], normal[match], uv[match]))
+                pivot, rotation, offset, scale_y = alignment[wh]
+                local = (points - pivot) @ rotation - offset
+                local[:, 1] *= scale_y
+                # Части подвески и наружная отделка с тем же материалом
+                # остаются на кузове. Не разрезаем треугольники на границе.
+                inside = (np.abs(local[:, 0]) < 0.232) & (
+                    np.linalg.norm(local[:, 1:], axis=1) < pv[2] * 1.04
+                )
+                match &= inside[tris].all(axis=1)
+                if not match.any():
+                    continue
+                left &= ~match
+                normals = normal[match] @ rotation
+                normals[:, :, 1] /= scale_y
+                normals /= np.maximum(1e-8, np.linalg.norm(normals, axis=2, keepdims=True))
+                part = "Caliper" + wh[-2:] if tag == "Red" else wh
+                sections[part].append((tag, local + pv, tris[match], normals, uv[match]))
         if left.any():
             sections["Body"].append((tag, points, tris[left], normal[left], uv[left]))
     for o in list(bpy.context.scene.objects):
         bpy.data.objects.remove(o, do_unlink=True)
     for role, parts in sections.items():
-        pivot = pivots.get(role)
+        pivot = pivots.get(role.replace("Caliper", "Wheel"))
         if pivot is None:
             pivot = mid(np.concatenate([t[1] for t in parts])) if role != "Body" else [0, 0, 0]
         assemble(role, parts, used, pivot)

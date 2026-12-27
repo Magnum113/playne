@@ -1,5 +1,5 @@
 // Звук двигателя и снега синтезируется в браузере.
-let ctx, out, engine, sub, filter, motor, snow, noise;
+let ctx, out, engine, sub, filter, motor, snow, noise, skid, tyre;
 let enabled = true;
 try {
   enabled = localStorage.getItem('rally.sound') !== 'off';
@@ -50,6 +50,12 @@ export function wake() {
     snow = ctx.createGain();
     snow.gain.value = 0;
     source.connect(pass).connect(snow).connect(out);
+    tyre = ctx.createBiquadFilter();
+    tyre.type = 'bandpass';
+    tyre.Q.value = 10;
+    skid = ctx.createGain();
+    skid.gain.value = 0;
+    source.connect(tyre).connect(skid).connect(out);
     source.start();
     engine.start();
     sub.start();
@@ -93,14 +99,25 @@ export function crash(force) {
 export function rev(car, waiting, formula = false) {
   if (!ctx || !enabled) return;
   const t = ctx.currentTime,
-    hz = 32 + car.rpm * (formula ? 226 : car.s != null ? 132 : 105);
+    hz = 32 + car.rpm * (formula ? 226 : document.body.dataset.mode === 'city' ? 132 : 105);
   out.gain.setTargetAtTime(0.42, t, 0.05);
   engine.frequency.setTargetAtTime(hz, t, 0.025);
   sub.frequency.setTargetAtTime(hz * 0.5, t, 0.025);
   filter.frequency.setTargetAtTime(180 + 1300 * car.rpm * (0.35 + 0.65 * car.thr), t, 0.025);
   motor.gain.setTargetAtTime(waiting ? 0.05 : 0.07 + 0.075 * car.thr, t, 0.025);
+  const asphalt = document.body.dataset.mode === 'city';
+  tyre.frequency.setTargetAtTime(740 + 6 * car.v + 165 * Math.sin(23 * t) * Math.abs(car.sl), t, 0.045);
+  skid.gain.setTargetAtTime(
+    waiting || !asphalt ? 0 : 0.57 * (car.skid || 0) * Math.min(1, car.v / 19),
+    t,
+    0.045,
+  );
   snow.gain.setTargetAtTime(
-    waiting ? 0 : car.air > 0.03 ? 0.01 : 0.12 * Math.min(1, car.v / 50) * (1 + 3 * Math.abs(car.sl)),
+    waiting
+      ? 0
+      : car.air > 0.03
+        ? 0.01
+        : (asphalt ? 0.069 : 0.12) * Math.min(1, car.v / 50) * (1 + 3 * Math.abs(car.sl)),
     t,
     0.025,
   );

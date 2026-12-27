@@ -1,22 +1,32 @@
 import { HZ, Race } from './race.js';
 import { CityRace } from './city-race.js';
+import { ManualRace } from './manual.js';
 import { vehicles } from './vehicles.js';
 
 // Версия общая для физики, трассы, кодировки кнопок и формата повтора.
 export const VERSION = 1;
 export const CITY_VERSION = 2;
+// Сохранённые заезды с подруливанием не участвуют в новых рейтингах.
+export const SNOW_MANUAL = 3;
+export const CITY_MANUAL = 4;
+export const versions = [VERSION, CITY_VERSION, SNOW_MANUAL, CITY_MANUAL];
+export const legacy = (version) =>
+  version === SNOW_MANUAL ? VERSION : version === CITY_MANUAL ? CITY_VERSION : version;
 export { HZ };
 export const MAX_TICKS = HZ * 300;
 const BUTTONS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const INTERVAL = HZ / 20;
 const FIELDS = ['x', 'y', 'z', 'h', 'p', 'q', 'gy', 'st', 'dist', 'v'];
 const CITY_FIELDS = [...FIELDS, 's', 'd', 'damage', 'brake'];
+const MANUAL_FIELDS = [...CITY_FIELDS, 'rollFL', 'rollFR', 'rollRL', 'rollRR', 'sl', 'skid'];
+const frameFields = (version) =>
+  version === VERSION ? FIELDS : version === CITY_VERSION ? CITY_FIELDS : MANUAL_FIELDS;
 
 export function validSetup(version, vehicle) {
   return (
-    (version === VERSION || version === CITY_VERSION) &&
+    versions.includes(version) &&
     Number.isInteger(vehicle) &&
-    vehicle >= (version === CITY_VERSION ? 1 : 0) &&
+    vehicle >= (legacy(version) === CITY_VERSION ? 1 : 0) &&
     vehicle < vehicles.length
   );
 }
@@ -45,9 +55,13 @@ export function validRecording(recording) {
 // Каждые несколько миллисекунд освобождаем цикл событий для других запросов.
 export async function verifyRun(recording, yieldThread, version = VERSION, vehicle = 0) {
   if (!validRecording(recording) || !validSetup(version, vehicle)) return null;
-  const city = version === CITY_VERSION;
-  const race = city ? new CityRace(vehicle) : new Race(vehicle);
-  const fields = city ? CITY_FIELDS : FIELDS;
+  const race =
+    version === VERSION
+      ? new Race(vehicle)
+      : version === CITY_VERSION
+        ? new CityRace(vehicle)
+        : new ManualRace(version === CITY_MANUAL, vehicle);
+  const fields = frameFields(version);
   const data = new Float32Array((Math.ceil(recording.length / INTERVAL) + 1) * (fields.length + 1));
   let index = 0;
   function save(car, bits) {
@@ -85,12 +99,12 @@ export async function verifyRun(recording, yieldThread, version = VERSION, vehic
 // На клиенте воспроизводим только координаты, проверенные сервером.
 // Частота монитора и паузы не влияют на положение машины.
 export function ghostTrack(data, ms, version = VERSION) {
-  const fields = version === CITY_VERSION ? CITY_FIELDS : FIELDS;
+  const fields = frameFields(version);
   const stride = fields.length + 1;
   const end = ms / 1000;
   const last = data.length / stride - 1;
   if (
-    (version !== CITY_VERSION && version !== VERSION) ||
+    !versions.includes(version) ||
     !Number.isInteger(ms) ||
     ms < 30000 ||
     ms > (MAX_TICKS * 1000) / HZ ||

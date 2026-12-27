@@ -17,6 +17,7 @@
 }
 .modes {
   position: absolute;
+  z-index: 1;
   top: var(--top);
   left: 50%;
   display: flex;
@@ -138,6 +139,72 @@
   border-radius: 5px;
   font-size: clamp(10px, 0.87vw, 16px);
   color: #ffbd7d;
+}
+#drift:not([hidden]) {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.66em;
+  top: calc(var(--bottom) + clamp(82px, 11vh, 132px));
+  left: 50%;
+  transform: translateX(-50%) skew(-9deg);
+  background: #0b1528e8;
+  color: #e7edf5;
+  border-left: 4px solid #42e7f8;
+  border-radius: 4px;
+  padding: 0.42em 0.86em;
+  font:
+    900 clamp(15px, 1.52vw, 24px)/1 Rally,
+    sans-serif;
+  box-shadow: 0 2px 6px #0005;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#drift b {
+  color: #58eafe;
+}
+#drift.held b {
+  color: #ff923f;
+}
+#drift.held:not([hidden]) {
+  border-color: var(--orange);
+}
+#drift strong {
+  font-size: 1.26em;
+}
+#drift span {
+  font-size: 0.76em;
+  color: #d5e0ed;
+}
+[data-state='flag'] #drift {
+  display: none !important;
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  #drift:not([hidden]) {
+    top: calc(var(--bottom) + 24vh);
+    font-size: 16px;
+  }
+  .touch {
+    gap: 7px;
+  }
+  .touch button {
+    width: clamp(44px, 14vw, 64px);
+  }
+  .touch button[data-control='brake'] {
+    width: clamp(55px, 17vw, 74px);
+  }
+  .touch button[data-control='hand'] {
+    width: clamp(52px, 15vw, 70px);
+  }
+  #bestSlide {
+    margin: 0 5px;
+  }
+}
+@media (max-height: 590px) and (orientation: landscape) {
+  #drift:not([hidden]) {
+    top: calc(var(--bottom) + 58px);
+    font-size: 14px;
+  }
 }
 #condition.severe {
   color: #ff7955;
@@ -578,6 +645,24 @@ html:has(dialog[open]) {
 @media (pointer: coarse), (max-width: 760px) {
   #map {
     bottom: calc(var(--bottom) + clamp(90px, 13vw + 10px, 128px));
+  }
+}
+@media (pointer: coarse) and (orientation: landscape), (max-width: 760px) and (orientation: landscape) {
+  /* Между двумя стрелками и тремя педалями остаётся свободный промежуток. */
+  #hint {
+    --pedal: clamp(66px, 10vw, 100px);
+    top: auto;
+    bottom: calc(var(--bottom) + 10px);
+    left: calc(50% - var(--pedal) / 2 - 6px);
+    max-width: calc(100vw - 2 * var(--edge) - 4 * clamp(54px, 8vw, 82px) - var(--pedal) - 76px);
+    white-space: normal;
+    padding: 0.55em 0.75em;
+    transform: translateX(-50%) skew(-9deg);
+  }
+}
+@media (max-width: 502px) and (orientation: landscape) {
+  #hint {
+    display: none;
   }
 }
 @media (max-height: 590px) and (orientation: landscape) {

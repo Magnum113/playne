@@ -1,5 +1,13 @@
 import { timeText } from './race.js';
-import { VERSION, CITY_VERSION, MAX_TICKS, encodeInput, ghostTrack, validSetup } from './replay.js';
+import {
+  SNOW_MANUAL,
+  CITY_MANUAL,
+  legacy,
+  MAX_TICKS,
+  encodeInput,
+  ghostTrack,
+  validSetup,
+} from './replay.js';
 import { city, modePath } from './mode.js';
 import { vehicles } from './vehicles.js';
 import { getModel } from './models.js';
@@ -8,7 +16,7 @@ import { setAccountRecord } from './hud.js';
 const $ = (id) => document.getElementById(id);
 const enabled = import.meta.env.VITE_PLAYNE_RACE === '1' && location.protocol !== 'file:';
 const clock = (ms) => timeText(ms / 1000);
-const version = city ? CITY_VERSION : VERSION;
+const version = city ? CITY_MANUAL : SNOW_MANUAL;
 const ranking = 'leaderboard?version=' + version;
 const login = (query = '') =>
   '/api/auth/yandex/start?surface=race&viewport=' +
@@ -46,17 +54,21 @@ async function request(path, data) {
   });
   const result = await res.json();
   if (!res.ok) throw Object.assign(new Error(result.error), { status: res.status });
-  if (result.version !== undefined && result.version !== version)
+  if (
+    result.version !== undefined &&
+    result.version !== version &&
+    !(path.endsWith('/ghost') && result.version === legacy(version))
+  )
     throw Object.assign(new Error('Трасса обновилась. Перезагрузите игру.'), { status: 409 });
   return result;
 }
 
 async function getGhost(id) {
-  const { frames, ms, nickname, vehicle = 0 } = await request(id + '/ghost');
-  if (!validSetup(version, vehicle)) throw Error('Неизвестный автомобиль');
+  const { frames, ms, nickname, vehicle = 0, version: format } = await request(id + '/ghost');
+  if (!validSetup(format, vehicle)) throw Error('Неизвестный автомобиль');
   const bytes = Uint8Array.from(atob(frames), (ch) => ch.charCodeAt(0));
   const model = vehicle ? await getModel(vehicle) : null;
-  return { id, nickname, ms, model, at: ghostTrack(new Float32Array(bytes.buffer), ms, version) };
+  return { id, nickname, ms, model, at: ghostTrack(new Float32Array(bytes.buffer), ms, format) };
 }
 
 export function createOnline(menu) {
@@ -158,7 +170,8 @@ export function createOnline(menu) {
     name.title = name.textContent;
     const details = node('div', '');
     const vehicle = vehicles[entry.vehicle ?? 0];
-    const car = vehicle?.id ? vehicle.name : 'Ралли';
+    const car =
+      (entry.version && entry.version !== version ? 'Архив · ' : '') + (vehicle?.id ? vehicle.name : 'Ралли');
     const detailLine =
       (historyMode ? entry.place + ' место · ' : entry.mine ? 'Вы · ' : '') +
       car +

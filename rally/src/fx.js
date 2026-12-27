@@ -110,9 +110,62 @@ export function chain(renderer, W, H) {
       fr,
       cars: U.cars,
       cwp: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) },
+      // По четыре колеса у каждой машины. xyz — центр, w — квадрат радиуса.
+      hubs: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
+      spin: { value: Array.from({ length: 16 }, () => new THREE.Vector3()) },
       amt: { value: 0.45 },
     },
-    `${NOISE} ${POS} uniform sampler2D t; uniform float fr, amt; uniform mat4 cars[4], cwp[4];  void main() { vec3 p = wpos(uv_), q = p; vec4 c0 = texture2D(t, uv_); float me = floor(c0.a / 100.0); if (me > 4.5) { gl_FragColor = vec4(c0.rgb, mod(c0.a, 100.0)); return; } if (me > 0.5) { for (int i = 0; i < 4; i++) if (float(i + 1) == me) q = (cwp[i] * (cars[i] * vec4(p, 1.0))).xyz; } vec4 c = VP * vec4(p, 1.0), o = pVP * vec4(q, 1.0); vec2 vel = (c.xy / c.w - o.xy / o.w) * 0.5 * amt; float m = length(vel); vel *= min(1.0, 0.085 / max(m, 1e-5)); vec3 s = vec3(0.0); float w = 0.0, j = fract(ign(gl_FragCoord.xy) + fr * 0.6180340); for (int i = 0; i < 9; i++) { vec2 u = uv_ - vel * ((float(i) + j) / 9.0 - 0.5); vec4 cu = texelFetch(t, ivec2(clamp(u, 0.0, 0.9999) * vec2(textureSize(t, 0))), 0); float it = floor(cu.a / 100.0), g = it > 0.5 && it != me ? 0.0 : 1.0; s += cu.rgb * g; w += g; } gl_FragColor = vec4(w > 0.5 ? s / w : c0.rgb, mod(c0.a, 100.0)); }`,
+    `${NOISE} ${POS}
+    uniform sampler2D t;
+    uniform float fr, amt;
+    uniform mat4 cars[4], cwp[4];
+    uniform vec4 hubs[16];
+    uniform vec3 spin[16];
+    void main() {
+      vec3 p = wpos(uv_), q = p;
+      vec4 c0 = texture2D(t, uv_);
+      float me = floor(c0.a / 100.0);
+      if (me > 4.5) { gl_FragColor = vec4(c0.rgb, mod(c0.a, 100.0)); return; }
+      vec4 radial = vec4(0.), tangent = vec4(0.);
+      float arc = 0.;
+      if (me > 0.5) {
+        int i = int(me) - 1;
+        vec4 local = cars[i] * vec4(p, 1.);
+        q = (cwp[i] * local).xyz;
+        // Выдержка камеры для каждой ступицы. Обод проходит дугу, кузов движется целиком.
+        int k = i*4 + (local.x > 0. ? 1 : 0) + (local.z > 0. ? 2 : 0);
+        vec3 v = local.xyz - hubs[k].xyz;
+        vec3 axis = vec3(spin[k].x, 0., -spin[k].y);
+        float lateral = dot(v,axis);
+        vec3 r = v - lateral * axis;
+        if (abs(lateral) < .202 && dot(r,r) < hubs[k].w && abs(spin[k].z) > .035) {
+          arc = spin[k].z;
+          radial = VP * vec4(r * mat3(cars[i]), 0.);
+          tangent = VP * vec4(cross(axis,r) * mat3(cars[i]), 0.);
+        }
+      }
+      vec4 c = VP * vec4(p, 1.), o = pVP * vec4(q, 1.);
+      vec2 vel = (c.xy / c.w - o.xy / o.w) * 0.5 * amt;
+      float m = length(vel);
+      vel *= min(1., .085 / max(m, .00001));
+      vec3 s = vec3(0.);
+      float w = 0., j = fract(ign(gl_FragCoord.xy) + fr * .6180340);
+      for (int i = 0; i < 9; i++) {
+        float stepTime = (float(i)+j)/9.-.5;
+        vec2 u = uv_ - vel * stepTime;
+        if (arc != 0.) {
+          float a = -stepTime * arc;
+          vec4 wheel = c + radial * (cos(a)-1.) + tangent * sin(a);
+          u += (wheel.xy/wheel.w - c.xy/c.w)*.5;
+        }
+        vec4 cu = texelFetch(t, ivec2(clamp(u, 0., .9999) * vec2(textureSize(t, 0))), 0);
+        float it = floor(cu.a / 100.);
+        float g = (it != me && (it > .5 || arc != 0.)) ? 0. : 1.;
+        s += cu.rgb * g;
+        w += g;
+      }
+      gl_FragColor = vec4(w > .5 ? s / w : c0.rgb, mod(c0.a, 100.));
+    }`,
   );
   const DN = pass(
     { t: { value: null }, th: { value: 0 } },
@@ -143,6 +196,31 @@ export function chain(renderer, W, H) {
     AO,
     FN,
     fr,
+    // Вызываем после обеих поз кадра. Знак и путь поворота берём из реального
+    // движения колеса, включая задний ход, пробуксовку и остановку ручником.
+    wheelMotion(cars, dt) {
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        if (dt === undefined) MB.u.cwp.value[i].copy(car.root.matrix);
+        for (const wheel of car.wheels) {
+          const { z, s, spin, radius = 0.335 } = wheel.userData;
+          const slot = i * 4 + Number(s > 0) + 2 * Number(z > 0);
+          const roll = MB.u.spin.value[slot];
+          if (dt === undefined) {
+            roll.z = spin.rotation.x;
+          } else {
+            const angle = (spin.rotation.x - roll.z) * (0.011 / Math.max(dt, 0.001));
+            roll.set(
+              Math.cos(wheel.rotation.y),
+              Math.sin(wheel.rotation.y),
+              THREE.MathUtils.clamp(angle, -2.35, 2.35),
+            );
+            const p = wheel.position;
+            MB.u.hubs.value[slot].set(p.x, p.y, p.z, (radius * 0.94) ** 2);
+          }
+        }
+      }
+    },
     resize(w, h) {
       W = w;
       H = h;

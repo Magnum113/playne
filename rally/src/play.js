@@ -1,5 +1,5 @@
-import { Race, DT } from './race.js';
-import { CityRace } from './city-race.js';
+import { DT } from './race.js';
+import { ManualRace } from './manual.js';
 import { city } from './mode.js';
 import { createGarage, vehicle } from './garage.js';
 import { cityView } from './city-view.js';
@@ -54,14 +54,14 @@ function controls() {
     brake: on('brake', 'KeyS', 'ArrowDown'),
     left: on('left', 'KeyA', 'ArrowLeft'),
     right: on('right', 'KeyD', 'ArrowRight'),
-    hand: keys.has('Space'),
+    hand: on('hand', 'Space'),
   };
 }
 function go() {
   if (!view) return;
   clearInput();
   audio.wake();
-  race = city ? new CityRace(vehicle()) : new Race(vehicle());
+  race = new ManualRace(city, vehicle());
   recover = false;
   online.start(race);
   acc = frames = sampleTime = 0;

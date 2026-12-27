@@ -142,18 +142,28 @@ export function createVehicle(model, override, winter = false, reflection) {
     const group = new THREE.Group();
     group.position.copy(origin);
     group.name = name;
+    let hub = group;
     if (name.startsWith('Wheel')) {
-      group.rotation.order = 'YXZ';
-      group.userData = { radius: origin.y, z: origin.z };
+      hub = new THREE.Group();
+      group.add(hub);
+      group.userData = { radius: origin.y, z: origin.z, s: Math.sign(origin.x), spin: hub };
       wheels.push(group);
     }
     if (name === 'Wing') wing = group;
     for (const { geometry, material } of meshes) {
       const o = new THREE.Mesh(geometry, paint(material, name === 'Body'));
       o.castShadow = o.receiveShadow = !override;
-      group.add(o);
+      hub.add(o);
     }
     root.add(group);
+  }
+  // Суппорт поворачивается со ступицей, но не вращается вместе с диском.
+  for (const wheel of wheels) {
+    const brake = root.getObjectByName(wheel.name.replace('Wheel', 'Caliper'));
+    if (brake) {
+      wheel.add(brake);
+      brake.position.set(0, 0, 0);
+    }
   }
   const { min, max } = new THREE.Box3().setFromObject(root);
   const bounds = new THREE.Vector2(Math.max(max.x, -min.x) + 0.038, Math.max(max.z, -min.z) + 0.06);

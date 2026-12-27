@@ -203,6 +203,7 @@ function separate(race, i, j) {
     }
 }
 
+// Физика версии 2 нужна для архивных повторов. Новые заезды ведёт ManualRace.
 export class CityRace extends Race {
   constructor(vehicle = 1) {
     super(

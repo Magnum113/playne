@@ -816,8 +816,18 @@ body[data-state='flag'] .touch,
     background: #ff731d;
     color: var(--night);
   }
-  .touch button[data-control='brake'] {
+  .touch button[data-control='hand'] {
     margin-left: auto;
+    color: #ffbc80;
+    border-color: #ff9a54;
+    background: #47290fca;
+    font-style: italic;
+  }
+  .touch button[data-control='hand'].active {
+    background: #ffbc80;
+    color: #281304;
+  }
+  .touch button[data-control='brake'] {
     width: clamp(66px, 10vw, 100px);
   }
   .touch button[data-control='gas'] {

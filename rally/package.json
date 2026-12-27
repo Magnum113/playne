@@ -12,6 +12,7 @@
     "build:offline": "node build.mjs --offline"
   },
   "dependencies": {
+    "planck": "1.5.1",
     "three": "0.185.1"
   },
   "devDependencies": {

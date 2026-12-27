@@ -40,16 +40,37 @@ function portrait(camera) {
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
-function chase(cam, me, t, shake) {
+function chase(cam, me, t, shake, race) {
   const fast = sm(me.v, 32, 72);
   const behind = 8.05 + fast * 0.58;
-  const back = road(me.s - behind, clamp(me.d - me.u * 0.104, -7.72, 7.72));
-  const front = road(me.s + 12 + fast * 4, me.d * 0.86);
+  // Камера следует движению, оставляя кузов видимым боком в заносе.
+  // К геометрии трассы обращаемся только для высоты и границ ограждения.
+  let dx = 0,
+    dz = 0;
+  for (let i = 0; i < 7; i++) {
+    const sample = race.sample(0, t - i * 0.028);
+    const angle = sample.h + 0.82 * sample.sl * sm(sample.forward, 2, 11);
+    dx += Math.sin(angle);
+    dz -= Math.cos(angle);
+  }
+  const norm = Math.max(1e-4, Math.hypot(dx, dz));
+  dx /= norm;
+  dz /= norm;
+  const base = road(me.s);
+  const heading = dx * base.sin - dz * base.cos;
+  const back = road(me.s - heading * behind);
+  let ex = me.x - dx * behind,
+    ez = me.z - dz * behind;
+  const offset = (ex - back.x) * back.cos + (ez - back.z) * back.sin;
+  const correction = clamp(offset, -7.94, 7.94) - offset;
+  ex += correction * back.cos;
+  ez += correction * back.sin;
+  const front = road(me.s + heading * 13);
   const jitter = shake + 0.011 * fast;
   const fx = (noise(t * 53, 84) - 0.5) * jitter;
   const fy = (noise(31, t * 48) - 0.5) * jitter;
-  cam.position.set(back.x + fx, back.y + 2.86 + fast * 0.24 + fy, back.z);
-  cam.lookAt(front.x + fx, me.y * 0.38 + front.y * 0.62 + 0.24 + fy, front.z);
+  cam.position.set(ex + fx, back.y + 2.86 + fast * 0.24 + fy + Math.abs(correction) * 0.36, ez);
+  cam.lookAt(me.x + dx * 9 + fx, me.y * 0.38 + front.y * 0.62 + 0.24 + fy, me.z + dz * 9);
   cam.rotateZ(-me.q * 0.51 - me.st * 0.09 + fx * 0.09);
   cam.fov = Math.max(45 + fast * 7, THREE.MathUtils.radToDeg(2 * Math.atan(0.373 / cam.aspect)));
   cam.updateProjectionMatrix();
@@ -125,13 +146,14 @@ export async function cityView(stage, progress) {
           (!!race && race.times[i] === null && temp.set(p.x, p.y, p.z).distanceToSquared(current) < 250 ** 2);
       }
       if (!race) portrait(cam);
-      else chase(cam, current, when, shake);
+      else chase(cam, current, when, shake, race);
       cam.updateMatrixWorld();
     }
     pose(t - dt);
     FX.cam.pVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    cars.forEach((car, i) => FX.MB.u.cwp.value[i].copy(car.root.matrix));
+    FX.wheelMotion(cars);
     pose(t);
+    FX.wheelMotion(cars, dt);
     ghost(race);
     world.near(cam.position);
     U.time.value = t;
@@ -153,7 +175,7 @@ export async function cityView(stage, progress) {
     sun.updateMatrixWorld();
     FX.FN.u.seed.value = Math.round(t * 60) % 997;
     FX.FN.u.ex.value = (race ? 0.67 : 0.72) * (1 + 0.52 * tunnel);
-    FX.MB.u.amt.value = race ? 0.0065 / dt : 0;
+    FX.MB.u.amt.value = race ? 0.0065 / Math.max(0.001, dt) : 0;
     FX.VO.u.gy.value = me.gy;
     FX.MX.u.me.value.set(me.x, me.gy, me.z);
     shot(sun);

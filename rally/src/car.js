@@ -1,6 +1,7 @@
 // The cars: our own model, dirt and snow on it, lamps, and the snow the wheels throw. Every flake is a formula of the road already driven, so any second can be drawn on its own.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { axles, steering } from './tyres.js';
 import { A, V, U, dress, hash, clamp, LAKE } from './world.js';
 export const WR = 0.335,
   WZ = [1.23, -1.27],
@@ -120,10 +121,14 @@ export function place(c, p) {
   m.setPosition(p.x, p.y - (c.vehicle ? 0 : 0.012), p.z);
   c.root.matrixAutoUpdate = false;
   const drop = clamp(p.gy - p.y, -0.13, 0.07);
+  const [f, r, track] = axles[c.vehicle || 0];
   for (const w of c.wheels) {
-    w.rotation.y = w.userData.z < 0 ? -p.st * 1.6 : 0;
+    const front = w.userData.z < 0,
+      side = w.userData.s;
+    w.rotation.y = front ? -steering(p.st, side, track, f + r) : 0;
     const radius = w.userData.radius ?? WR;
-    (w.userData.spin ?? w).rotation.x = -p.dist / radius;
+    const distance = front ? (side < 0 ? p.rollFL : p.rollFR) : side < 0 ? p.rollRL : p.rollRR;
+    w.userData.spin.rotation.x = -(distance ?? p.dist) / radius;
     w.position.y = radius + drop;
   }
   c.update?.(p);

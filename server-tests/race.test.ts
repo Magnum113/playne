@@ -4,7 +4,13 @@ import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { buildApp } from "../server/app";
 import { safeReturn } from "../server/scoring";
-import { VERSION, CITY_VERSION, ghostTrack } from "../rally/src/replay.js";
+import {
+  VERSION,
+  CITY_VERSION,
+  SNOW_MANUAL,
+  CITY_MANUAL,
+  ghostTrack,
+} from "../rally/src/replay.js";
 
 const database = process.env.TEST_DATABASE_URL;
 const recording = "B".repeat(6581);
@@ -245,6 +251,75 @@ it("ограничивает адрес возврата на трассу по�
       );
       expect((await get("", "/api/race/leaderboard")).json().total).toBe(1);
     });
+    it("проверяет ручное управление и сохраняет старые заезды вне нового рейтинга", async () => {
+      const signed = await login(await guest(), "Driver");
+      for (const [mode, version, vehicle, ms, archived, keys] of [
+        ["port", CITY_MANUAL, 1, 93188, CITY_VERSION, "B".repeat(9744)],
+        ["snow", SNOW_MANUAL, 5, 55313, VERSION, recording],
+      ] as const) {
+        const path = "/api/race/leaderboard?version=" + version;
+        const prior = await start(signed, true, {
+          version: archived,
+          vehicle: 5,
+        });
+        expect(
+          (
+            await post(signed, "/api/race/" + prior + "/finish", {
+              version: archived,
+              recording: keys,
+            })
+          ).statusCode,
+        ).toBe(200);
+        expect((await get(signed, path)).json().total).toBe(0);
+        const id = await start(signed, true, { version, vehicle });
+        const endpoint = "/api/race/" + id + "/finish";
+        expect(
+          (await post(signed, endpoint, { version, recording: keys }))
+            .statusCode,
+        ).toBe(422);
+        const sequence = readFileSync(
+          new URL("../rally/test/input/" + mode + ".txt", import.meta.url),
+          "utf8",
+        ).replace(/\s/g, "");
+        const checked = await post(signed, endpoint, {
+          version,
+          vehicle: 10,
+          recording: sequence,
+          ms: 1,
+        });
+        expect(checked.json()).toMatchObject({
+          ms,
+          vehicle,
+          saved: true,
+          place: 1,
+          best: { id, rank: 1 },
+        });
+        const board = (await get("", path)).json();
+        expect(board.items).toHaveLength(1);
+        expect(board.items[0]).toMatchObject({ id, vehicle, ms });
+        const mine = (await get(signed, path + "&mine=1")).json();
+        expect(mine.items.map((row: any) => [row.id, row.version])).toEqual([
+          [id, version],
+          [prior, archived],
+        ]);
+        const ghost = (await get("", "/api/race/" + id + "/ghost")).json();
+        const track = ghostTrack(
+          new Float32Array(
+            Uint8Array.from(Buffer.from(ghost.frames, "base64")).buffer,
+          ),
+          ghost.ms,
+          ghost.version,
+        );
+        expect(track(4).rollFR).toBeGreaterThan(50);
+        if (version === CITY_MANUAL) expect(track(5.3).buttons & 16).toBe(16);
+        expect(track(ms / 1000).finished).toBe(true);
+      }
+      expect((await get(signed, "/api/account")).json()).toMatchObject({
+        cityBestMs: 93188,
+        raceBestMs: 55313,
+      });
+    });
+
     it("проверяет модель на старте и разделяет лучшие времена и повторы двух трасс", async () => {
       const b = await guest();
       const version = CITY_VERSION;

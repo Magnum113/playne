@@ -182,7 +182,7 @@
     </section>
     <div class="help">
       <span><kbd>W</kbd> Газ</span><span><kbd>S</kbd> Тормоз</span> <span><kbd>A</kbd><kbd>D</kbd> Руль</span
-      ><span><kbd>Пробел</kbd> Ручник</span> <span><kbd>R</kbd> На трассу</span
+      ><span><kbd>Пробел</kbd> Дрифт</span> <span><kbd>R</kbd> На трассу</span
       ><span><kbd>Esc</kbd> Пауза</span>
     </div>
     <section id="hud" aria-label="Приборы">
@@ -230,6 +230,7 @@
         <div id="gear" aria-label="Передача">1</div>
       </div>
       <div id="signal" role="status"></div>
+      <div id="drift" hidden><b>Дрифт</b><strong></strong><span></span></div>
       <div id="hint"></div>
       <div class="touch">
         <button data-control="left" aria-label="Налево">
@@ -238,6 +239,7 @@
         <button data-control="right" aria-label="Направо">
           <svg><use href="#turn" /></svg>
         </button>
+        <button data-control="hand" aria-label="Дрифт, ручной тормоз">Дрифт</button>
         <button data-control="brake">Тормоз</button><button data-control="gas">Газ</button>
       </div>
     </section>
@@ -267,7 +269,8 @@
         <svg><use href="#ghostIcon" /></svg><span></span><time></time><b></b>
       </div>
       <div class="stats">
-        <span>Макс. скорость <b id="maximum"></b></span><span>Рекорд <b id="bestTime"></b></span>
+        <span>Макс. скорость <b id="maximum"></b></span><span id="bestSlide" hidden>Дрифт <b></b></span
+        ><span>Рекорд <b id="bestTime"></b></span>
       </div>
       <div id="saved" hidden>
         <div id="saveStatus" role="status"></div>

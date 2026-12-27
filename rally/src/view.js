@@ -90,8 +90,9 @@ export async function createView(stage, progress) {
       y = 0;
     for (let i = 0; i < n; i++) {
       const q = who(0, t - i * 0.035);
-      hx += Math.sin(q.h + q.sl * 0.8);
-      hz -= Math.cos(q.h + q.sl * 0.8);
+      const direction = q.h + q.sl * 0.8 * W.sm(q.forward ?? q.v, 2, 11);
+      hx += Math.sin(direction);
+      hz -= Math.cos(direction);
       y += q.gy;
     }
     const l = Math.hypot(hx, hz);
@@ -195,7 +196,7 @@ export async function createView(stage, progress) {
       const playerZ = who(0, tt).z;
       for (let i = 0; i < NC; i++) {
         const p = who(i, tt);
-        CARS[i].root.visible = (!menu || i === 0) && Math.abs(p.z - playerZ) < 390;
+        CARS[i].root.visible = (!i || (!menu && race.times[i] === null)) && Math.abs(p.z - playerZ) < 390;
         place(CARS[i], p);
       }
       const c = menu ? portrait(hero) : camera(who, tt);
@@ -217,10 +218,11 @@ export async function createView(stage, progress) {
     };
     pose(t - dt);
     FX.cam.pVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    CARS.forEach((c, i) => FX.MB.u.cwp.value[i].copy(c.root.matrix));
+    FX.wheelMotion(CARS);
     pose(t);
+    FX.wheelMotion(CARS, dt);
     ghost(race);
-    FX.MB.u.amt.value = (0.5 * (1 / 60)) / dt;
+    FX.MB.u.amt.value = (0.5 * (1 / 60)) / Math.max(0.001, dt);
     CARS.forEach((r, i) => U.cars.value[i].copy(r.root.matrix).invert());
     U.time.value = t;
     const c = cam.position,

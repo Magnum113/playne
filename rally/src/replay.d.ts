@@ -1,5 +1,9 @@
 export const VERSION: number;
 export const CITY_VERSION: number;
+export const SNOW_MANUAL: number;
+export const CITY_MANUAL: number;
+export const versions: number[];
+export function legacy(version: number): number;
 export function validSetup(version: unknown, vehicle: unknown): boolean;
 export const HZ: number;
 export const MAX_TICKS: number;
@@ -31,4 +35,11 @@ export function ghostTrack(
   s?: number;
   d?: number;
   damage?: number;
+  brake?: number;
+  rollFL?: number;
+  rollFR?: number;
+  rollRL?: number;
+  rollRR?: number;
+  sl?: number;
+  skid?: number;
 };

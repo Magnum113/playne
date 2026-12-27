@@ -10,7 +10,7 @@ const label = (id, text) => {
   const node = $(id);
   if (node.textContent !== String(text)) node.textContent = text;
 };
-const storageKey = city ? 'playne.aurora.4000.v2' : 'rally.severny.2400.v1';
+const storageKey = city ? 'playne.aurora.4000.v4' : 'rally.severny.2400.v3';
 let best = 0;
 try {
   const stored = Number(localStorage.getItem(storageKey));
@@ -219,7 +219,19 @@ export function updateHud(race, countdown, touch) {
   const fraction = ((100 * distance) / length).toFixed(2) + '%';
   label('timer', timeText(race.time));
   label('speed', Math.round(me.v * 3.6));
-  label('gear', me.g + 1);
+  label('gear', me.forward < -0.55 || me.reverse > 0.35 ? 'R' : me.g + 1);
+  const sliding = race.driftTime > 0.13;
+  const recent = race.time - race.lastDriftAt < 1.46;
+  const drift = $('drift');
+  drift.hidden = countdown > 0 || (!sliding && !recent);
+  if (!drift.hidden) {
+    drift.classList.toggle('held', sliding);
+    drift.querySelector('strong').textContent =
+      Math.round(sliding ? race.driftDistance : race.lastDrift) + ' м';
+    drift.querySelector('span').textContent = sliding
+      ? Math.round((Math.abs(me.sl) * 180) / Math.PI) + '°'
+      : 'Завершён';
+  }
   $('arc').style.strokeDashoffset = 100 - 100 * clamp(me.rpm * 0.925);
   const lapLabel = 'Круг ' + Math.min(Math.floor(distance / LAP) + 1, LAPS) + '/' + LAPS;
   label('remaining', race.city ? lapLabel + ' · ' + left + ' м' : left + ' м до финиша');
@@ -268,7 +280,7 @@ export function updateHud(race, countdown, touch) {
         { duration: 790 },
       );
   }
-  const off = race.city ? Math.abs(me.d) > 7.63 && me.v < 6 : Math.abs(me.x - roadX(-me.z)) > 3.5;
+  const off = (Math.abs(me.d) > (race.city ? 7.47 : 3.58) && me.v < 6) || (me.rub > 0 && me.v < 1.4);
   const blocked = race.cars.slice(1).some((car, i) => {
     const gap = progress(car) - progress(me);
     return (
@@ -282,21 +294,31 @@ export function updateHud(race, countdown, touch) {
     'hint',
     countdown
       ? ''
-      : race.city && race.lapTime && race.time - race.lapTime < 2.5
-        ? 'Последний круг · ' + timeText(race.lapTime)
-        : off
-          ? touch
-            ? 'Вернитесь на трассу'
-            : 'R · Вернуться на трассу'
-          : me.v < 1
-            ? touch
-              ? 'Удерживайте «Газ»'
-              : 'Удерживайте W или ↑ для разгона'
-            : blocked && me.v > 15
+      : Math.cos(me.offAngle) < -0.24
+        ? touch
+          ? 'Обратное направление'
+          : 'Обратное направление · R на трассу'
+        : sliding
+          ? ''
+          : race.city && race.lapTime && race.time - race.lapTime < 2.5
+            ? 'Последний круг · ' + timeText(race.lapTime)
+            : off
               ? touch
-                ? 'Обгоняйте по соседней полосе'
-                : '←  Выберите сторону для обгона  →'
-              : '',
+                ? 'Удерживайте тормоз для заднего хода'
+                : 'S · Задний ход   R · На трассу'
+              : me.v < 1
+                ? touch
+                  ? 'Удерживайте «Газ»'
+                  : 'Удерживайте W или ↑ для разгона'
+                : race.time > 1.8 && race.time < 5.2 && !me.lock
+                  ? touch
+                    ? 'Руль + «Дрифт» для заноса'
+                    : 'A или D + пробел для заноса'
+                  : blocked && me.v > 15
+                    ? touch
+                      ? 'Обгоняйте по соседней полосе'
+                      : '←  Выберите сторону для обгона  →'
+                    : '',
   );
 }
 
@@ -328,6 +350,8 @@ export function finishHud(race) {
   label('rank', race.place + ' место');
   label('yourTime', timeText(race.time));
   label('maximum', Math.round(race.topSpeed * 3.6) + ' км/ч');
+  $('bestSlide').hidden = !race.longestDrift;
+  $('bestSlide').querySelector('b').textContent = Math.round(race.longestDrift) + ' м';
   $('laps').hidden = !race.city;
   if (race.city) {
     label('lapOne', timeText(race.lapTime));

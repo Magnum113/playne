@@ -4,6 +4,10 @@ import { setImmediate as giveTime } from "node:timers/promises";
 import {
   VERSION,
   CITY_VERSION,
+  CITY_MANUAL,
+  SNOW_MANUAL,
+  versions,
+  legacy,
   validSetup,
   HZ,
   MAX_TICKS,
@@ -29,22 +33,22 @@ export async function claimRace(
   const match = /^\/race\/\?(mode=snow&)?claim=([\da-f-]+)$/i.exec(path);
   if (!match || !uuid.test(match[2])) return;
   // Для старых ссылок без mode допустим также зимний заезд.
-  const versions = match[1] ? [VERSION] : [VERSION, CITY_VERSION];
+  const allowed = match[1] ? [VERSION, SNOW_MANUAL] : versions;
   await client.query(
     `UPDATE playne_race_runs SET owner_id=$1
       WHERE id=$2 AND version=ANY($3::int[]) AND browser_hash=$4 AND owner_id IS NULL
         AND completed_at IS NOT NULL AND started_at > now() - interval '24 hours'`,
-    [userId, match[2], versions, browserHash],
+    [userId, match[2], allowed, browserHash],
   );
 }
 
 export async function accountRaceBest(pool: Pool, owner: string) {
   const { rows } = await pool.query(
-    `SELECT min(elapsed_ms) FILTER (WHERE version=$2) AS "raceBestMs",
-            min(elapsed_ms) FILTER (WHERE version=$3) AS "cityBestMs"
-     FROM playne_race_runs WHERE owner_id=$1 AND version IN ($2,$3)
+    `SELECT coalesce(min(elapsed_ms) FILTER (WHERE version=$4), min(elapsed_ms) FILTER (WHERE version=$2)) AS "raceBestMs",
+            coalesce(min(elapsed_ms) FILTER (WHERE version=$5), min(elapsed_ms) FILTER (WHERE version=$3)) AS "cityBestMs"
+     FROM playne_race_runs WHERE owner_id=$1 AND version IN ($2,$3,$4,$5)
      AND completed_at IS NOT NULL`,
-    [owner, VERSION, CITY_VERSION],
+    [owner, VERSION, CITY_VERSION, SNOW_MANUAL, CITY_MANUAL],
   );
   return rows[0];
 }
@@ -131,7 +135,7 @@ export function registerRaceRoutes(
       version?: string;
     };
     const version = Number(query.version ?? VERSION);
-    if (version !== VERSION && version !== CITY_VERSION) return oldVersion();
+    if (!versions.includes(version)) return oldVersion();
     const page = Number(query.page ?? 1);
     if (!Number.isInteger(page) || page < 1 || page > 1000000)
       failure("Некорректная страница");
@@ -145,12 +149,17 @@ export function registerRaceRoutes(
       if (!player)
         return failure("Войдите в Playne, чтобы посмотреть свои заезды.", 401);
       const { rows } = await pool.query(
-        `SELECT id,elapsed_ms AS ms,peak_kmh AS peak,place,vehicle,completed_at AS date,
+        `SELECT id,elapsed_ms AS ms,peak_kmh AS peak,place,vehicle,version,completed_at AS date,
                 count(*) OVER()::int AS total
          FROM playne_race_runs
-         WHERE owner_id=$1 AND version=$2 AND completed_at IS NOT NULL
+         WHERE owner_id=$1 AND version=ANY($2::int[]) AND completed_at IS NOT NULL
          ORDER BY completed_at DESC,id LIMIT $3 OFFSET $4`,
-        [player.id, version, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+        [
+          player.id,
+          [version, legacy(version)],
+          PAGE_SIZE,
+          (page - 1) * PAGE_SIZE,
+        ],
       );
       return {
         ...common,
@@ -170,7 +179,7 @@ export function registerRaceRoutes(
       version: number;
       vehicle?: number;
     };
-    if (version !== VERSION && version !== CITY_VERSION) return oldVersion();
+    if (!versions.includes(version)) return oldVersion();
     if (!validSetup(version, vehicle))
       return failure("Выберите машину для этой трассы");
     const player = await user(req);
@@ -196,7 +205,7 @@ export function registerRaceRoutes(
       const { id } = req.params;
       if (!uuid.test(id)) return missing();
       const version = req.body?.version;
-      if (version !== VERSION && version !== CITY_VERSION) return oldVersion();
+      if (!versions.includes(version)) return oldVersion();
       const { recording } = req.body;
       if (!validRecording(recording))
         return failure("Некорректная запись заезда");
@@ -289,7 +298,7 @@ export function registerRaceRoutes(
           SELECT id FROM playne_race_runs WHERE owner_id=r.owner_id
           AND version=r.version AND completed_at IS NOT NULL ORDER BY ${bestOrder} LIMIT 1
        ))`,
-        [id, [VERSION, CITY_VERSION], player?.id ?? null],
+        [id, versions, player?.id ?? null],
       );
       if (!rows[0]) return missing();
       const { nickname, ms, frames, version, vehicle } = rows[0];
