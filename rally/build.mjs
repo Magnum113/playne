@@ -23,8 +23,8 @@ if (!process.argv.includes('--offline')) {
         '</head>',
         `<link rel="canonical" href="https://playne.ru/race/" />
     <meta property="og:url" content="https://playne.ru/race/" />
-    <meta property="og:title" content="Снежное ралли — Северный перевал | Playne" />
-    <meta property="og:description" content="Соревнуйтесь с призраками лучших пилотов на заснеженной трассе длиной 2,4 км." />
+    <meta property="og:title" content="Гонки — Порт Аврора и Снежное ралли | Playne" />
+    <meta property="og:description" content="Выберите машину и трассу. Два круга по улицам Порта Аврора или ралли на Северном перевале. Соревнуйтесь с призраками лучших пилотов." />
     <meta property="og:site_name" content="Playne" />
   </head>`,
       ),

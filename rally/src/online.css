@@ -103,10 +103,16 @@ body:not([data-state='menu']) .profile {
   background: #ffffff1a;
 }
 /* Цвет призрака одинаковый на карте, в мире и в таблице сравнения. */
-#ghostHud {
+#telemetry {
   position: absolute;
   right: var(--edge);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  align-items: flex-end;
   top: calc(var(--bottom) + 70px);
+}
+#ghostHud {
   width: clamp(186px, 15vw, 278px);
   border-right: 4px solid var(--cyan);
   background: linear-gradient(100deg, #07172cdc, #071d32ed);
@@ -449,6 +455,8 @@ html:has(#board[open]) {
   #ghostHud {
     width: 170px;
     font-size: 11px;
+  }
+  #telemetry {
     top: calc(var(--bottom) + 60px);
   }
 }
@@ -490,9 +498,11 @@ html:has(#board[open]) {
   }
 }
 @media (max-width: 680px) and (orientation: portrait) {
+  #telemetry {
+    top: calc(var(--bottom) + 98px);
+  }
   #ghostHud {
     font-size: clamp(9px, 2.5vw, 12px);
-    top: calc(var(--bottom) + 98px);
     width: 39vw;
     padding: 0.66em 0.78em;
   }
@@ -604,8 +614,10 @@ html:has(#board[open]) {
     padding: 0 0.75em;
     gap: 0.45em;
   }
-  #ghostHud {
+  #telemetry {
     top: calc(var(--bottom) + 48px);
+  }
+  #ghostHud {
     font-size: 10px;
     width: 148px;
     padding: 6px 9px;
@@ -686,7 +698,7 @@ html:has(#board[open]) {
   #saved {
     margin-bottom: 3px;
   }
-  #ghostHud {
+  #telemetry {
     top: calc(var(--bottom) + 92px);
   }
 }
@@ -699,7 +711,7 @@ html:has(#board[open]) {
   border-top: 9px solid var(--cyan);
   filter: drop-shadow(0 1px 2px #071628);
 }
-@media (max-width: 550px) {
+@media (max-width: 940px) {
   .profile.signed {
     justify-content: center;
     width: 39px;
@@ -715,8 +727,10 @@ html:has(#board[open]) {
 }
 
 @media (orientation: landscape) and (max-height: 360px) {
-  #ghostHud {
+  #telemetry {
     top: calc(var(--bottom) + 43px);
+  }
+  #ghostHud {
     width: 127px;
     padding: 4px 7px;
     font-size: 9px;

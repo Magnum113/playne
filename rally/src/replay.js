@@ -1,13 +1,25 @@
 import { HZ, Race } from './race.js';
+import { CityRace } from './city-race.js';
+import { vehicles } from './vehicles.js';
 
 // Версия общая для физики, трассы, кодировки кнопок и формата повтора.
 export const VERSION = 1;
+export const CITY_VERSION = 2;
 export { HZ };
 export const MAX_TICKS = HZ * 300;
 const BUTTONS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const INTERVAL = HZ / 20;
 const FIELDS = ['x', 'y', 'z', 'h', 'p', 'q', 'gy', 'st', 'dist', 'v'];
-const STRIDE = FIELDS.length + 1;
+const CITY_FIELDS = [...FIELDS, 's', 'd', 'damage', 'brake'];
+
+export function validSetup(version, vehicle) {
+  return (
+    (version === VERSION || version === CITY_VERSION) &&
+    Number.isInteger(vehicle) &&
+    vehicle >= (version === CITY_VERSION ? 1 : 0) &&
+    vehicle < vehicles.length
+  );
+}
 
 export function encodeInput(input, recover = false) {
   return BUTTONS[
@@ -31,13 +43,15 @@ export function validRecording(recording) {
 
 // Сервер рассчитывает весь заезд, включая соперников и столкновения.
 // Каждые несколько миллисекунд освобождаем цикл событий для других запросов.
-export async function verifyRun(recording, yieldThread) {
-  if (!validRecording(recording)) return null;
-  const race = new Race();
-  const data = new Float32Array((Math.ceil(recording.length / INTERVAL) + 1) * STRIDE);
+export async function verifyRun(recording, yieldThread, version = VERSION, vehicle = 0) {
+  if (!validRecording(recording) || !validSetup(version, vehicle)) return null;
+  const city = version === CITY_VERSION;
+  const race = city ? new CityRace(vehicle) : new Race(vehicle);
+  const fields = city ? CITY_FIELDS : FIELDS;
+  const data = new Float32Array((Math.ceil(recording.length / INTERVAL) + 1) * (fields.length + 1));
   let index = 0;
   function save(car, bits) {
-    for (const k of FIELDS) data[index++] = car[k];
+    for (const k of fields) data[index++] = car[k];
     data[index++] = bits & 31;
   }
   save(race.cars[0], 0);
@@ -70,10 +84,13 @@ export async function verifyRun(recording, yieldThread) {
 
 // На клиенте воспроизводим только координаты, проверенные сервером.
 // Частота монитора и паузы не влияют на положение машины.
-export function ghostTrack(data, ms) {
+export function ghostTrack(data, ms, version = VERSION) {
+  const fields = version === CITY_VERSION ? CITY_FIELDS : FIELDS;
+  const stride = fields.length + 1;
   const end = ms / 1000;
-  const last = data.length / STRIDE - 1;
+  const last = data.length / stride - 1;
   if (
+    (version !== CITY_VERSION && version !== VERSION) ||
     !Number.isInteger(ms) ||
     ms < 30000 ||
     ms > (MAX_TICKS * 1000) / HZ ||
@@ -88,14 +105,14 @@ export function ghostTrack(data, ms) {
     const start = (i * INTERVAL) / HZ;
     const stop = i === last - 1 ? end : ((i + 1) * INTERVAL) / HZ;
     const mix = t >= end ? 1 : (t - start) / (stop - start);
-    const offset = i * STRIDE;
+    const offset = i * stride;
     const point = { finished: time >= end };
-    for (let k = 0; k < FIELDS.length; k++) {
+    for (let k = 0; k < fields.length; k++) {
       const a = data[offset + k],
-        b = data[offset + STRIDE + k];
-      point[FIELDS[k]] = a + (b - a) * mix;
+        b = data[offset + stride + k];
+      point[fields[k]] = a + (b - a) * mix;
     }
-    point.buttons = data[offset + (mix >= 0.5 ? STRIDE : 0) + STRIDE - 1];
+    point.buttons = data[offset + (mix >= 0.5 ? stride : 0) + stride - 1];
     return point;
   };
 }

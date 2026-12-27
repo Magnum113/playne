@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0a1422" />
-    <title>Снежное ралли — Северный перевал</title>
+    <title>Гонки — Порт Аврора и Снежное ралли | Playne</title>
     <meta
       name="description"
-      content="Гонка на 2,4 км по заснеженному перевалу. Выберите соперника из таблицы лидеров и сравните свой заезд с его призраком."
+      content="Гонки в браузере. Два круга по улицам Порта Аврора или ралли на Северном перевале. Выберите машину и соревнуйтесь с призраками лучших пилотов Playne."
     />
     <link
       rel="icon"
@@ -15,6 +15,7 @@
     />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./online.css" />
+    <link rel="stylesheet" href="./garage.css" />
   </head>
   <body data-state="loading">
     <svg
@@ -24,6 +25,21 @@
       height="0"
       style="position: absolute"
     >
+      <symbol id="racing" viewBox="0 0 64 38">
+        <path
+          stroke="none"
+          fill="currentColor"
+          d="M1 36 16 2h10L11 36zm15 0L31 2h10L26 36zm15 0L46 2h17L48 36z"
+        />
+      </symbol>
+      <symbol id="carIcon" viewBox="0 0 24 24">
+        <path
+          d="M3 16v4h3v-2h12v2h3v-4M2 9l2 1 2.4-5h11.2l2.4 5 2-1M4 10l-2 2v4l2 2h16l2-2v-4l-2-2H4zm1 3 3 1m11-1-3 1"
+        />
+      </symbol>
+      <symbol id="trackIcon" viewBox="0 0 24 24">
+        <path d="M8 3 2 21M16 3l6 18M12 4v3m0 4v3m0 4v3" />
+      </symbol>
       <symbol id="mount" viewBox="0 0 68 38">
         <path
           fill="currentColor"
@@ -84,11 +100,11 @@
       </symbol>
       <symbol id="turn" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" stroke-width="3" /></symbol>
     </svg>
-    <canvas id="stage" aria-label="Гонка на заснеженной трассе"></canvas>
+    <canvas id="stage" aria-label="Трёхмерная гонка"></canvas>
     <div class="shade"></div>
     <section id="loading" class="center">
-      <svg class="mount"><use href="#mount" /></svg>
-      <h2>Снежное ралли</h2>
+      <svg class="mount"><use href="#racing" /></svg>
+      <h2>Гонки Playne</h2>
       <div class="loadingTrack"><i id="loadingBar"></i></div>
       <span id="loadingStatus" role="status">Подготовка трассы</span>
       <button id="retry" hidden>Повторить</button>
@@ -111,22 +127,30 @@
       </button>
     </nav>
     <header id="course">
-      <svg class="mount"><use href="#mount" /></svg>Северный перевал
+      <svg class="mount"><use href="#racing" /></svg>Playne <b>Гонки</b>
     </header>
     <section id="menu">
+      <nav class="modes" aria-label="Режим гонки">
+        <a id="asphalt" href="?"
+          ><svg><use href="#trackIcon" /></svg>Асфальт</a
+        >
+        <a id="snow" href="?mode=snow"
+          ><svg><use href="#flake" /></svg>Снежное ралли</a
+        >
+      </nav>
       <div class="intro">
         <h1>
-          Снежное<span>Ралли<i class="checks"></i></span>
+          Порт<span>Аврора<i class="checks"></i></span>
         </h1>
         <div class="facts">
           <span
-            ><svg><use href="#route" /></svg>2,4 км</span
+            ><svg><use href="#route" /></svg><b id="distance">4 км</b></span
           >
           <span
             ><svg><use href="#drivers" /></svg>4 пилота</span
           >
           <span
-            ><svg><use href="#flake" /></svg>Снег и лёд</span
+            ><svg><use href="#flag" /></svg><b id="format">2 круга</b></span
           >
         </div>
         <div class="picked" id="picked" hidden>
@@ -137,6 +161,11 @@
             <svg><use href="#cross" /></svg>
           </button>
         </div>
+        <button id="openGarage" aria-haspopup="dialog">
+          <svg><use href="#carIcon" /></svg>
+          <span><small>Гараж</small><b id="chosen"></b></span>
+          <svg><use href="#turn" /></svg>
+        </button>
         <div class="launch">
           <button class="primary" id="start">
             <span>Начать гонку</span><svg><use href="#go" /></svg>
@@ -174,12 +203,17 @@
         <div id="remaining"></div>
       </div>
       <ol id="standings"></ol>
-      <div id="ghostHud" hidden>
-        <div class="ghostTitle">
-          <svg><use href="#ghostIcon" /></svg><b id="ghostName"></b>
+      <div id="telemetry">
+        <div id="ghostHud" hidden>
+          <div class="ghostTitle">
+            <svg><use href="#ghostIcon" /></svg><b id="ghostName"></b>
+          </div>
+          <strong id="ghostGap"></strong>
+          <div class="ghostDetails"><span id="ghostSpeed"></span><span id="ghostAction"></span></div>
         </div>
-        <strong id="ghostGap"></strong>
-        <div class="ghostDetails"><span id="ghostSpeed"></span><span id="ghostAction"></span></div>
+        <div id="condition" hidden>
+          <svg><use href="#carIcon" /></svg><span></span>
+        </div>
       </div>
       <div id="ghostTag" hidden>
         <svg><use href="#ghostIcon" /></svg><span></span>
@@ -226,6 +260,9 @@
         </div>
       </div>
       <ol id="results"></ol>
+      <div class="stats" id="laps" hidden>
+        <span>Круг 1 <b id="lapOne"></b></span><span>Круг 2 <b id="lapTwo"></b></span>
+      </div>
       <div id="versus" hidden>
         <svg><use href="#ghostIcon" /></svg><span></span><time></time><b></b>
       </div>
@@ -247,7 +284,7 @@
     <dialog id="board" aria-labelledby="boardTitle">
       <div class="boardHead">
         <div>
-          <div class="label">Северный перевал · 2,4 км</div>
+          <div class="label" id="courseName">Порт Аврора · 4 км</div>
           <h2 id="boardTitle">Лидеры<i class="checks"></i></h2>
         </div>
         <button id="closeBoard" aria-label="Закрыть" autofocus>
@@ -277,6 +314,28 @@
         <a id="boardAccount"></a>
         <button id="noGhost" hidden>Убрать призрака</button>
       </div>
+    </dialog>
+    <dialog id="garage" aria-labelledby="garageTitle">
+      <div class="boardHead">
+        <div>
+          <div class="label" id="garageCourse"></div>
+          <h2 id="garageTitle">Гараж<i class="checks"></i></h2>
+        </div>
+        <button id="closeGarage" aria-label="Закрыть гараж" autofocus>
+          <svg><use href="#cross" /></svg>
+        </button>
+      </div>
+      <div id="fleet"></div>
+      <div id="garageFoot">
+        <span id="garageNote" role="status"></span>
+        <button id="openCredits">Авторы моделей</button>
+      </div>
+    </dialog>
+    <dialog id="credits" aria-label="Авторы моделей">
+      <button id="closeCredits" aria-label="Закрыть" autofocus>
+        <svg><use href="#cross" /></svg>
+      </button>
+      <pre id="creditsText"></pre>
     </dialog>
     <script type="module" src="./play.js"></script>
     <!-- LICENSES -->

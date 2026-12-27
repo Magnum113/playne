@@ -1936,7 +1936,7 @@ export async function buildApp(
     );
     return {
       user: u,
-      raceBestMs: await accountRaceBest(pool, u.id),
+      ...(await accountRaceBest(pool, u.id)),
       ...(emailConfig.adminId === u.id ? { geoReportAvailable: true, loginReportAvailable: true } : {}),
       best: best.rows.map((r) => ({ ...r, score: Number(r.score) })),
       history: rows.rows.map((r) => {

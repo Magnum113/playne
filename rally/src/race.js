@@ -4,7 +4,7 @@ import { START, FINISH, drivers } from './plan.js';
 
 export const HZ = 120,
   DT = 1 / HZ;
-const HISTORY = 192;
+export const HISTORY = 192;
 
 export function timeText(t) {
   const ms = Math.round(t * 1000);
@@ -79,8 +79,9 @@ function separate(a, b) {
 }
 
 export class Race {
-  constructor() {
-    this.cars = drivers.map(({ lane }, i) => newCar(START + i * 5.8, lane, 0));
+  constructor(vehicle = 0, cars) {
+    this.vehicle = vehicle;
+    this.cars = cars ?? drivers.map(({ lane }, i) => newCar(START + i * 5.8, lane, 0));
     this.line = drivers[0].lane;
     this.hist = this.cars.map((c) => Array.from({ length: HISTORY }, () => ({ ...c })));
     this.times = drivers.map(() => null);
@@ -107,7 +108,8 @@ export class Race {
         if (x !== null && y !== null) return x - y;
         if (x !== null) return -1;
         if (y !== null) return 1;
-        return this.cars[a].z - this.cars[b].z || a - b;
+        const distance = this.city ? this.cars[b].s - this.cars[a].s : this.cars[a].z - this.cars[b].z;
+        return distance || a - b;
       });
   }
   sample(i, t) {

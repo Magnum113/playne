@@ -1,10 +1,18 @@
 import { Race, DT } from './race.js';
+import { CityRace } from './city-race.js';
+import { city } from './mode.js';
+import { createGarage, vehicle } from './garage.js';
+import { cityView } from './city-view.js';
 import { createOnline } from './online.js';
 import { createView } from './view.js';
 import { updateHud, finishHud } from './hud.js';
 import * as audio from './audio.js';
 
 const $ = (id) => document.getElementById(id);
+createGarage(async (id) => {
+  await view.select(id);
+  view.menu();
+});
 const online = createOnline(menu);
 const stage = $('stage'),
   coarse = matchMedia('(pointer:coarse)');
@@ -53,7 +61,7 @@ function go() {
   if (!view) return;
   clearInput();
   audio.wake();
-  race = new Race();
+  race = city ? new CityRace(vehicle()) : new Race(vehicle());
   recover = false;
   online.start(race);
   acc = frames = sampleTime = 0;
@@ -120,7 +128,15 @@ $('recover').onclick = () => {
   $('recover').blur();
 };
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || !view || $('board').open) return;
+  if (
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    !view ||
+    state === 'loading' ||
+    document.querySelector('dialog[open]')
+  )
+    return;
   if ((e.code === 'Enter' || e.code === 'Space') && e.target.closest?.('button,a')) return;
   if (driving.includes(e.code) || e.code === 'Enter') e.preventDefault();
   if (e.repeat) return;
@@ -222,7 +238,7 @@ function frame(now) {
       adapt(dt);
       view.render(race, dt, budget);
     }
-    audio.rev(race.cars[0], !!countdown);
+    audio.rev(race.cars[0], !!countdown, race.vehicle === 10);
     updateHud(race, countdown, touch());
     if (race.done) {
       finishHud(race);
@@ -245,11 +261,12 @@ function failure() {
 }
 stage.addEventListener('webglcontextlost', failure);
 async function boot() {
-  view = await createView(stage, (percent, text) => {
+  view = await (city ? cityView : createView)(stage, (percent, text) => {
     $('loadingBar').style.width = percent + '%';
     $('loadingStatus').textContent = text;
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
+  await view.select(vehicle());
   menu();
   online.ready();
   requestAnimationFrame(frame);

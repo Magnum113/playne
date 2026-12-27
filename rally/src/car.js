@@ -117,14 +117,16 @@ export function makeCar(parts, paint, id, material) {
 export function place(c, p) {
   const m = c.root.matrix;
   m.makeRotationFromEuler(new THREE.Euler(p.p, -p.h, p.q, 'YXZ'));
-  m.setPosition(p.x, p.y - 0.012, p.z);
+  m.setPosition(p.x, p.y - (c.vehicle ? 0 : 0.012), p.z);
   c.root.matrixAutoUpdate = false;
   const drop = clamp(p.gy - p.y, -0.13, 0.07);
   for (const w of c.wheels) {
     w.rotation.y = w.userData.z < 0 ? -p.st * 1.6 : 0;
-    w.userData.spin.rotation.x = -p.dist / WR;
-    w.position.y = WR + drop;
+    const radius = w.userData.radius ?? WR;
+    (w.userData.spin ?? w).rotation.x = -p.dist / radius;
+    w.position.y = radius + drop;
   }
+  c.update?.(p);
   c.root.updateMatrixWorld(true);
 }
 // ---------------------------------------------------------------- snow from the wheels

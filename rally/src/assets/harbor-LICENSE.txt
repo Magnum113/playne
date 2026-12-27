@@ -1,0 +1,13 @@
+Порт Аврора • Playne
+Модули города, трасса и разрушаемые объекты созданы в Blender для игры.
+Текстуры Poly Haven, CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+
+Asphalt 02 — Rob Tuytel
+https://polyhaven.com/a/asphalt_02
+Диффузная карта и нормали OpenGL перекодированы для браузера.
+asphalt.webp, tarmac.webp
+
+Blue Lagoon Sunny — Dario Barresi, Jarod Guest
+https://polyhaven.com/a/blue_lagoon_sunny
+HDR-панорама уменьшена до 1024 × 512.
+lagoon.hdr

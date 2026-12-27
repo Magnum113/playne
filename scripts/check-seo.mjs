@@ -13,10 +13,11 @@ try {
   const { brainGames } = await server.ssrLoadModule("/src/brainContent.ts");
   const { searchGameFaqs } = await server.ssrLoadModule("/src/gameSeoContent.ts");
   const aliases = { "/malokto/": "Krillion", "/perception/": "Perceptle", "/naglaz/": "Size It Up", "/circle/": "Perfect Circle", "/one-line/": "Zip", "/brain/flash/": "Visual Memory", "/brain/slide/": "Rush Hour", "/brain/dispatch/": "Train of Thought" };
-  // У ралли отдельная точка входа и сборка Three.js.
+  // У гонок отдельная точка входа и сборка Three.js.
   const race = await readFile(new URL("race/index.html", dist), "utf8");
   assert(race.includes(`rel="canonical" href="${SITE_URL}/race/"`));
   assert(race.includes('id="stage"') && race.includes('id="leaders"'));
+  assert(race.includes('id="garage"') && race.includes('href="?mode=snow"'));
   for (const [, asset] of race.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g))
     await access(new URL("race/" + asset, dist));
   const paths = new Set([...pages.map((p) => p.path), "/race/"]);

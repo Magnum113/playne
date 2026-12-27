@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { makeCar, place } from './car.js';
 import { roadX, sm, clamp } from './course.js';
+import { createVehicle } from './models.js';
+import { progress, road } from './circuit.js';
 
 // У призрака та же геометрия, но нет фар, тени и контакта с машинами.
 // Подсветка по краям сохраняет силуэт на снегу и в тёмном лесу.
-function makeGhost(parts) {
+function makeGhost(parts, model) {
   const fade = { value: 1 };
   const shader = (color) =>
     new THREE.ShaderMaterial({
@@ -39,15 +41,16 @@ function makeGhost(parts) {
     glass = shader([0.01, 0.12, 0.19]);
   const beam = shader([0.15, 3.1, 4.7]),
     dark = shader([0.002, 0.048, 0.095]);
-  const car = makeCar(parts, '#00e9ff', 0, (key) => {
+  const paint = (key) => {
     if (['red', 'tail', 'lamp', 'white', 'rim', 'clear', 'amber'].includes(key)) return beam;
     if (key === 'glass') return glass;
-    return ['paint', 'steel', 'flap'].includes(key) ? body : dark;
-  });
+    return ['paint', 'steel', 'flap', 'livery', 'aero', 'trim'].includes(key) ? body : dark;
+  };
+  const car = model ? createVehicle(model, paint) : makeCar(parts, '#00e9ff', 0, paint);
   car.root.traverse((object) => {
     object.castShadow = object.receiveShadow = false;
   });
-  return { car, fade };
+  return { car, fade, source: model, release: () => [body, glass, beam, dark].forEach((m) => m.dispose()) };
 }
 
 export function createGhost(scene, parts, camera) {
@@ -63,10 +66,14 @@ export function createGhost(scene, parts, camera) {
     if (!p) return;
     if (!race.time) side = -1;
     const player = race.cars[0],
-      gap = player.z - p.z;
+      gap = progress(p) - progress(player);
     if (gap < -5 || gap > 220 || race.time > race.ghost.ms / 1000 + 0.65) return;
-    if (!model) {
-      model = makeGhost(parts);
+    if (!model || model.source !== race.ghost.model) {
+      if (model) {
+        scene.remove(model.car.root);
+        model.release();
+      }
+      model = makeGhost(parts, race.ghost.model);
       scene.add(model.car.root);
     }
     const { car, fade } = model;
@@ -74,13 +81,16 @@ export function createGhost(scene, parts, camera) {
       sm(gap, -5, -1.3) * (1 - sm(gap, 140, 220)) * (1 - sm(race.time - race.ghost.ms / 1000, 0.1, 0.65));
     // Разводим силуэты, только когда они накладываются. Физика, карта,
     // измерение отрыва и часы всегда используют записанные координаты.
-    const delta = p.x - player.x;
+    const delta = race.city ? p.d - player.d : p.x - player.x;
     const overlap = (1 - sm(Math.abs(gap), 1, 4)) * (1 - sm(Math.abs(delta), 0.15, 1.95));
-    if (overlap < 0.01) side = p.x - roadX(-p.z) < 0 ? 1 : -1;
-    const x = p.x + overlap * side * (camera.aspect < 0.7 ? 1.54 : 2.26);
+    if (overlap < 0.01 || !race.time) side = (race.city ? p.d : p.x - roadX(-p.z)) < 0 ? 1 : -1;
+    const shift = overlap * side * (camera.aspect < 0.7 ? 1.54 : 2.26);
+    const dir = race.city ? road(p.s) : { cos: 1, sin: 0 };
+    const x = p.x + shift * dir.cos,
+      z = p.z + shift * dir.sin;
     car.root.visible = true;
-    place(car, { ...p, x });
-    projected.set(x, p.y + 1.94, p.z).project(camera);
+    place(car, { ...p, x, z });
+    projected.set(x, p.y + 1.94, z).project(camera);
     if (
       projected.z > 1 ||
       Math.abs(projected.x) > 1 ||

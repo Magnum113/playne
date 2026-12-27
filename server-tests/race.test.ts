@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { buildApp } from "../server/app";
 import { safeReturn } from "../server/scoring";
-import { VERSION, ghostTrack } from "../rally/src/replay.js";
+import { VERSION, CITY_VERSION, ghostTrack } from "../rally/src/replay.js";
 
 const database = process.env.TEST_DATABASE_URL;
 const recording = "B".repeat(6581);
@@ -16,6 +16,14 @@ it("ограничивает адрес возврата на трассу по�
   expect(safeReturn("/race/?view=history")).toBe("/race/?view=history");
   const ghost = "/race/?ghost=aa553623-ba09-4308-87ee-dae849194fa2";
   expect(safeReturn(ghost)).toBe(ghost);
+  for (const path of [
+    "/race/?mode=snow",
+    "/race/?mode=snow&view=history",
+    ghost.replace("?", "?mode=snow&"),
+  ])
+    expect(safeReturn(path)).toBe(path);
+  expect(safeReturn("/race/?mode=snow&view=//example.org")).toBe("/account/");
+  expect(safeReturn("/race/?mode=snow&mode=snow")).toBe("/account/");
   expect(safeReturn(ghost + "&view=history")).toBe("/account/");
   expect(safeReturn("/race/?view=//example.org")).toBe("/account/");
   expect(safeReturn("/race/?ghost=abc")).toBe("/account/");
@@ -41,8 +49,16 @@ it("ограничивает адрес возврата на трассу по�
         payload: { version: VERSION, ...body },
       });
     const guest = async () => cookie(await get("", "/api/race/leaderboard"));
-    const login = async (browser: string, name: string, claim?: string) => {
-      const target = "/race/" + (claim ? "?claim=" + claim : "");
+    const login = async (
+      browser: string,
+      name: string,
+      claim?: string,
+      snow = false,
+    ) => {
+      const params = new URLSearchParams();
+      if (snow) params.set("mode", "snow");
+      if (claim) params.set("claim", claim);
+      const target = "/race/" + (params.size ? "?" + params : "");
       const flow = await get(
         browser,
         "/api/auth/yandex/start?return=" + encodeURIComponent(target),
@@ -53,12 +69,12 @@ it("ограничивает адрес возврата на трассу по�
         "/api/auth/yandex/callback?state=" + state + "&code=" + name,
       );
       expect(result.headers.location).toBe(
-        target + (claim ? "&" : "?") + "auth=success",
+        target + (params.size ? "&" : "?") + "auth=success",
       );
       return cookie(result);
     };
-    async function start(browser: string, age = true) {
-      const res = await post(browser, "/api/race/start");
+    async function start(browser: string, age = true, setup = {}) {
+      const res = await post(browser, "/api/race/start", setup);
       expect(res.statusCode).toBe(200);
       const { id } = res.json();
       if (age)
@@ -76,7 +92,7 @@ it("ограничивает адрес возврата на трассу по�
         peak: 500,
       });
 
-    beforeAll(async () => {
+    beforeEach(async () => {
       admin = new Pool({ connectionString: database });
       await admin.query("CREATE SCHEMA " + schema);
       pool = new Pool({
@@ -117,7 +133,7 @@ it("ограничивает адрес возврата на трассу по�
         },
       );
     });
-    afterAll(async () => {
+    afterEach(async () => {
       await app?.close();
       await pool?.end();
       await admin?.query("DROP SCHEMA " + schema + " CASCADE");
@@ -228,6 +244,79 @@ it("ограничивает адрес возврата на трассу по�
         404,
       );
       expect((await get("", "/api/race/leaderboard")).json().total).toBe(1);
+    });
+    it("проверяет модель на старте и разделяет лучшие времена и повторы двух трасс", async () => {
+      const b = await guest();
+      const version = CITY_VERSION;
+      const city = "/api/race/leaderboard?version=" + version;
+      expect((await get(b, "/api/race/leaderboard?version=9")).statusCode).toBe(
+        409,
+      );
+      for (const vehicle of [0, -1, 11, 1.5, "1"]) {
+        expect(
+          (await post(b, "/api/race/start", { version, vehicle })).statusCode,
+        ).toBe(400);
+      }
+      const id = await start(b, true, { version, vehicle: 5 });
+      const path = "/api/race/" + id + "/finish";
+      const cityRun = "B".repeat(9744);
+      expect((await finish(b, id, cityRun)).statusCode).toBe(404);
+      expect((await post(b, path, { version, recording })).statusCode).toBe(
+        422,
+      );
+      const done = await post(b, path, {
+        version,
+        recording: cityRun,
+        vehicle: 10,
+        ms: 1,
+      });
+      expect(done.json()).toMatchObject({
+        ms: 81196,
+        place: 3,
+        saved: false,
+        vehicle: 5,
+      });
+      expect((await get(b, city)).json().items).toEqual([]);
+      const first = await login(b, "Three", id);
+      const record = (await get(first, city)).json().best;
+      expect(record).toMatchObject({ id, rank: 1, vehicle: 5, ms: 81196 });
+      expect((await get(first, "/api/race/leaderboard")).json().best).toBe(
+        null,
+      );
+      expect((await get(first, "/api/account")).json()).toMatchObject({
+        raceBestMs: null,
+        cityBestMs: 81196,
+      });
+
+      const b2 = await guest(),
+        snow = await start(b2, true, { vehicle: 8 });
+      expect((await finish(b2, snow, recording)).statusCode).toBe(200);
+      const same = await login(b2, "Three", snow, true);
+      expect((await get(same, "/api/account")).json()).toMatchObject({
+        raceBestMs: 54835,
+        cityBestMs: 81196,
+      });
+      expect(
+        (await get(same, city + "&mine=1")).json().items.map((v: any) => v.id),
+      ).toEqual([id]);
+      expect(
+        (await get(same, "/api/race/leaderboard?mine=1"))
+          .json()
+          .items.map((v: any) => v.id),
+      ).toEqual([snow]);
+      expect(
+        (await get("", "/api/race/" + snow + "/ghost")).json(),
+      ).toMatchObject({ version: VERSION, vehicle: 8 });
+      const replay = (await get("", "/api/race/" + id + "/ghost")).json();
+      expect(replay).toMatchObject({ id, version, vehicle: 5 });
+      const data = new Float32Array(
+        Uint8Array.from(Buffer.from(replay.frames, "base64")).buffer,
+      );
+      const at = ghostTrack(data, replay.ms, version);
+      expect(at(0).s).toBe(0);
+      expect(at(58).s).toBeGreaterThan(2000);
+      expect(at(82).s).toBeCloseTo(4000, 2);
+      expect(() => ghostTrack(data, replay.ms, VERSION)).toThrow();
     });
   },
 );

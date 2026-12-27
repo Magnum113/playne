@@ -1,0 +1,92 @@
+{
+  "ferrari": {
+    "key": "ferrari",
+    "title": "Ferrari 458 Italia",
+    "author": "vicent091036 (https://sketchfab.com/vicent091036)",
+    "url": "https://sketchfab.com/3d-models/ferrari-458-italia-57bf6cc56931426e87494f554df1dab6",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://raw.githubusercontent.com/mrdoob/three.js/r185/examples/models/gltf/ferrari.glb",
+    "sha256": "cafe3f48da6797aa9bde75ca768bc5b57db366575fd233e90df186ae988a876e"
+  },
+  "f1b00ff": {
+    "key": "bmw",
+    "title": "BMW M3 E46",
+    "author": "MMC Works / Márcio Meireles (https://sketchfab.com/marciomeireles)",
+    "url": "https://sketchfab.com/3d-models/bmw-m3-e46-f1b00ff37d504629b10031da32bc7497",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-119/f1b00ff37d504629b10031da32bc7497.glb",
+    "sha256": "6c4a9cb801f74323a1b8f4d0532da7359765b8e25b9f63e8f04672f1862fb7c0"
+  },
+  "661dcab": {
+    "key": "mercedes",
+    "title": "Mercedes Benz AMG GT",
+    "author": "Yan Carvalho (https://sketchfab.com/carvalhoyan)",
+    "url": "https://sketchfab.com/3d-models/mercedes-benz-amg-gt-661dcab94455463784651a3ebc63cfb9",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-136/661dcab94455463784651a3ebc63cfb9.glb",
+    "sha256": "28efb2e0cd593d8b02103fd051a826b5eb35e0314baa3f4a5df8c58de561080b"
+  },
+  "e6a7d7e": {
+    "key": "lamborghini",
+    "title": "Free Lamborghini Gallardo 2004",
+    "author": "ALIEEEN / Desiccated_Lemon (https://sketchfab.com/Desiccated_Lemon)",
+    "url": "https://sketchfab.com/3d-models/free-lamborghini-gallardo-2004-e6a7d7e98f4c46ca841eb930184b0f09",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-071/e6a7d7e98f4c46ca841eb930184b0f09.glb",
+    "sha256": "8f249dffc5ffbdf03044ee22829b8fdf1a6b71bcf5160a2b4e13fba605919e57"
+  },
+  "ee69c47": {
+    "key": "porsche",
+    "title": "Porsche 911 C4S 2020 Aerokit",
+    "author": "JK3Dstudios (https://sketchfab.com/JK3Dstudio)",
+    "url": "https://sketchfab.com/3d-models/porsche-911-c4s-2020-aerokit-ee69c474a1cc4085944cde4cb7ae87db",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-019/ee69c474a1cc4085944cde4cb7ae87db.glb",
+    "sha256": "67bfbe153a25906f81ce37e10a249cde2b2863f997728851c93aba99f25730bb"
+  },
+  "d805bec": {
+    "key": "mclaren",
+    "title": "Free McLaren P1 GTR",
+    "author": "ALIEEEN / Desiccated_Lemon (https://sketchfab.com/Desiccated_Lemon)",
+    "url": "https://sketchfab.com/3d-models/free-mclaren-p1-gtr-d805bec04cf5407fa7c036c20c726d39",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-044/d805bec04cf5407fa7c036c20c726d39.glb",
+    "sha256": "c8309e98175d388badbd3b39d2f6267e16f9a104556c85e1440667b20d547f57"
+  },
+  "18686ee": {
+    "key": "audi",
+    "title": "Audi R8 Lms",
+    "author": "Todor Malakchiev (https://sketchfab.com/todormalakchiev)",
+    "url": "https://sketchfab.com/3d-models/audi-r8-lms-18686ee8ea0b493da1ad006185ae5bc7",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-154/18686ee8ea0b493da1ad006185ae5bc7.glb",
+    "sha256": "9931b31a934e78d270ef2ab30f031791242cb6e2c7de6ff06963a53d2a2738be"
+  },
+  "feb6d71": {
+    "key": "viper",
+    "title": "Dodge Viper, 2010",
+    "author": "dixmp / dmitry04 (https://sketchfab.com/dmitry04)",
+    "url": "https://sketchfab.com/3d-models/dodge-viper-2010-feb6d7152f23488a96e23ed34e29c3b9",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-155/feb6d7152f23488a96e23ed34e29c3b9.glb",
+    "sha256": "9820150d74ca8d46a425663799411d5b7d40f18e16930f9d79f07ce8f2d0ccd1"
+  },
+  "ff8fb22": {
+    "key": "nissan",
+    "title": "Nissan Skyline R34 GT-R",
+    "author": "Lexyc16 (https://sketchfab.com/Lexyc16)",
+    "url": "https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-126/ff8fb2251dfa4bb9979e7022c5a6666c.glb",
+    "sha256": "4436c0faad3892e6250856eff6b60dfbca7ee1e8b2e3b6336a6c4c2f6834a1b7"
+  },
+  "9e0e706": {
+    "key": "formula",
+    "title": "F1 Dallara Gp208",
+    "author": "Adam Hardy (https://sketchfab.com/AdamH04)",
+    "url": "https://sketchfab.com/3d-models/f1-dallara-gp208-9e0e706bb5344830b34c560f8819d636",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "asset": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-102/9e0e706bb5344830b34c560f8819d636.glb",
+    "sha256": "84265070a895172e4a45a583c1133bd92af46d7d4cf99b96afadacfa8c98c873"
+  }
+}

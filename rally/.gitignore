@@ -3,3 +3,5 @@ site/
 /index.html
 rally-site.zip
 output/
+blender/scenes/
+__pycache__/

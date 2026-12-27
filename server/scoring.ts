@@ -411,10 +411,11 @@ export function initialNickname(profile: any) {
 export function safeReturn(value: unknown) {
   if (value === "/") return "/";
   if (value === "/race" || value === "/race/") return "/race/";
-  if (value === "/race/?view=history") return value;
+  if (value === "/race/?view=history" || value === "/race/?mode=snow" ||
+    value === "/race/?mode=snow&view=history") return value;
   if (
     typeof value === "string" &&
-    /^\/race\/\?(?:claim|ghost)=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
+    /^\/race\/\?(?:mode=snow&)?(?:claim|ghost)=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
   ) return value;
   if (
     typeof value !== "string" ||

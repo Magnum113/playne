@@ -1,5 +1,5 @@
 // Звук двигателя и снега синтезируется в браузере.
-let ctx, out, engine, sub, filter, motor, snow;
+let ctx, out, engine, sub, filter, motor, snow, noise;
 let enabled = true;
 try {
   enabled = localStorage.getItem('rally.sound') !== 'off';
@@ -42,6 +42,7 @@ export function wake() {
     const source = ctx.createBufferSource(),
       pass = ctx.createBiquadFilter();
     source.buffer = buffer;
+    noise = buffer;
     source.loop = true;
     pass.type = 'bandpass';
     pass.frequency.value = 1400;
@@ -73,10 +74,26 @@ export function beep(start = false) {
   tone.start();
   tone.stop(t + 0.6);
 }
-export function rev(car, waiting) {
+export function crash(force) {
+  if (!ctx || !enabled) return;
+  const t = ctx.currentTime;
+  const hit = ctx.createBufferSource(),
+    tone = ctx.createBiquadFilter(),
+    level = ctx.createGain();
+  hit.buffer = noise;
+  tone.type = 'lowpass';
+  tone.frequency.setValueAtTime(1900 + 5000 * force, t);
+  tone.frequency.exponentialRampToValueAtTime(84, t + 0.23);
+  level.gain.setValueAtTime(Math.min(0.97, 0.23 + 1.84 * force), t);
+  level.gain.exponentialRampToValueAtTime(0.001, t + 0.31);
+  hit.connect(tone).connect(level).connect(out);
+  hit.start(t);
+  hit.stop(t + 0.32);
+}
+export function rev(car, waiting, formula = false) {
   if (!ctx || !enabled) return;
   const t = ctx.currentTime,
-    hz = 32 + car.rpm * 105;
+    hz = 32 + car.rpm * (formula ? 226 : car.s != null ? 132 : 105);
   out.gain.setTargetAtTime(0.42, t, 0.05);
   engine.frequency.setTargetAtTime(hz, t, 0.025);
   sub.frequency.setTargetAtTime(hz * 0.5, t, 0.025);

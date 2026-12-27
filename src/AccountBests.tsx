@@ -24,7 +24,7 @@ function RankArrow() {
 }
 
 /** The same scoreboard is used in the account and the design system. */
-export function AccountBests({ best, raceBestMs }: { best?: AccountBest[]; raceBestMs?: number | null }) {
+export function AccountBests({ best, raceBestMs, cityBestMs }: { best?: AccountBest[]; raceBestMs?: number | null; cityBestMs?: number | null }) {
   if (!best) return <p role="status">Загружаем результаты…</p>;
   const score = (game: GameId, mode: string) => {
     const value = best.find((b) => b.game === game && b.mode === mode);
@@ -70,8 +70,17 @@ export function AccountBests({ best, raceBestMs }: { best?: AccountBest[]; raceB
           </a>
         );
       })}
-      {raceBestMs != null && (
+      {cityBestMs != null && (
         <a className="account-best-card account-best-card--single" href="/race/#history">
+          <span className="account-best-title">Гонки · Порт Аврора</span>
+          <span className="account-best-footer">
+            {result(new Date(cityBestMs).toISOString().slice(14, 23))}
+            <RankArrow />
+          </span>
+        </a>
+      )}
+      {raceBestMs != null && (
+        <a className="account-best-card account-best-card--single" href="/race/?mode=snow#history">
           <span className="account-best-title">Снежное ралли</span>
           <span className="account-best-footer">
             {result(new Date(raceBestMs).toISOString().slice(14, 23))}

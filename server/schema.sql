@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS playne_login_unmatched (
  day date NOT NULL DEFAULT CURRENT_DATE, reason text NOT NULL,
  n integer NOT NULL DEFAULT 1, PRIMARY KEY(day, reason)
 );
--- Ралли измеряется в миллисекундах и не участвует в общем зачёте по очкам.
+-- У каждой трассы свой зачёт по времени, отдельно от рейтинга по очкам.
 CREATE TABLE IF NOT EXISTS playne_race_runs (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  version integer NOT NULL,
@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS playne_race_runs (
  frames bytea,
  CHECK (num_nonnulls(completed_at,elapsed_ms,place,peak_kmh,frames) IN (0,5))
 );
+-- Машина 0 сохраняет старые зимние повторы и их физику.
+ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS vehicle smallint NOT NULL DEFAULT 0
+ CHECK (vehicle BETWEEN 0 AND 10);
 CREATE INDEX IF NOT EXISTS playne_race_best
  ON playne_race_runs(version,owner_id,elapsed_ms,completed_at,id)
  WHERE owner_id IS NOT NULL AND completed_at IS NOT NULL;

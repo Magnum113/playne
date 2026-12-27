@@ -1,11 +1,20 @@
 import { timeText } from './race.js';
-import { VERSION, MAX_TICKS, encodeInput, ghostTrack } from './replay.js';
+import { VERSION, CITY_VERSION, MAX_TICKS, encodeInput, ghostTrack, validSetup } from './replay.js';
+import { city, modePath } from './mode.js';
+import { vehicles } from './vehicles.js';
+import { getModel } from './models.js';
 import { setAccountRecord } from './hud.js';
 
 const $ = (id) => document.getElementById(id);
 const enabled = import.meta.env.VITE_PLAYNE_RACE === '1' && location.protocol !== 'file:';
 const clock = (ms) => timeText(ms / 1000);
-const login = (query = '') => '/api/auth/yandex/start?surface=race&viewport=' + (innerWidth <= 760 ? 'compact' : 'wide') + '&return=' + encodeURIComponent('/race/' + query);
+const version = city ? CITY_VERSION : VERSION;
+const ranking = 'leaderboard?version=' + version;
+const login = (query = '') =>
+  '/api/auth/yandex/start?surface=race&viewport=' +
+  (innerWidth <= 760 ? 'compact' : 'wide') +
+  '&return=' +
+  encodeURIComponent('/race/' + modePath(query));
 const board = $('board');
 const route = new URL(location.href);
 const shortDate = new Intl.DateTimeFormat('ru-RU', {
@@ -31,21 +40,23 @@ async function request(path, data) {
           method: 'POST',
           keepalive: path.endsWith('/finish'),
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ version: VERSION, ...data }),
+          body: JSON.stringify({ version, ...data }),
         }
       : {}),
   });
   const result = await res.json();
   if (!res.ok) throw Object.assign(new Error(result.error), { status: res.status });
-  if (result.version !== undefined && result.version !== VERSION)
+  if (result.version !== undefined && result.version !== version)
     throw Object.assign(new Error('Трасса обновилась. Перезагрузите игру.'), { status: 409 });
   return result;
 }
 
 async function getGhost(id) {
-  const { frames, ms, nickname } = await request(id + '/ghost');
+  const { frames, ms, nickname, vehicle = 0 } = await request(id + '/ghost');
+  if (!validSetup(version, vehicle)) throw Error('Неизвестный автомобиль');
   const bytes = Uint8Array.from(atob(frames), (ch) => ch.charCodeAt(0));
-  return { id, nickname, ms, at: ghostTrack(new Float32Array(bytes.buffer), ms) };
+  const model = vehicle ? await getModel(vehicle) : null;
+  return { id, nickname, ms, model, at: ghostTrack(new Float32Array(bytes.buffer), ms, version) };
 }
 
 export function createOnline(menu) {
@@ -94,7 +105,7 @@ export function createOnline(menu) {
     if (best !== undefined) setAccountRecord(nickname, best?.ms);
   }
   accountView(null);
-  const initial = request('leaderboard')
+  const initial = request(ranking)
     .then((data) => {
       accountView(data.nickname, data.best);
       return data;
@@ -146,13 +157,16 @@ export function createOnline(menu) {
     const name = node('span', historyMode ? shortDate.format(new Date(entry.date)) : entry.nickname);
     name.title = name.textContent;
     const details = node('div', '');
-    details.append(
-      name,
-      node(
-        'small',
-        (historyMode ? entry.place + ' место · ' : entry.mine ? 'Вы · ' : '') + entry.peak + ' км/ч',
-      ),
-    );
+    const vehicle = vehicles[entry.vehicle ?? 0];
+    const car = vehicle?.id ? vehicle.name : 'Ралли';
+    const detailLine =
+      (historyMode ? entry.place + ' место · ' : entry.mine ? 'Вы · ' : '') +
+      car +
+      ' · ' +
+      entry.peak +
+      ' км/ч';
+    details.title = detailLine;
+    details.append(name, node('small', detailLine));
     const button = node('button', entry.id === selected?.id ? 'Выбран' : 'Выбрать');
     button.setAttribute('aria-label', 'Выбрать призрака · ' + name.textContent + ' · ' + clock(entry.ms));
     button.onclick = () => pick(entry, button);
@@ -187,7 +201,7 @@ export function createOnline(menu) {
       return;
     }
     try {
-      const data = await request('leaderboard?page=' + page + (personal ? '&mine=1' : ''));
+      const data = await request(ranking + '&page=' + page + (personal ? '&mine=1' : ''));
       if (turn !== change || !board.open) return;
       accountView(data.nickname, data.best);
       if (data.items.length === 0 && page > 1) return load(1);
@@ -253,7 +267,7 @@ export function createOnline(menu) {
   function visitTab() {
     if (!['#history', '#leaders'].includes(location.hash)) return false;
     const personal = location.hash === '#history';
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', location.pathname + modePath());
     open(personal);
     return true;
   }
@@ -262,7 +276,9 @@ export function createOnline(menu) {
     const claim = route.searchParams.get('claim');
     const auth = route.searchParams.get('auth');
     if (auth === 'success' && data?.nickname) {
-      void fetch('/api/me', { headers: { 'X-Playne-Login': 'return' }, credentials: 'same-origin' }).catch(() => {});
+      void fetch('/api/me', { headers: { 'X-Playne-Login': 'return' }, credentials: 'same-origin' }).catch(
+        () => {},
+      );
     }
     const incomplete = auth && (auth !== 'success' || !data?.nickname);
     if (incomplete && claim) {
@@ -271,7 +287,7 @@ export function createOnline(menu) {
     }
     window.addEventListener('hashchange', visitTab);
     if (visitTab() || !auth) return;
-    history.replaceState(null, '', route.pathname);
+    history.replaceState(null, '', route.pathname + modePath());
     if (route.searchParams.get('view') === 'history' || (auth === 'success' && claim && data?.nickname)) {
       open(true);
     } else if (claim && incomplete) {
@@ -289,7 +305,9 @@ export function createOnline(menu) {
     lastRun = run;
     race.ghost = selected;
     race.ghostPose = selected?.at(0);
-    run.attempt = initial.then(() => request('start', {})).catch((error) => ({ error }));
+    run.attempt = initial
+      .then(() => request('start', { vehicle: race.vehicle }))
+      .catch((error) => ({ error }));
   }
   function record(input, recover) {
     if (lastRun.record.length <= MAX_TICKS) lastRun.record += encodeInput(input, recover);

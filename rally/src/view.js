@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import * as W from './world.js';
 import { loadCar, makeCar, place, spray } from './car.js';
 import { createGhost } from './ghost.js';
-import { chain } from './fx.js';
+import { graphics } from './graphics.js';
+import { getModel, createVehicle } from './models.js';
 import { drivers, Z } from './plan.js';
 import { gates } from './gates.js';
 import { newCar } from './drive.js';
@@ -10,19 +11,7 @@ import { newCar } from './drive.js';
 const { V, U, sm, LAKE } = W;
 
 export async function createView(stage, progress) {
-  const R = new THREE.WebGLRenderer({ canvas: stage, antialias: false, powerPreference: 'high-performance' });
-  if (!R.extensions.has('EXT_color_buffer_float') && !R.extensions.has('EXT_color_buffer_half_float'))
-    throw new Error('float framebuffer');
-  R.toneMapping = THREE.NoToneMapping;
-  R.outputColorSpace = THREE.LinearSRGBColorSpace;
-  R.shadowMap.enabled = true;
-  R.shadowMap.autoUpdate = false;
-  R.shadowMap.type = THREE.PCFShadowMap;
-  let FW = 1,
-    FH = 1;
-  const scene = new THREE.Scene(),
-    cam = new THREE.PerspectiveCamera(50, 1, 0.15, 14000);
-  const FX = chain(R, FW, FH);
+  const { R, FX, scene, cam, resize, shot } = graphics(stage);
   await progress(12, 'Снег и лёд');
   const textures = {
     tSnow: 'snow',
@@ -83,6 +72,7 @@ export async function createView(stage, progress) {
   const parts = await loadCar(),
     CARS = drivers.map(({ paint }, i) => makeCar(parts, paint, i));
   CARS.forEach((c) => scene.add(c.root));
+  const original = CARS[0];
   const dust = spray(scene);
   const ghost = createGhost(scene, parts, cam);
 
@@ -126,7 +116,7 @@ export async function createView(stage, progress) {
     };
   }
   // ---- the mirror: the same world from under the ice
-  const RT = new THREE.WebGLRenderTarget(Math.ceil(FW * 0.5), Math.ceil(FH * 0.5), {
+  const RT = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       generateMipmaps: false,
     }),
@@ -179,39 +169,6 @@ export async function createView(stage, progress) {
         b = p.dot(sy);
       return p.addScaledVector(sx, Math.round(a / u) * u - a).addScaledVector(sy, Math.round(b / v) * v - b);
     };
-
-  function resize(budget) {
-    const ratio = Math.min(devicePixelRatio, Math.sqrt(budget / (innerWidth * innerHeight)));
-    const w = Math.max(2, Math.round(innerWidth * ratio)),
-      h = Math.max(2, Math.round(innerHeight * ratio));
-    if (w === FW && h === FH) return;
-    FW = w;
-    FH = h;
-    R.setSize(w, h, false);
-    cam.aspect = w / h;
-    FX.resize(w, h);
-    RT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
-  }
-  function shot() {
-    const s = -cam.position.z;
-    ice.visible = s > LAKE.a - 330 && s < LAKE.b + 12;
-    FX.cam.VP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    FX.cam.iVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
-    FX.AO.u.iVP.value.copy(cam.projectionMatrixInverse);
-    FX.cam.eye.value.copy(cam.position);
-    FX.fr.value = 1;
-    R.shadowMap.needsUpdate = true;
-    if (ice.visible) mirror();
-    R.setRenderTarget(FX.sc);
-    R.setClearColor(0, 1);
-    R.render(scene, cam);
-    if (sun.shadow.map) {
-      FX.VO.u.hasS.value = 1;
-      FX.VO.u.sh.value = sun.shadow.map.depthTexture;
-      FX.VO.u.SM.value.copy(sun.shadow.matrix);
-    }
-    FX.draw();
-  }
 
   function portrait(car) {
     const narrow = cam.aspect < 1.08;
@@ -318,15 +275,26 @@ export async function createView(stage, progress) {
     dust.m.uniforms.lampK.value = 2.2 * dk;
     if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits);
     FX.FN.u.ex.value = 0.285 * (1 + 0.85 * dk);
-    shot();
+    ice.visible = -cam.position.z > LAKE.a - 330 && -cam.position.z < LAKE.b + 12;
+    shot(sun, ice.visible ? mirror : undefined);
   }
   return {
+    async select(id) {
+      const current = CARS[0];
+      const next = id ? createVehicle(await getModel(id), null, true) : original;
+      scene.remove(current.root);
+      current.release?.();
+      CARS[0] = next;
+      if (next.bounds) FX.MX.u.bounds.value[0].copy(next.bounds);
+      else FX.MX.u.bounds.value[0].set(1, 2.12);
+      scene.add(next.root);
+    },
     menu() {
-      resize(2400000);
+      resize(2400000, RT);
       picture(() => hero, 0, 1 / 60, [], true);
     },
     render(race, dt, budget) {
-      resize(budget);
+      resize(budget, RT);
       picture(race.sample, race.time, Math.max(1 / 120, dt), race.hits, false, race);
     },
   };

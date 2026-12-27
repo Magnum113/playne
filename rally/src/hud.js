@@ -1,13 +1,16 @@
 import { drivers, START, LENGTH, FINISH } from './plan.js';
 import { roadX, clamp } from './course.js';
 import { timeText } from './race.js';
+import { DISTANCE, LAP, LAPS, progress, road } from './circuit.js';
+import { city } from './mode.js';
+import { vehicles } from './vehicles.js';
 
 const $ = (id) => document.getElementById(id);
 const label = (id, text) => {
   const node = $(id);
   if (node.textContent !== String(text)) node.textContent = text;
 };
-const storageKey = 'rally.severny.2400.v1';
+const storageKey = city ? 'playne.aurora.4000.v2' : 'rally.severny.2400.v1';
 let best = 0;
 try {
   const stored = Number(localStorage.getItem(storageKey));
@@ -73,10 +76,12 @@ function standings(race) {
   }
   const me = race.cars[0];
   rows.forEach((row, i) => {
-    const diff = me.z - race.cars[i].z;
+    const diff = progress(race.cars[i]) - progress(me);
     const value =
       i === 0
-        ? '№ ' + drivers[0].number
+        ? race.city
+          ? vehicles[race.vehicle].name.split(' ')[0]
+          : '№ ' + drivers[0].number
         : race.times[i] !== null
           ? 'Финиш'
           : Math.abs(diff) < 0.5
@@ -89,6 +94,62 @@ function standings(race) {
 // Та же ось дороги, что в физике. По горизонтали повороты увеличены.
 const map = $('map'),
   ctx = map.getContext('2d');
+const project = ({ x, z }) => [36 + x * 0.754, 241 + z * 0.754];
+const circuit = new Path2D();
+if (city) {
+  for (let s = 0; s < LAP; s += 5) circuit.lineTo(...project(road(s)));
+  circuit.closePath();
+}
+function cityMap(cars, ghost) {
+  if (!map.clientWidth) return;
+  ctx.clearRect(0, 0, map.width, map.height);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 28;
+  ctx.strokeStyle = '#04142adb';
+  ctx.stroke(circuit);
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = '#f6fbffea';
+  ctx.stroke(circuit);
+  ctx.beginPath();
+  for (let s = 0; s <= 133; s += 3) ctx.lineTo(...project(road(cars[0].s + s)));
+  ctx.strokeStyle = '#ff831f';
+  ctx.stroke();
+  for (let j = 0; j < 2; j++)
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = (j + i) % 2 ? 'white' : '#152035';
+      ctx.fillRect(16 + i * 8, 233 + j * 8, 8, 8);
+    }
+  for (let i = 3; i >= 0; i--) {
+    const car = cars[i];
+    ctx.save();
+    ctx.translate(...project(car));
+    ctx.beginPath();
+    if (!i) {
+      ctx.rotate(car.h);
+      ctx.moveTo(0, -29);
+      ctx.lineTo(22, 20);
+      ctx.lineTo(0, 11);
+      ctx.lineTo(-22, 20);
+      ctx.closePath();
+    } else ctx.arc(0, 0, 13, 0, 2 * Math.PI);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#081526';
+    ctx.stroke();
+    ctx.fillStyle = drivers[i].color;
+    ctx.fill();
+    ctx.restore();
+  }
+  if (ghost) {
+    ctx.beginPath();
+    ctx.arc(...project(ghost), 28, 0, 2 * Math.PI);
+    ctx.strokeStyle = '#03152c';
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    ctx.strokeStyle = '#4cf8ff';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+  }
+}
 function minimap(cars, ghost) {
   if (!map.clientWidth) return;
   const s = -cars[0].z;
@@ -151,23 +212,31 @@ function minimap(cars, ghost) {
 let lastSignal;
 export function updateHud(race, countdown, touch) {
   const me = race.cars[0],
-    distance = clamp(-me.z - START, 0, LENGTH),
-    left = Math.ceil(LENGTH - distance);
-  const fraction = ((100 * distance) / LENGTH).toFixed(2) + '%';
+    start = race.city ? 0 : START,
+    length = race.city ? DISTANCE : LENGTH,
+    distance = clamp(progress(me) - start, 0, length),
+    left = Math.ceil(length - distance);
+  const fraction = ((100 * distance) / length).toFixed(2) + '%';
   label('timer', timeText(race.time));
   label('speed', Math.round(me.v * 3.6));
   label('gear', me.g + 1);
   $('arc').style.strokeDashoffset = 100 - 100 * clamp(me.rpm * 0.925);
-  label('remaining', left + ' м до финиша');
+  const lapLabel = 'Круг ' + Math.min(Math.floor(distance / LAP) + 1, LAPS) + '/' + LAPS;
+  label('remaining', race.city ? lapLabel + ' · ' + left + ' м' : left + ' м до финиша');
+  $('condition').hidden = !(race.city && me.damage > 0.05);
+  if (!$('condition').hidden) {
+    $('condition').querySelector('span').textContent = 'Кузов ' + Math.round(100 * (1 - me.damage)) + '%';
+    $('condition').classList.toggle('severe', me.damage >= 0.52);
+  }
   $('progress').style.width = fraction;
   $('marker').style.left = fraction;
   standings(race);
-  minimap(race.cars, race.ghostPose);
+  (race.city ? cityMap : minimap)(race.cars, race.ghostPose);
   $('ghostHud').hidden = $('ghostMarker').hidden = !race.ghost;
   if (race.ghost) {
     const g = race.ghostPose;
-    const gap = Math.round(me.z - g.z);
-    $('ghostMarker').style.left = (100 * clamp((-g.z - START) / LENGTH)).toFixed(2) + '%';
+    const gap = Math.round(progress(g) - progress(me));
+    $('ghostMarker').style.left = (100 * clamp((progress(g) - start) / length)).toFixed(2) + '%';
     const pedal = g.buttons & 16 ? 'Ручник' : g.buttons & 2 ? 'Тормоз' : g.buttons & 1 ? 'Газ' : 'Накат';
     const turn = g.buttons & 4 ? '← ' : g.buttons & 8 ? '→ ' : '';
     label('ghostName', race.ghost.nickname);
@@ -199,25 +268,35 @@ export function updateHud(race, countdown, touch) {
         { duration: 790 },
       );
   }
-  const off = Math.abs(me.x - roadX(-me.z)) > 3.5;
-  const blocked = race.cars
-    .slice(1)
-    .some((car) => me.z - car.z > 0 && me.z - car.z < 6 && Math.abs(me.x - car.x) < 1.9);
+  const off = race.city ? Math.abs(me.d) > 7.63 && me.v < 6 : Math.abs(me.x - roadX(-me.z)) > 3.5;
+  const blocked = race.cars.slice(1).some((car, i) => {
+    const gap = progress(car) - progress(me);
+    return (
+      race.times[i + 1] === null &&
+      gap > 0 &&
+      gap < 6 &&
+      Math.abs(race.city ? me.d - car.d : me.x - car.x) < 1.9
+    );
+  });
   label(
     'hint',
-    off
-      ? touch
-        ? 'Вернитесь на трассу'
-        : 'R · Вернуться на трассу'
-      : me.v < 1
-        ? touch
-          ? 'Удерживайте «Газ»'
-          : 'Удерживайте W или ↑ для разгона'
-        : blocked && me.v > 15
+    countdown
+      ? ''
+      : race.city && race.lapTime && race.time - race.lapTime < 2.5
+        ? 'Последний круг · ' + timeText(race.lapTime)
+        : off
           ? touch
-            ? 'Обгоняйте по соседней полосе'
-            : '←  Выберите сторону для обгона  →'
-          : '',
+            ? 'Вернитесь на трассу'
+            : 'R · Вернуться на трассу'
+          : me.v < 1
+            ? touch
+              ? 'Удерживайте «Газ»'
+              : 'Удерживайте W или ↑ для разгона'
+            : blocked && me.v > 15
+              ? touch
+                ? 'Обгоняйте по соседней полосе'
+                : '←  Выберите сторону для обгона  →'
+              : '',
   );
 }
 
@@ -249,6 +328,11 @@ export function finishHud(race) {
   label('rank', race.place + ' место');
   label('yourTime', timeText(race.time));
   label('maximum', Math.round(race.topSpeed * 3.6) + ' км/ч');
+  $('laps').hidden = !race.city;
+  if (race.city) {
+    label('lapOne', timeText(race.lapTime));
+    label('lapTwo', timeText(race.time - race.lapTime));
+  }
   label('bestLabel', personal ? 'Личный рекорд' : 'Ваше время');
   $('bestLabel').classList.toggle('new', personal);
   $('results').innerHTML = result
@@ -264,7 +348,7 @@ export function finishHud(race) {
         '</b><small>№ ' +
         d.number +
         '</small>' +
-        d.name +
+        (race.city ? (i ? d.name : 'Вы') + ' · ' + vehicles[race.grid[i]].name.split(' ')[0] : d.name) +
         '<time>' +
         (time === null ? 'Сход' : timeText(time)) +
         '</time></li>'

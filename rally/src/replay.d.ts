@@ -1,10 +1,14 @@
 export const VERSION: number;
+export const CITY_VERSION: number;
+export function validSetup(version: unknown, vehicle: unknown): boolean;
 export const HZ: number;
 export const MAX_TICKS: number;
 export function validRecording(recording: unknown): recording is string;
 export function verifyRun(
   recording: string,
   yieldThread: () => Promise<void>,
+  version?: number,
+  vehicle?: number,
 ): Promise<{
   ms: number;
   place: number;
@@ -18,8 +22,13 @@ export function encodeInput(
 export function ghostTrack(
   data: Float32Array,
   ms: number,
-): (
-  time: number,
-) => Record<'x' | 'y' | 'z' | 'h' | 'p' | 'q' | 'gy' | 'st' | 'dist' | 'v' | 'buttons', number> & {
+  version?: number,
+): (time: number) => Record<
+  'x' | 'y' | 'z' | 'h' | 'p' | 'q' | 'gy' | 'st' | 'dist' | 'v' | 'buttons',
+  number
+> & {
   finished: boolean;
+  s?: number;
+  d?: number;
+  damage?: number;
 };
