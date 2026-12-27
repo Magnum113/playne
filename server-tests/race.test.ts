@@ -391,7 +391,10 @@ it("ограничивает адрес возврата на трассу по�
         ).toBeGreaterThanOrEqual(400);
     });
 
-    it("проверяет финиш на механике с тремя записями, контактом и изменением рейтинга после старта", async () => {
+    // Эти сценарии пересчитывают несколько полных заездов на 120 Гц.
+    // На общем CI-раннере их длительность зависит от нагрузки соседних тестов.
+    const replayTimeout = { timeout: 15_000 };
+    it("проверяет финиш на механике с тремя записями, контактом и изменением рейтинга после старта", replayTimeout, async () => {
       const version = SNOW_CONTACT,
         vehicle = 5;
       const finishRun = (browser: string, id: string, recording: string) =>
@@ -670,7 +673,7 @@ it("ограничивает адрес возврата на трассу по�
       );
       expect((await get("", "/api/race/leaderboard")).json().total).toBe(1);
     });
-    it("проверяет ручное управление и сохраняет старые заезды вне нового рейтинга", async () => {
+    it("проверяет ручное управление и сохраняет старые заезды вне нового рейтинга", replayTimeout, async () => {
       const signed = await login(await guest(), "Driver");
       for (const [mode, version, vehicle, ms, archived, keys] of [
         ["port", CITY_MANUAL, 1, 93188, CITY_VERSION, "B".repeat(9744)],
