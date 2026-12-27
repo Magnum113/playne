@@ -53,6 +53,9 @@ ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS vehicle smallint NOT NULL 
  CHECK (vehicle BETWEEN 0 AND 10);
 -- Ссылка указывает на выбранный заезд, даже если позже изменился рекорд.
 ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS challenge_id uuid;
+-- Состав фиксируется на старте. NULL обозначает старый клиент без подбора.
+ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS rival_ids uuid[]
+ CHECK (cardinality(rival_ids) <= 3);
 CREATE UNIQUE INDEX IF NOT EXISTS playne_race_challenge
  ON playne_race_runs(challenge_id) WHERE challenge_id IS NOT NULL;
 ALTER TABLE playne_race_runs ADD COLUMN IF NOT EXISTS challenge_code varchar(12);

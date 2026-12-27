@@ -5,6 +5,7 @@ import { previewEngine, stopPreview } from './audio.js';
 import { A } from './world.js';
 import garageCredits from './assets/garage-LICENSE.txt?raw';
 import harborCredits from './assets/harbor-LICENSE.txt?raw';
+import motorCredits from './assets/engines-LICENSE.txt?raw';
 import simulationCredits from './assets/simulation-LICENSE.txt?raw';
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +19,28 @@ try {
   chosen = choices.find((v) => v.key === saved) ?? chosen;
 } catch {}
 export const vehicle = () => chosen.id;
+const transmission = $('gearbox');
+const transmissionKey = 'playne.race.transmission';
+export const manual = () => document.body.hasAttribute('data-manual');
+function gearbox(enabled) {
+  document.body.toggleAttribute('data-manual', enabled);
+  transmission.setAttribute('aria-pressed', String(enabled));
+  transmission.querySelector('b').textContent = enabled ? 'Ручная' : 'Авто';
+  transmission.title = enabled
+    ? 'Ручная коробка · Q — ниже, E — выше. Включить автомат'
+    : 'Включить ручную коробку передач';
+}
+try {
+  gearbox(localStorage.getItem(transmissionKey) === 'manual');
+} catch {
+  gearbox(false);
+}
+transmission.onclick = () => {
+  gearbox(!manual());
+  try {
+    localStorage.setItem(transmissionKey, manual() ? 'manual' : 'auto');
+  } catch {}
+};
 
 export function createGarage(swap) {
   $(city ? 'asphalt' : 'snow').setAttribute('aria-current', 'page');
@@ -144,7 +167,8 @@ export function createGarage(swap) {
   $('closeGarage').onclick = () => dialog.close();
   $('closeCredits').onclick = () => $('credits').close();
   $('openCredits').onclick = () => {
-    $('creditsText').textContent = garageCredits + '\n' + harborCredits + '\n' + simulationCredits;
+    $('creditsText').textContent =
+      motorCredits + '\n' + garageCredits + '\n' + harborCredits + '\n' + simulationCredits;
     $('credits').showModal();
   };
   for (const modal of [dialog, $('credits')])

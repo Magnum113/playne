@@ -16,6 +16,7 @@
     />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./instruments.css" />
+    <link rel="stylesheet" href="./mobile.css" />
     <link rel="stylesheet" href="./panels.css" />
     <link rel="stylesheet" href="./finish.css" />
     <link rel="stylesheet" href="./online.css" />
@@ -149,6 +150,7 @@
       <span id="loadingStatus" role="status">Подготовка трассы</span>
       <button id="retry" hidden>Повторить</button>
     </section>
+    <div id="staging" role="status">На стартовую решётку…</div>
     <nav id="actions" aria-label="Управление игрой">
       <a class="profile" id="profile" hidden
         ><svg><use href="#person" /></svg><span></span
@@ -209,13 +211,21 @@
               <svg><use href="#cross" /></svg>
             </button>
           </div>
-          <button id="openGarage" aria-haspopup="dialog">
-            <img id="carPreview" alt="" />
-            <span><small>Гараж</small><b id="chosen"></b></span>
-            <span class="swap"
-              ><span>Сменить</span><svg><use href="#turn" /></svg
-            ></span>
-          </button>
+          <div class="raceSetup">
+            <button id="openGarage" aria-haspopup="dialog">
+              <img id="carPreview" alt="" />
+              <span><small>Гараж</small><b id="chosen"></b></span>
+              <span class="swap"
+                ><span>Сменить</span><svg><use href="#turn" /></svg
+              ></span>
+            </button>
+            <button type="button" id="gearbox" aria-pressed="false" aria-label="Ручная коробка передач">
+              <small>Коробка</small>
+              <span
+                ><b>Авто</b><svg viewBox="0 0 24 24"><path d="m8 8 4-4 4 4M8 16l4 4 4-4" /></svg
+              ></span>
+            </button>
+          </div>
           <div class="launch">
             <button class="primary" id="start">
               <span>Начать гонку</span><svg><use href="#go" /></svg>
@@ -233,8 +243,8 @@
     </section>
     <div class="help">
       <span><kbd>W</kbd> Газ</span><span><kbd>S</kbd> Тормоз</span> <span><kbd>A</kbd><kbd>D</kbd> Руль</span
-      ><span><kbd>Пробел</kbd> Дрифт</span> <span><kbd>R</kbd> На трассу</span
-      ><span><kbd>Esc</kbd> Пауза</span>
+      ><span><kbd>Пробел</kbd> Дрифт</span><span class="shiftHelp"><kbd>Q</kbd><kbd>E</kbd> Передачи</span>
+      <span><kbd>R</kbd> На трассу</span><span><kbd>Esc</kbd> Пауза</span>
     </div>
     <section id="hud" aria-label="Приборы">
       <div class="cluster">
@@ -288,6 +298,7 @@
           <g id="notches"></g>
           <path id="dialTip" d="M120 2l-5 12h10z" fill="currentColor" stroke="none" />
         </svg>
+        <div class="revBand" aria-hidden="true"><i id="revLevel"></i></div>
         <div class="rpm" aria-hidden="true">×1000</div>
         <div id="speed">0</div>
         <div class="units">км/ч</div>
@@ -298,21 +309,26 @@
       <div id="drift" hidden><b>Дрифт</b><strong></strong><span></span></div>
       <div id="hint"></div>
       <div class="touch">
-        <button data-control="left" aria-label="Налево">
-          <svg><use href="#turn" /></svg>
-        </button>
-        <button data-control="right" aria-label="Направо">
-          <svg><use href="#turn" /></svg>
-        </button>
-        <button data-control="hand" aria-label="Дрифт, ручной тормоз">
-          <svg><use href="#slip" /></svg>Дрифт
-        </button>
-        <button data-control="brake">
-          <svg><use href="#pedal" /></svg>Тормоз
-        </button>
-        <button data-control="gas">
-          <svg><use href="#go" /></svg>Газ
-        </button>
+        <div id="joystick" role="group" aria-label="Джойстик. Вверх — газ, влево и вправо — руль">
+          <span class="powerLabel" aria-hidden="true"
+            ><svg><use href="#go" /></svg>Газ</span
+          >
+          <svg class="leftTurn"><use href="#turn" /></svg>
+          <svg class="rightTurn"><use href="#turn" /></svg>
+          <span class="knob" aria-hidden="true"></span>
+        </div>
+        <div class="pedals">
+          <div class="shifters">
+            <button data-control="down" aria-label="Понизить передачу">−</button>
+            <button data-control="up" aria-label="Повысить передачу">+</button>
+          </div>
+          <button data-control="hand" aria-label="Ручник для дрифта">
+            <svg><use href="#slip" /></svg>Ручник
+          </button>
+          <button data-control="brake" aria-label="Тормоз и задний ход">
+            <svg><use href="#pedal" /></svg>Тормоз
+          </button>
+        </div>
       </div>
     </section>
     <section id="paused" class="panel" aria-labelledby="pausedTitle">
@@ -461,10 +477,10 @@
       <div id="fleet"></div>
       <div id="garageFoot">
         <span id="garageNote" role="status"></span>
-        <button id="openCredits">Авторы моделей</button>
+        <button id="openCredits">Модели и звуки</button>
       </div>
     </dialog>
-    <dialog id="credits" aria-label="Авторы моделей">
+    <dialog id="credits" aria-label="Модели и звуки">
       <button id="closeCredits" aria-label="Закрыть" autofocus>
         <svg><use href="#cross" /></svg>
       </button>

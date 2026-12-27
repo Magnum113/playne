@@ -4,10 +4,9 @@ body:is([data-state='racing'], [data-state='countdown']) {
   --race-r: calc(var(--safe-r) + var(--edge));
   --race-t: calc(var(--safe-t) + clamp(16px, 3.8vh, 38px));
   --race-b: calc(var(--safe-b) + clamp(14px, 3.2vh, 38px));
-  --instruments: rgb(14 18 29 / 86%);
+  --instruments: rgb(14 18 29 / 69%);
   --hud-border: 1px solid #ffffff26;
   --small-number: clamp(13px, 1vw, 19px);
-  --pedals: 0px;
 }
 :is([data-state='racing'], [data-state='countdown']) #actions {
   right: var(--race-r);
@@ -53,11 +52,11 @@ body:is([data-state='racing'], [data-state='countdown']) {
 .cluster {
   top: var(--race-t);
   left: var(--race-l);
-  height: clamp(56px, 7.1vh, 80px);
+  height: clamp(49px, 6.05vh, 68px);
   border-radius: 17px;
   padding-right: 0.92em;
   gap: 0.77em;
-  font: 900 clamp(18px, 1.48vw, 31px) / 1 var(--display);
+  font: 900 clamp(16px, 1.31vw, 27px) / 1 var(--display);
   letter-spacing: -0.035em;
   background: var(--instruments);
   box-shadow: var(--elevated);
@@ -174,7 +173,7 @@ body:is([data-state='racing'], [data-state='countdown']) {
 }
 #standings {
   list-style: none;
-  top: calc(var(--race-t) + clamp(56px, 7.1vh, 80px) + 12px);
+  top: calc(var(--race-t) + clamp(49px, 6.05vh, 68px) + 12px);
   left: var(--race-l);
   display: grid;
   gap: 2px;
@@ -183,13 +182,15 @@ body:is([data-state='racing'], [data-state='countdown']) {
   font-weight: 640;
   padding: 4px;
   width: 15.95em;
+  grid-template-columns: minmax(0, 1fr);
+  text-shadow: 0 1px 3px #070914bf;
   background: var(--instruments);
   border: var(--hud-border);
   border-radius: 15px;
 }
 #standings li {
   border-radius: 11px;
-  padding: 0.62em 0.7em;
+  padding: 0.44em 0.58em;
   gap: 0.63em;
 }
 #standings b {
@@ -199,14 +200,17 @@ body:is([data-state='racing'], [data-state='countdown']) {
   transform: skewX(-9deg);
 }
 #standings span {
-  display: flex;
-  align-items: center;
-  gap: 0.68em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
   white-space: nowrap;
 }
 #standings span::before {
   content: '';
+  display: inline-block;
+  vertical-align: -0.07em;
+  margin-right: 0.55em;
   height: 0.95em;
   width: 0.29em;
   border-radius: 2px;
@@ -214,6 +218,7 @@ body:is([data-state='racing'], [data-state='countdown']) {
   transform: skewX(-14deg);
 }
 #standings i {
+  flex-shrink: 0;
   margin-left: auto;
   font-style: normal;
   font-size: 0.95em;
@@ -224,7 +229,8 @@ body:is([data-state='racing'], [data-state='countdown']) {
   text-overflow: ellipsis;
 }
 #standings .mine {
-  background: var(--lilac);
+  text-shadow: none;
+  background: #c3a9ffe6;
   color: var(--ink);
 }
 #standings .mine i {
@@ -234,7 +240,7 @@ body:is([data-state='racing'], [data-state='countdown']) {
   background: var(--ink);
 }
 #map {
-  bottom: calc(var(--race-b) + var(--pedals));
+  bottom: var(--race-b);
   left: var(--race-l);
   width: clamp(126px, min(12.4vw, 25vh), 260px);
   filter: drop-shadow(0 1px 6px #090e228c);
@@ -242,17 +248,18 @@ body:is([data-state='racing'], [data-state='countdown']) {
 #speedometer {
   position: absolute;
   right: var(--race-r);
-  bottom: calc(var(--race-b) + var(--pedals));
+  bottom: var(--race-b);
   aspect-ratio: 1;
-  width: clamp(182px, min(18.9vw, 33vh), 354px);
+  width: clamp(178px, min(16vw, 29vh), 314px);
   container-type: inline-size;
-  background: radial-gradient(circle, #171729cf 4%, #111420e0 57%, #0e111ef5 70%, transparent 70.7%);
+  background: radial-gradient(circle, #0b102065 8%, #0a10269a 55%, #080c2169 65%, transparent 70%);
   border-radius: 50%;
-  box-shadow:
-    0 3px 12px #08081833,
-    inset 0 0 0 1px #ffffff38;
+  text-shadow:
+    0 2px 6px #080c1fd4,
+    0 1px 2px #0f112c;
 }
 #dial {
+  filter: drop-shadow(0 1px 3px #060c25ac);
   width: 100%;
   height: 100%;
   color: var(--white);
@@ -272,7 +279,7 @@ body:is([data-state='racing'], [data-state='countdown']) {
   stroke-width: 11;
 }
 #arcBack {
-  stroke: #454657;
+  stroke: #e4e6f491;
 }
 #arc {
   stroke: url(#revs);
@@ -316,6 +323,7 @@ body:is([data-state='racing'], [data-state='countdown']) {
   color: white;
 }
 #gear {
+  text-shadow: none;
   top: 74%;
   display: grid;
   place-items: center;
@@ -511,126 +519,6 @@ body:is([data-state='racing'], [data-state='countdown']) {
     font-size: 12px;
   }
 }
-@media (pointer: coarse), (max-width: 760px) {
-  body:is([data-state='racing'], [data-state='countdown']) {
-    --pedals: clamp(92px, 12.6vw, 132px);
-    --small-number: clamp(12px, 1.24vw, 16px);
-    --edge: clamp(12px, 2.65vw, 32px);
-  }
-  :is([data-state='racing'], [data-state='countdown']) #actions #recover {
-    display: grid;
-  }
-  :is([data-state='racing'], [data-state='countdown']) #actions #full {
-    display: none;
-  }
-  .touch {
-    position: absolute;
-    display: flex;
-    align-items: flex-end;
-    bottom: var(--race-b);
-    left: var(--race-l);
-    right: var(--race-r);
-    gap: clamp(7px, 1.3vw, 16px);
-  }
-  .touch button {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    touch-action: none;
-    pointer-events: auto;
-    width: clamp(54px, 8.75vw, 94px);
-    height: calc(0.74 * var(--pedals));
-    border: 1px solid #fff9;
-    border-radius: clamp(15px, 2vw, 22px);
-    background-color: #131829c9;
-    box-shadow:
-      inset 0 1px 0 #fff2,
-      inset 0 -3px 0 #07091c66,
-      0 3px 12px #0e101c53;
-    font-weight: 730;
-    font-size: clamp(12px, 1.52vw, 18px);
-    letter-spacing: -0.015em;
-    transition:
-      background-color 0.09s,
-      scale 0.1s,
-      box-shadow 0.1s;
-  }
-  .touch svg {
-    width: 2.05em;
-    height: 2.05em;
-  }
-  [data-control='left'] svg,
-  [data-control='right'] svg {
-    width: 2.35em;
-    height: 2.35em;
-  }
-  [data-control='right'] svg {
-    transform: rotate(180deg);
-  }
-  [data-control='hand'] {
-    margin-left: auto;
-  }
-  .touch [data-control='hand'] {
-    background-color: #29253feb;
-    color: #d5c4ff;
-    border-color: var(--lilac);
-  }
-  .touch [data-control='brake'] {
-    width: clamp(65px, 10.3vw, 108px);
-  }
-  [data-control='brake'] svg {
-    color: #ffb699;
-  }
-  .touch [data-control='gas'] {
-    background-color: var(--mint);
-    height: calc(var(--pedals) - 6px);
-    color: var(--ink);
-    font-size: clamp(16px, 2.1vw, 22px);
-    letter-spacing: -0.03em;
-  }
-  [data-control='gas'] svg {
-    transform: rotate(-90deg);
-    width: 1.55em;
-    height: 1.55em;
-  }
-  .touch button.active {
-    scale: 0.96;
-    background-color: var(--lilac);
-    color: var(--ink);
-    border-color: white;
-    box-shadow:
-      inset 0 3px 3px #1f16352e,
-      0 0 0 2px var(--lilac);
-  }
-  [data-control='brake'].active {
-    background-color: #ffae8e;
-    box-shadow: 0 0 0 2px #ffae8e;
-  }
-  [data-control='brake'].active svg {
-    color: inherit;
-  }
-  [data-control='gas'].active {
-    background-color: #abffe8;
-    box-shadow: 0 0 0 2px var(--mint);
-  }
-  #standings li {
-    padding: 0.48em 0.55em;
-  }
-  #speedometer {
-    width: clamp(122px, 18.3vw, 222px);
-  }
-  #map {
-    width: clamp(88px, 13vw, 164px);
-  }
-  #hint,
-  #drift {
-    max-width: 32vw;
-    bottom: calc(var(--race-b) + 7px);
-    padding: 0.6em 0.8em;
-  }
-}
 @media (max-width: 970px) {
   .cluster {
     font-size: 15px;
@@ -756,7 +644,7 @@ body:is([data-state='racing'], [data-state='countdown']) {
   }
   #hint,
   #drift {
-    bottom: calc(var(--race-b) + var(--pedals) + 12px);
+    bottom: calc(var(--race-b) + 12px);
     max-width: min(38vw, 320px);
     left: 48%;
     font-size: clamp(12px, 3.14vw, 16px);
@@ -769,25 +657,9 @@ body:is([data-state='racing'], [data-state='countdown']) {
     min-width: 86px;
   }
 }
-@media (max-width: 555px) {
-  .touch {
-    gap: clamp(5px, 1.75vw, 9px);
-  }
-  .touch button {
-    width: 15.8vw;
-  }
-  .touch [data-control='brake'] {
-    width: 18vw;
-    min-width: 56px;
-  }
-  .touch [data-control='gas'] {
-    width: 16.5vw;
-  }
-}
 @media (max-width: 375px) {
   body:is([data-state='racing'], [data-state='countdown']) {
     --edge: 8px;
-    --pedals: 82px;
   }
   .cluster {
     font-size: clamp(12px, 3.68vw, 14px);
@@ -809,12 +681,6 @@ body:is([data-state='racing'], [data-state='countdown']) {
   }
   #map {
     width: 22vw;
-  }
-  .touch button {
-    font-size: 11px;
-  }
-  .touch [data-control='gas'] {
-    font-size: 15px;
   }
   #hint,
   #drift {
@@ -908,30 +774,6 @@ body:is([data-state='racing'], [data-state='countdown']) {
     top: 39%;
   }
 }
-@media (max-height: 460px) and (orientation: landscape) and (pointer: coarse),
-  (max-height: 460px) and (orientation: landscape) and (max-width: 760px) {
-  body:is([data-state='racing'], [data-state='countdown']) {
-    --pedals: clamp(65px, 21.5vh, 92px);
-  }
-  #hint,
-  #drift {
-    max-width: 32vw;
-    left: 45%;
-    font-size: 12px;
-  }
-  #map {
-    left: calc(var(--race-l) + 2px);
-    bottom: calc(var(--race-b) + var(--pedals) * 0.81);
-  }
-  .touch button {
-    font-size: 13px;
-    gap: 1px;
-    min-height: 46px;
-  }
-  .touch [data-control='gas'] {
-    font-size: 17px;
-  }
-}
 @media (max-height: 369px) and (orientation: landscape) {
   #map {
     width: 16vh;
@@ -965,17 +807,42 @@ body:is([data-state='racing'], [data-state='countdown']) {
     font-size: 10px;
     white-space: nowrap;
   }
-  .touch button {
-    font-size: 11px;
-    width: 9.5vw;
-  }
-  .touch [data-control='brake'] {
-    width: 11vw;
-  }
-  .touch [data-control='gas'] {
-    width: 10vw;
-  }
   #drift {
     max-width: none;
+  }
+}
+#standings span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+#standings span::before,
+#standings i {
+  flex: none;
+}
+.rivalTag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: #0c12259c;
+  box-shadow: 0 1px 3px #0e142526;
+  border-radius: 5px;
+  max-width: 106px;
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 3px 7px;
+  color: #fff;
+  text-shadow: 0 1px 2px #141727;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  border-left: 3px solid var(--paint);
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .rivalTag {
+    max-width: 82px;
+    font-size: 10px;
+    padding: 2px 5px;
   }
 }

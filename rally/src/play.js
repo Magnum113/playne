@@ -1,8 +1,9 @@
 import { DT } from './race.js';
 import { ManualRace } from './manual.js';
 import { city } from './mode.js';
-import { createGarage, vehicle } from './garage.js';
+import { createGarage, vehicle, manual } from './garage.js';
 import { cityView } from './city-view.js';
+import { touchControls } from './controller.js';
 import { resolution } from './resolution.js';
 import { createOnline } from './online.js';
 import { createView } from './view.js';
@@ -19,8 +20,7 @@ const online = createOnline(menu);
 const stage = $('stage'),
   coarse = matchMedia('(pointer:coarse)');
 const touch = () => coarse.matches || innerWidth <= 760;
-const keys = new Set(),
-  pointers = new Map();
+const keys = new Set();
 const driving = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
 let view,
   race,
@@ -35,10 +35,22 @@ const quality = resolution(coarse.matches);
 const displayPixels = () => innerWidth * innerHeight * devicePixelRatio ** 2;
 let nativePixels = displayPixels();
 const active = () => state === 'racing' || state === 'countdown';
+let gearStep = 0;
+function shift(step) {
+  if (state === 'racing' && race.manual) gearStep = step;
+}
+const pad = touchControls(active, shift);
+let pending = false;
+function scheduleFrame() {
+  if (pending || (!active() && state !== 'flag')) return;
+  pending = true;
+  requestAnimationFrame(frame);
+}
 function transition(next) {
   if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
   state = document.body.dataset.state = next;
   last = performance.now();
+  scheduleFrame();
   if (!active()) {
     clearInput();
     if (next !== 'flag') audio.silence();
@@ -46,28 +58,46 @@ function transition(next) {
 }
 function clearInput() {
   keys.clear();
-  pointers.clear();
-  document.querySelectorAll('.touch button').forEach((el) => el.classList.remove('active'));
+  gearStep = 0;
+  pad.clear();
 }
 function controls() {
-  const on = (control, ...codes) =>
-    [...pointers.values()].some((el) => el.dataset.control === control) || codes.some((k) => keys.has(k));
+  const { gas, steer, brake, hand } = pad.input;
+  const left = keys.has('KeyA') || keys.has('ArrowLeft');
+  const right = keys.has('KeyD') || keys.has('ArrowRight');
   return {
-    gas: on('gas', 'KeyW', 'ArrowUp'),
-    brake: on('brake', 'KeyS', 'ArrowDown'),
-    left: on('left', 'KeyA', 'ArrowLeft'),
-    right: on('right', 'KeyD', 'ArrowRight'),
-    hand: on('hand', 'Space'),
+    gas: keys.has('KeyW') || keys.has('ArrowUp') ? 1 : gas,
+    steer: left || right ? Number(right) - Number(left) : steer,
+    brake: brake || keys.has('KeyS') || keys.has('ArrowDown'),
+    hand: hand || keys.has('Space'),
+    shift: gearStep,
   };
 }
-function go() {
-  if (!view) return;
+async function go() {
+  if (!view || !['menu', 'paused', 'finished'].includes(state)) return;
   clearInput();
   audio.wake();
   ending = null;
-  race = new ManualRace(city, vehicle());
+  transition('staging');
+  const id = vehicle(),
+    useManual = manual();
+  audio.prepare([id]);
+  const { rivals, ghost } = await online.start(id, useManual);
+  if (state !== 'staging') return;
+  race = new ManualRace(city, id, 'contact', { manual: useManual, rivals });
+  audio.prepare(race.grid);
+  race.ghost = ghost;
+  race.ghostPose = ghost?.at(0);
+  try {
+    await view.select(id, race.grid);
+  } catch {
+    // Без загрузки части машин физика отличалась бы от серверной.
+    menu();
+    $('start').querySelector('span').textContent = 'Повторить старт';
+    return;
+  }
+  if (state !== 'staging') return;
   recover = false;
-  online.start(race);
   acc = 0;
   quality.reset();
   countdown = 3;
@@ -76,6 +106,7 @@ function go() {
   updateHud(race, countdown, touch());
   audio.rev(race, true);
   audio.beep();
+  if (document.hidden) pause();
 }
 function pause() {
   if (!active()) return;
@@ -186,6 +217,10 @@ addEventListener('keydown', (e) => {
       else if (state === 'finished') menu();
       else pause();
       return;
+    case 'KeyE':
+    case 'KeyQ':
+      shift(e.code === 'KeyE' ? 1 : -1);
+      return;
     case 'KeyR':
       if (state === 'racing') recover = true;
       return;
@@ -196,7 +231,7 @@ addEventListener('keydown', (e) => {
       return;
   }
   if (state === 'menu' && ['Space', 'KeyW', 'ArrowUp'].includes(e.code)) go();
-  if (active() && driving.includes(e.code)) keys.add(e.code);
+  if ((active() || state === 'staging') && driving.includes(e.code)) keys.add(e.code);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', pause);
@@ -207,29 +242,14 @@ document.addEventListener('visibilitychange', () => {
     else pause();
   }
 });
-for (const button of document.querySelectorAll('[data-control]')) {
-  button.addEventListener('pointerdown', (e) => {
-    if (!active()) return;
-    e.preventDefault();
-    button.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, button);
-    button.classList.add('active');
-  });
-  const release = (e) => {
-    pointers.delete(e.pointerId);
-    if (![...pointers.values()].includes(button)) button.classList.remove('active');
-  };
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    button.addEventListener(name, release);
-  button.oncontextmenu = (e) => e.preventDefault();
-}
 let resizing;
 addEventListener('resize', () => {
   cancelAnimationFrame(resizing);
   resizing = requestAnimationFrame(() => {
+    pad.clear();
     nativePixels = displayPixels();
     quality.reset();
-    if (!view || state === 'loading') return;
+    if (!view || state === 'loading' || state === 'staging') return;
     if (state === 'menu') view.menu();
     else {
       view.render(ending?.film ?? race, DT, quality.pixels);
@@ -239,6 +259,7 @@ addEventListener('resize', () => {
 });
 
 function frame(now) {
+  pending = false;
   if (state === 'flag') {
     const dt = Math.min(0.12, Math.max(0, (now - last) / 1000));
     last = now;
@@ -264,6 +285,7 @@ function frame(now) {
         if (recover) race.recover();
         recover = false;
         race.tick(input);
+        gearStep = input.shift = 0;
         acc -= DT;
       }
       race.ghostPose = race.ghost?.at(race.time);
@@ -271,7 +293,6 @@ function frame(now) {
       if (race.done) {
         updateHud(race, 0, touch());
         finish(input);
-        requestAnimationFrame(frame);
         return;
       }
       view.render(race, dt, quality.pixels);
@@ -279,7 +300,7 @@ function frame(now) {
     audio.rev(race, !!countdown);
     updateHud(race, countdown, touch());
   }
-  requestAnimationFrame(frame);
+  scheduleFrame();
 }
 
 function failure() {
@@ -302,7 +323,6 @@ async function boot() {
   }
   menu();
   online.ready();
-  requestAnimationFrame(frame);
 }
 boot().catch((error) => {
   console.error(error);

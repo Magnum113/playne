@@ -1,6 +1,5 @@
 import { build } from 'vite';
 import { resolve } from 'node:path';
-import { engineBank } from './sound/plugin.mjs';
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 
 const licenses = (await readdir('src/assets')).filter((n) => n.endsWith('LICENSE.txt'));
@@ -41,7 +40,6 @@ if (!process.argv.includes('--site')) {
   // С теми же исходниками собираем автономную копию для file://.
   const result = await build({
     configFile: false,
-    plugins: [engineBank()],
     root: 'src',
     base: './',
     logLevel: 'warn',

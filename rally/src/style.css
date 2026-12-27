@@ -1343,3 +1343,22 @@ kbd + kbd {
     animation: none !important;
   }
 }
+
+#staging,
+[data-state='staging'] #actions {
+  display: none;
+}
+[data-state='staging'] #staging {
+  display: block;
+  position: absolute;
+  bottom: calc(var(--safe-b) + 10vh);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #101523c7;
+  padding: 0.8em 1.3em;
+  border: var(--rim);
+  font-weight: 680;
+  font-size: clamp(14px, 2.1vw, 21px);
+  border-radius: 1.5em;
+  white-space: nowrap;
+}

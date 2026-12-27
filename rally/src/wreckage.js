@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { World, Body, Vec3, Box } from 'cannon-es';
 import { preparePanels } from './crumple.js';
+import { prepareShadows } from './shadows.js';
 import { library } from './models.js';
 import { glassShower } from './glass.js';
 import { particleEffects } from './particles.js';
@@ -74,7 +75,7 @@ function tearOff(scene, h, car, wing, winter) {
 }
 
 export async function damageEffects(scene, winter) {
-  await preparePanels(library);
+  await Promise.all([preparePanels(library), prepareShadows(library)]);
   const chips = glassShower(scene),
     particles = particleEffects(scene, winter);
   const debris = [];

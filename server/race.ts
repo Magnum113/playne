@@ -17,8 +17,10 @@ import {
   editions,
   validSetup,
   HZ,
-  MAX_TICKS,
-  validRecording,
+  MAX_RECORDING,
+  recordingTicks,
+  raceLine,
+  rivalTrack,
   verifyRun,
 } from "../rally/src/replay.js";
 
@@ -123,6 +125,51 @@ async function standings(
   };
 }
 
+type Rival = {
+  id: string;
+  nickname: string;
+  vehicle: number;
+  ms: number;
+  frames: Buffer;
+};
+const trajectory = (row: Rival) =>
+  raceLine(
+    new Float32Array(
+      row.frames.buffer.slice(
+        row.frames.byteOffset,
+        row.frames.byteOffset + row.frames.byteLength,
+      ),
+    ),
+  );
+
+// Выбираем последние личные рекорды на этой трассе. По приглашению игрок
+// может ехать против старой записи друга, исключаем также его новый рекорд.
+async function opponents(
+  pool: Pool,
+  version: number,
+  owner: string | null,
+  ghost: string | null,
+  invite: string | null,
+) {
+  const { rows } = await pool.query<Rival>(
+    leaders +
+      `
+    SELECT r.id,u.nickname,r.ms,r.vehicle,f.frames
+    FROM ranked r
+    JOIN playne_users u ON u.id=r.owner_id
+    JOIN playne_race_runs f ON f.id=r.id
+    WHERE r.owner_id IS DISTINCT FROM $2::uuid
+      AND NOT EXISTS (
+        SELECT 1 FROM playne_race_runs g
+        WHERE g.owner_id=r.owner_id AND g.completed_at IS NOT NULL
+          AND (g.id=$3::uuid OR g.challenge_id=$4::uuid)
+      )
+    ORDER BY r.pos DESC LIMIT 3`,
+    [version, owner, ghost, invite],
+  );
+  return rows;
+}
+
 export function registerRaceRoutes(
   app: FastifyInstance,
   pool: Pool,
@@ -189,23 +236,66 @@ export function registerRaceRoutes(
   });
 
   app.post("/api/race/start", limit(30), async (req, reply) => {
-    const { version, vehicle = 0 } = (req.body ?? {}) as {
+    const {
+      version,
+      vehicle = 0,
+      grid,
+      ghost,
+      invite,
+    } = (req.body ?? {}) as {
       version: number;
       vehicle?: number;
+      grid?: boolean;
+      ghost?: string;
+      invite?: string;
     };
     if (!versions.includes(version)) return oldVersion();
     if (!validSetup(version, vehicle))
       return failure("Выберите машину для этой трассы");
+    if (grid !== undefined && (grid !== true || version < SNOW_CONTACT))
+      return oldVersion();
+    if (
+      (ghost !== undefined &&
+        (typeof ghost !== "string" || !uuid.test(ghost))) ||
+      (invite !== undefined &&
+        (typeof invite !== "string" || !uuid.test(invite))) ||
+      (invite && ghost)
+    )
+      return failure("Проверьте ссылку на гонку");
     const player = await user(req);
+    const field = grid
+      ? await opponents(
+          pool,
+          version,
+          player?.id ?? null,
+          ghost ?? null,
+          invite ?? null,
+        )
+      : [];
     const { rows } = await pool.query(
-      "INSERT INTO playne_race_runs(version,browser_hash,owner_id,vehicle) VALUES($1,$2,$3,$4) RETURNING id",
-      [version, browser(req, reply), player?.id ?? null, vehicle],
+      "INSERT INTO playne_race_runs(version,browser_hash,owner_id,vehicle,rival_ids) VALUES($1,$2,$3,$4,$5) RETURNING id",
+      [
+        version,
+        browser(req, reply),
+        player?.id ?? null,
+        vehicle,
+        grid ? field.map((r) => r.id) : null,
+      ],
     );
+    reply.header("Cache-Control", "private, no-store");
     return {
       id: rows[0].id,
       nickname: player?.nickname ?? null,
       version,
       vehicle,
+      rivals: grid
+        ? field.map((r) => ({
+            nickname: r.nickname,
+            ms: r.ms,
+            vehicle: r.vehicle,
+            line: Buffer.from(trajectory(r).buffer).toString("base64"),
+          }))
+        : undefined,
     };
   });
 
@@ -214,20 +304,20 @@ export function registerRaceRoutes(
     Body: { version: number; recording: string };
   }>(
     "/api/race/:id/finish",
-    { ...limit(12), bodyLimit: MAX_TICKS + 256 },
+    { ...limit(12), bodyLimit: MAX_RECORDING + 256 },
     async (req, reply) => {
       const { id } = req.params;
       if (!uuid.test(id)) return missing();
       const version = req.body?.version;
       if (!versions.includes(version)) return oldVersion();
       const { recording } = req.body;
-      if (!validRecording(recording))
-        return failure("Некорректная запись заезда");
+      const ticks = recordingTicks(recording);
+      if (!ticks) return failure("Некорректная запись заезда");
       const player = await user(req);
       const owner = player?.id ?? null;
       const hash = browser(req, reply);
       const { rows } = await pool.query(
-        `SELECT elapsed_ms AS ms,place,peak_kmh AS peak,vehicle,
+        `SELECT elapsed_ms AS ms,place,peak_kmh AS peak,vehicle,rival_ids,
                 extract(epoch FROM now()-started_at)::float8 AS age
            FROM playne_race_runs WHERE id=$1 AND version=$2 AND browser_hash=$3
            AND owner_id IS NOT DISTINCT FROM $4::uuid`,
@@ -239,7 +329,9 @@ export function registerRaceRoutes(
       if (!row.ms) {
         if (row.age > 86400)
           return failure("Срок сохранения заезда истёк", 410);
-        if (row.age + 2 < recording.length / HZ)
+        if ((recording[0] === "!") !== (row.rival_ids !== null))
+          return failure("Загрузите текущую версию игры", 409);
+        if (row.age + 2 < ticks / HZ)
           return failure("Заезд ещё не мог завершиться", 422);
         if (checking.size >= 4 || checking.has(id))
           return failure(
@@ -248,11 +340,32 @@ export function registerRaceRoutes(
           );
         checking.add(id);
         try {
+          // Берём именно зафиксированные сервером записи, даже если
+          // после старта изменился рейтинг или сам рекорд соперника.
+          const ids: string[] = row.rival_ids ?? [];
+          const field = ids.length
+            ? (
+                await pool.query<Rival>(
+                  `SELECT id,vehicle,elapsed_ms AS ms,frames FROM playne_race_runs
+             WHERE id=ANY($1::uuid[]) AND version=$2 AND completed_at IS NOT NULL
+             ORDER BY array_position($1::uuid[],id)`,
+                  [ids, version],
+                )
+              ).rows
+            : [];
+          if (field.length !== ids.length)
+            return failure("Повтор соперника больше не доступен", 409);
+          const rivals = field.map((r) => ({
+            vehicle: r.vehicle,
+            ms: r.ms,
+            at: rivalTrack(trajectory(r), r.ms, version),
+          }));
           const checked = await verifyRun(
             recording,
             () => giveTime(),
             version,
             row.vehicle,
+            rivals,
           );
           if (!checked)
             return failure(

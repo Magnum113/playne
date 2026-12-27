@@ -14,6 +14,7 @@ import {
   SNOW_CONTACT,
   CITY_CONTACT,
   ghostTrack,
+  verifyRun,
 } from "../rally/src/replay.js";
 
 const database = process.env.TEST_DATABASE_URL;
@@ -154,6 +155,157 @@ it("ограничивает адрес возврата на трассу по�
       await pool?.end();
       await admin?.query("DROP SCHEMA " + schema + " CASCADE");
       await admin?.end();
+    });
+
+    const readRace = (file: string) =>
+      readFileSync(
+        new URL("../rally/test/input/" + file + ".txt", import.meta.url),
+        "utf8",
+      ).replace(/\s/g, "");
+
+    it("набирает с конца по одному заезду на игрока и убирает себя и выбранного призрака", async () => {
+      const version = SNOW_CONTACT;
+      const setup = { version, vehicle: 5, grid: true };
+      const good = await verifyRun(
+        readRace("snow-v5"),
+        async () => {},
+        version,
+        5,
+      );
+      const pilot = await login(await guest(), "Current");
+      const begin = async (extra = {}) => {
+        const res = await post(pilot, "/api/race/start", {
+          ...setup,
+          ...extra,
+        });
+        expect(res.statusCode).toBe(200);
+        const { id, rivals } = res.json();
+        const saved = await pool.query(
+          "SELECT rival_ids FROM playne_race_runs WHERE id=$1",
+          [id],
+        );
+        expect(rivals).toHaveLength(saved.rows[0].rival_ids.length);
+        for (const entry of rivals) {
+          expect(Object.keys(entry).sort()).toEqual([
+            "line",
+            "ms",
+            "nickname",
+            "vehicle",
+          ]);
+          expect(Buffer.from(entry.line, "base64").length).toBeLessThan(
+            good!.frames.byteLength / 3,
+          );
+        }
+        return saved.rows[0].rival_ids;
+      };
+      const seed = async (
+        browser: string,
+        ms: number,
+        vehicle: number,
+        v = version,
+      ) => {
+        const id = await start(browser, true, { version: v, vehicle });
+        const data = await pool.query(
+          "UPDATE playne_race_runs SET elapsed_ms=$2,completed_at=now(),peak_kmh=150,place=2,frames=$3,challenge_id=gen_random_uuid() WHERE id=$1 RETURNING challenge_id",
+          [
+            id,
+            ms,
+            Buffer.from(
+              good!.frames.buffer,
+              good!.frames.byteOffset,
+              good!.frames.byteLength,
+            ),
+          ],
+        );
+        return { id, invite: data.rows[0].challenge_id };
+      };
+      await seed(pilot, 58000, 5);
+      const friend = await login(await guest(), "Friend");
+      await seed(friend, 58000, 10, CITY_CONTACT);
+      expect(await begin()).toEqual([]);
+      const old = await seed(friend, 57000, 4);
+      const current = await seed(friend, 55488, 6);
+      expect(await begin()).toEqual([current.id]);
+      expect(await begin({ invite: old.invite })).toEqual([]);
+      expect(await begin({ ghost: old.id })).toEqual([]);
+      const others = [];
+      for (let j = 0; j < 3; j++)
+        others.push(
+          (await seed(await login(await guest(), "Test" + j), 55460 + j, 1 + j))
+            .id,
+        );
+      expect(await begin()).toEqual([current.id, others[2], others[1]]);
+      expect(await begin({ ghost: current.id })).toEqual([...others].reverse());
+      expect(await begin({ invite: old.invite })).toEqual(
+        [...others].reverse(),
+      );
+      for (const bad of [
+        { ghost: current.id, invite: old.invite },
+        { ghost: "x" },
+        { invite: 1 },
+        { grid: false },
+        { version: SNOW_SUSPENSION },
+      ])
+        expect(
+          (await post(pilot, "/api/race/start", { ...setup, ...bad }))
+            .statusCode,
+        ).toBeGreaterThanOrEqual(400);
+    });
+
+    it("проверяет финиш на механике с тремя записями, контактом и изменением рейтинга после старта", async () => {
+      const version = SNOW_CONTACT,
+        vehicle = 5;
+      const finishRun = (browser: string, id: string, recording: string) =>
+        post(browser, "/api/race/" + id + "/finish", {
+          version,
+          recording,
+          place: 1,
+          ms: 1,
+          rivals: [],
+        });
+      const original = readRace("snow-v5"),
+        packed = readRace("snow-grid-manual");
+      for (const name of ["Sun", "Moon", "Star"]) {
+        const browser = await login(await guest(), name);
+        const id = await start(browser, true, { version, vehicle });
+        expect((await finishRun(browser, id, original)).json().ms).toBe(55448);
+      }
+      const pilot = await login(await guest(), "Current");
+      const setup = { version, vehicle, grid: true };
+      const base = await start(pilot, true, { version, vehicle });
+      expect((await finishRun(pilot, base, packed)).statusCode).toBe(409);
+      const id = await start(pilot, false, setup);
+      expect((await finishRun(pilot, id, original)).statusCode).toBe(409);
+      expect((await finishRun(pilot, id, "!M___A")).statusCode).toBe(400);
+      // Время проверяется по развёрнутым шагам, а не длине строки.
+      await pool.query(
+        "UPDATE playne_race_runs SET started_at=now()-interval '30 seconds' WHERE id=$1",
+        [id],
+      );
+      expect((await finishRun(pilot, id, packed)).statusCode).toBe(422);
+      await pool.query(
+        "UPDATE playne_race_runs SET started_at=now()-interval '90 seconds' WHERE id=$1",
+        [id],
+      );
+      const next = await login(await guest(), "Later");
+      const later = await start(next, true, { version, vehicle });
+      await pool.query(
+        "UPDATE playne_race_runs SET elapsed_ms=85000,completed_at=now(),peak_kmh=99,place=4,frames=$2 WHERE id=$1",
+        [later, Buffer.alloc(40)],
+      );
+      const finished = await finishRun(pilot, id, packed);
+      expect(finished.statusCode).toBe(200);
+      expect(finished.json()).toMatchObject({
+        ms: 60163,
+        peak: 155,
+        place: 4,
+        saved: true,
+        vehicle,
+      });
+      expect((await finishRun(pilot, id, packed)).json().ms).toBe(60163);
+      expect((await get("", "/api/race/" + id + "/ghost")).json().ms).toBe(
+        60163,
+      );
     });
 
     it("открывает по ссылке только выбранный финиш, в том числе после смены рекорда", async () => {

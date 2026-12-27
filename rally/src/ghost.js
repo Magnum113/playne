@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drivers } from './plan.js';
 import { makeCar, place } from './car.js';
 import { roadX, sm, clamp } from './course.js';
 import { panelShape } from './crumple.js';
@@ -83,7 +84,18 @@ export function createGhost(scene, parts, camera) {
   const tag = document.getElementById('ghostTag');
   const label = tag.querySelector('span');
   const projected = new THREE.Vector3();
-  return (race) => {
+  const rivals = drivers.slice(1).map((driver) => {
+    const item = document.createElement('span');
+    item.className = 'rivalTag';
+    item.style.setProperty('--paint', driver.color);
+    item.hidden = true;
+    tag.parentElement.append(item);
+    return item;
+  });
+  const used = [];
+  const order = [0, 1, 2],
+    depth = [0, 0, 0];
+  function ghost(race) {
     const p = race?.ghostPose;
     if (model) model.car.root.visible = false;
     tag.hidden = true;
@@ -132,5 +144,58 @@ export function createGhost(scene, parts, camera) {
     const top = ((1 - projected.y) * innerHeight) / 2;
     tag.style.transform = 'translate(' + left + 'px,' + top + 'px) translate(-50%, -100%)';
     tag.hidden = false;
+    used.push({ x: left, y: top, width: 124 });
+  }
+  return (race) => {
+    used.length = 0;
+    ghost(race);
+    const small = camera.aspect < 1.08 || innerHeight < 560;
+    const width = small ? 82 : 106;
+    // В узком окне оставляем в кадре до двух подписей вместе с призраком.
+    // Бонус видимой подписи не даёт именам мигать, когда машины идут рядом.
+    for (const k of order) {
+      const pos = race?.cars[k + 1];
+      depth[k] = !pos
+        ? Infinity
+        : Math.hypot(pos.x - camera.position.x, pos.z - camera.position.z) - (rivals[k].hidden ? 0 : 3);
+    }
+    order.sort((a, b) => depth[a] - depth[b]);
+    for (const k of order) {
+      const item = rivals[k];
+      const driver = race?.rivals?.[k];
+      const car = race?.cars[k + 1];
+      if (
+        !driver ||
+        race.shot ||
+        race.times[k + 1] !== null ||
+        race.time < 0.96 ||
+        (small && used.length >= 2)
+      ) {
+        if (!item.hidden) item.hidden = true;
+        continue;
+      }
+      projected.set(car.x, car.y + (driver.vehicle === 10 ? 1.45 : 1.97), car.z);
+      const distance = projected.distanceToSquared(camera.position);
+      projected.project(camera);
+      // Свободное место важнее подписи: при перекрытии имя остаётся в протоколе.
+      const x = ((projected.x + 1) * innerWidth) / 2;
+      const y = ((1 - projected.y) * innerHeight) / 2;
+      const crowded =
+        projected.z < -1 ||
+        projected.z > 1 ||
+        distance > 74 ** 2 ||
+        y < innerHeight * 0.32 ||
+        y > innerHeight * 0.61 ||
+        x < width / 2 ||
+        x > innerWidth - width / 2 ||
+        used.some((b) => Math.abs(b.x - x) < (b.width + width) / 2 + 5 && Math.abs(b.y - y) < 27);
+      if (item.hidden !== crowded) item.hidden = crowded;
+      if (crowded) continue;
+      if (item.textContent !== driver.nickname) item.textContent = driver.nickname;
+      item.style.transform =
+        'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%, -100%)';
+      item.style.opacity = String(1 - 0.92 * sm(distance, 51 ** 2, 74 ** 2));
+      used.push({ x, y, width });
+    }
   };
 }

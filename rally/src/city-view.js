@@ -7,7 +7,6 @@ import { planarReflection } from './reflection.js';
 import { impacts } from './impacts.js';
 import { damageEffects } from './wreckage.js';
 import { createVehicle, getModel } from './models.js';
-import { grid } from './vehicles.js';
 import { createGhost } from './ghost.js';
 import { place, spray } from './car.js';
 import { moisture } from './asphalt.js';
@@ -160,8 +159,8 @@ export async function cityView(stage, progress) {
   const trail = spray(effects, moisture),
     noLandings = [];
   let cars = [];
-  async function select(id) {
-    const models = await Promise.all(grid(id).map(getModel));
+  async function select(id, lineup = [id]) {
+    const models = await Promise.all(lineup.map(getModel));
     const next = models.map((model, i) =>
       cars[i]?.vehicle === model.id ? cars[i] : createVehicle(model, null, false, reflection),
     );
@@ -173,6 +172,10 @@ export async function cityView(stage, progress) {
     for (const c of next) if (!c.root.parent) scene.add(c.root);
     cars = next;
     cars.forEach((car, i) => FX.MX.u.bounds.value[i].copy(car.bounds));
+    for (let i = cars.length; i < 4; i++) {
+      U.cars.value[i].makeTranslation(0, 999, 0);
+      FX.lamps.lp.value[2 * i].w = FX.lamps.lp.value[2 * i + 1].w = 0;
+    }
   }
   await progress(78, 'Гараж');
   const temp = V(0, 0, 0),

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { A, V } from './world.js';
+import { vehicleShadows } from './shadows.js';
 import { vehicles } from './vehicles.js';
 import { bodywork } from './crumple.js';
 
@@ -164,6 +165,7 @@ export function createVehicle(model, override, winter = false, reflection) {
       brake.position.set(0, 0, 0);
     }
   }
+  vehicleShadows(root, model.id, shell, wheels);
   const { min, max } = new THREE.Box3().setFromObject(root);
   const bounds = new THREE.Vector2(Math.max(max.x, -min.x) + 0.038, Math.max(max.z, -min.z) + 0.06);
   return {

@@ -1,10 +1,11 @@
+import { recorder } from './recording.js';
 import { timeText } from './race.js';
 import {
   SNOW_CONTACT,
   CITY_CONTACT,
   editions,
   MAX_TICKS,
-  encodeInput,
+  rivalTrack,
   ghostTrack,
   validSetup,
 } from './replay.js';
@@ -56,7 +57,7 @@ async function request(path, data) {
     ...(data
       ? {
           method: 'POST',
-          keepalive: path.endsWith('/finish'),
+          keepalive: path.endsWith('/finish') && data.recording.length < 64000,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ version, ...data }),
         }
@@ -76,17 +77,22 @@ async function request(path, data) {
   return result;
 }
 
+function unpack(encoded) {
+  const bytes = Uint8Array.fromBase64
+    ? Uint8Array.fromBase64(encoded)
+    : Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+  return new Float32Array(bytes.buffer);
+}
 async function getGhost(id, challenge = false) {
   const path = challenge ? 'challenges/' + id : id + '/ghost';
   const { frames, ms, nickname, vehicle = 0, version: format } = await request(path);
   if (!validSetup(format, vehicle)) throw Error('Неизвестный автомобиль');
-  const bytes = Uint8Array.from(atob(frames), (ch) => ch.charCodeAt(0));
   const model = vehicle ? await getModel(vehicle) : null;
-  return { id, challenge, nickname, ms, model, at: ghostTrack(new Float32Array(bytes.buffer), ms, format) };
+  return { id, challenge, nickname, ms, model, at: ghostTrack(unpack(frames), ms, format) };
 }
 
 export function createOnline(menu) {
-  if (!enabled) return { start() {}, finish() {}, ready() {}, record() {} };
+  if (!enabled) return { start: () => ({}), finish() {}, ready() {}, record() {} };
   const share = challenges(request);
   const challenge = $('challenge');
   const profile = $('profile'),
@@ -375,26 +381,38 @@ export function createOnline(menu) {
     }
   }
 
-  function start(race) {
+  async function start(vehicle, manual) {
     challenge.hidden = true;
     challenge.onclick = null;
-    const run = { record: '', attempt: null };
+    const run = { log: recorder(manual), attempt: null };
     lastRun = run;
-    race.ghost = selected;
-    race.ghostPose = selected?.at(0);
-    run.attempt = initial
-      .then(() => request('start', { vehicle: race.vehicle }))
-      .catch((error) => ({ error }));
+    const ghost = selected;
+    try {
+      // Первый запрос устанавливает гостевую cookie, используем её же на старте.
+      await initial;
+      const selection = !ghost ? {} : ghost.challenge ? { invite: ghost.id } : { ghost: ghost.id };
+      const attempt = await request('start', { vehicle, grid: true, ...selection });
+      if (!Array.isArray(attempt.rivals) || attempt.rivals.length > 3) throw Error('Некорректный старт');
+      const rivals = attempt.rivals.map(({ vehicle, ms, nickname, line }) => {
+        if (!validSetup(version, vehicle)) throw Error('Машина недоступна');
+        return { vehicle, ms, nickname, at: rivalTrack(unpack(line), ms, version) };
+      });
+      run.attempt = { id: attempt.id };
+      return { rivals, ghost };
+    } catch (error) {
+      run.attempt = { error };
+      return { ghost };
+    }
   }
   function record(input, recover) {
-    if (lastRun.record.length <= MAX_TICKS) lastRun.record += encodeInput(input, recover);
+    lastRun.log.add(input, recover);
   }
 
   async function finish(race) {
     const run = lastRun;
     const status = $('saveStatus');
     status.textContent = 'Проверяем заезд…';
-    if (run.record.length > MAX_TICKS) {
+    if (run.log.ticks > MAX_TICKS) {
       status.textContent = 'В рейтинг попадают заезды до 5 минут.';
       return;
     }
@@ -406,7 +424,7 @@ export function createOnline(menu) {
       return;
     }
     try {
-      const result = await request(attempt.id + '/finish', { recording: run.record });
+      const result = await request(attempt.id + '/finish', { recording: run.log.value() });
       if (run !== lastRun) return;
       challenge.hidden = false;
       challenge.onclick = () => share(result);

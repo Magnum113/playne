@@ -1,6 +1,7 @@
 // The cars: our own model, dirt and snow on it, lamps, and the snow the wheels throw. Every flake is a formula of the road already driven, so any second can be drawn on its own.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { vehicleShadows } from './shadows.js';
 import { axles, steering } from './tyres.js';
 import { bodywork } from './crumple.js';
 import { A, V, U, dress, hash, clamp, LAKE } from './world.js';
@@ -114,9 +115,7 @@ export function makeCar(parts, paint, id, material) {
       root.add(w);
       wheels.push(w);
     }
-  root.traverse((o) => {
-    o.frustumCulled = false;
-  });
+  vehicleShadows(root, 0, shell, wheels);
   return { root, wheels, mats, id, shell, update: shell?.update };
 }
 // puts a car where the race says it is

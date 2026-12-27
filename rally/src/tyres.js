@@ -101,6 +101,37 @@ export function wheelTravel(c, id) {
 }
 
 const gears = [13, 23, 34, 46, 59, 71, 86];
+// Скорости на границе рабочих оборотов. На ручной коробке переключение
+// размыкает сцепление, а понижение с перекрутом блокируется до торможения.
+export function manualDrive(car, shift) {
+  car.shiftTime = Math.max(0, (car.shiftTime || 0) - DT);
+  car.overrev = Math.max(0, (car.overrev || 0) - DT);
+  const next = car.g + shift;
+  if (
+    (shift === 1 || shift === -1) &&
+    !car.shiftTime &&
+    next >= 0 &&
+    next < gears.length &&
+    car.forward >= -0.55 &&
+    car.reverse < 0.35
+  ) {
+    if (shift < 0 && car.forward > gears[next] * 1.035) car.overrev = 0.48;
+    else {
+      car.g = next;
+      car.shiftTime = 0.15;
+      car.overrev = 0;
+    }
+  }
+  if (car.forward < 0) return 1;
+  const speed = car.forward;
+  const rev = speed / gears[car.g];
+  // Мягкая отсечка на пределе ступени и потеря тяги при слишком раннем
+  // повышении. Передачи подбирает только игрок.
+  const clutch = 1 - sm(car.shiftTime, 0, 0.127);
+  const low = car.g ? 0.16 + 0.84 * sm(rev, 0.03, 0.55) : 1;
+  return clutch * low * (1 - sm(rev, 1, 1.05));
+}
+
 const approach = (value, target, speed) => value + clamp(target - value, -speed * DT, speed * DT);
 
 // Никаких точек маршрута или углов дороги в этом расчёте нет.
@@ -134,7 +165,7 @@ export function traction(body, c, id, command, city, grip, airborne, contact = t
   const foot = backwards ? gas : brake;
   const drive = backwards ? -brake : gas * (brake ? 0 : 1);
   const maxV = city ? spec.speed / 3.6 : 59.5;
-  const power = city ? spec.power : 10.8;
+  const power = (city ? spec.power : 10.8) * (command.torque ?? 1);
   const spinAngle = Math.abs(c.sl);
   const slideSpeed = sm(v, 6, 14);
   // Ручник блокирует только заднюю ось. Газ может продлить уже начатый занос.
@@ -223,7 +254,7 @@ export function traction(body, c, id, command, city, grip, airborne, contact = t
 }
 
 const fine = (value) => Math.round(value * 1e8) / 1e8;
-export function motion(body, c, id) {
+export function motion(body, c, id, manual = false) {
   // Шаг сетки положения — микрометр. У скорости и угла сохраняем ещё
   // два знака, чтобы прямолинейное движение не накапливало боковой увод.
   // Иначе на снежной колее даже разница sin в последнем знаке меняла время повтора.
@@ -253,8 +284,10 @@ export function motion(body, c, id) {
   c.v = Math.hypot(u.x, u.y);
   c.sl = Math.atan2(c.u, Math.max(3, Math.abs(c.forward)));
   wheelTravel(c, id);
-  while (c.g < gears.length - 1 && c.v > gears[c.g]) c.g++;
-  while (c.g > 0 && c.v < gears[c.g - 1] * 0.83) c.g--;
+  if (!manual) {
+    while (c.g < gears.length - 1 && c.v > gears[c.g]) c.g++;
+    while (c.g > 0 && c.v < gears[c.g - 1] * 0.83) c.g--;
+  } else if (c.reverse > 0.35 || c.forward < -0.65) c.g = 0;
   const rpm =
     c.planted === undefined
       ? clamp(c.v / gears[c.g] + c.thr * (0.07 + 0.15 * c.slide), 0.16, 1.05)

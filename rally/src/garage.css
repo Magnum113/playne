@@ -269,3 +269,73 @@
     font-size: 12px;
   }
 }
+
+.raceSetup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(79px, 24.5cqw, 156px);
+  gap: clamp(8px, 2cqw, 15px);
+}
+.raceSetup #openGarage {
+  padding-right: 2cqw;
+  gap: 2cqw;
+}
+.raceSetup #carPreview {
+  width: 18cqw;
+}
+.raceSetup .swap span,
+body:not([data-manual]) .help .shiftHelp {
+  display: none;
+}
+.raceSetup #chosen {
+  font-size: clamp(14px, 3.53cqw, 26px);
+  line-height: 1.12;
+}
+#gearbox {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--glass);
+  border: var(--rim);
+  border-radius: clamp(14px, 3.5cqw, 24px);
+  padding-left: 3cqw;
+  color: var(--white);
+  font-weight: 720;
+  line-height: 1.1;
+}
+#gearbox small {
+  color: var(--lilac);
+  font-size: clamp(10px, 2.25cqw, 16px);
+  margin-bottom: 0.35em;
+}
+#gearbox span {
+  display: flex;
+  align-items: center;
+  gap: 0.21em;
+  font-size: clamp(13px, 3.48cqw, 23px);
+  letter-spacing: -0.025em;
+}
+#gearbox svg {
+  color: #ebebf4cc;
+  width: 1.1em;
+  height: 1.1em;
+}
+#gearbox[aria-pressed='true'] {
+  border-color: #8de7cfaa;
+  background: #152c30e8;
+}
+#gearbox[aria-pressed='true'] small {
+  color: var(--mint);
+}
+@media (max-height: 520px) and (orientation: landscape), (max-width: 375px) {
+  .raceSetup #chosen {
+    font-size: 13px;
+  }
+  .raceSetup .swap {
+    display: none;
+  }
+  #gearbox {
+    padding-left: 8px;
+    border-radius: 12px;
+  }
+}

@@ -73,11 +73,10 @@ export async function createView(stage, progress) {
     return l;
   });
   await progress(76, 'Машины');
-  const parts = await loadCar(),
-    CARS = drivers.map(({ paint }, i) => makeCar(parts, paint, i));
+  const [parts, damage] = await Promise.all([loadCar(), damageEffects(effects, true)]);
+  const CARS = drivers.map(({ paint }, i) => makeCar(parts, paint, i));
   CARS.forEach((c) => scene.add(c.root));
-  const original = CARS[0];
-  const damage = await damageEffects(effects, true);
+  const original = [...CARS];
   const dust = spray(scene);
   const ghost = createGhost(scene, parts, cam);
 
@@ -212,6 +211,7 @@ export async function createView(stage, progress) {
     land.lod(c.z);
     stones.near(c, visible);
     peaks.position.set(120, 0.006 * s, -300 - 0.82 * s);
+    peaks.focus?.(visible);
     sun.target.position.copy(snap(V(c.x, me.gy, c.z - 42)));
     sun.position.copy(sun.target.position).addScaledVector(SUN, 330);
     sun.target.updateMatrixWorld();
@@ -259,15 +259,19 @@ export async function createView(stage, progress) {
     if (!menu) prepareEffects();
   }
   return {
-    async select(id) {
-      const current = CARS[0];
-      const next = id ? createVehicle(await getModel(id), null, true) : original;
-      scene.remove(current.root);
-      current.release?.();
-      CARS[0] = next;
-      if (next.bounds) FX.MX.u.bounds.value[0].copy(next.bounds);
-      else FX.MX.u.bounds.value[0].set(1, 2.12);
-      scene.add(next.root);
+    async select(id, lineup = [id]) {
+      const models = await Promise.all(lineup.map((key) => (key ? getModel(key) : null)));
+      models.forEach((model, i) => {
+        const current = CARS[i];
+        if ((current.vehicle || 0) === lineup[i]) return;
+        const next = model ? createVehicle(model, null, true) : original[i];
+        scene.remove(current.root);
+        current.release?.();
+        CARS[i] = next;
+        if (next.bounds) FX.MX.u.bounds.value[i].copy(next.bounds);
+        else FX.MX.u.bounds.value[i].set(1, 2.12);
+        scene.add(next.root);
+      });
     },
     menu() {
       resize(2400000, RT);

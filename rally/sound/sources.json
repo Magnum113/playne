@@ -1,0 +1,319 @@
+{
+  "sources": {
+    "rally": {
+      "title": "Ford Fiesta RS WRC Jyväskylän Talviralli 2023 Kuohu.opus",
+      "artist": "Antti Leppänen",
+      "license": "CC BY 4.0",
+      "terms": "https://creativecommons.org/licenses/by/4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Ford_Fiesta_RS_WRC_Jyv%C3%A4skyl%C3%A4n_Talviralli_2023_Kuohu.opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/Ford_Fiesta_RS_WRC_Jyv%C3%A4skyl%C3%A4n_Talviralli_2023_Kuohu.opus",
+      "file": "rally.opus",
+      "sha256": "dfc3cdbdbfceef2aa1a5974971af671caee5e49baafec11cdd472b50f12719e9"
+    },
+    "rallyExtra": {
+      "title": "Mitsubishi Lancer Evo IX Jyväskylän Talviralli 2023 Kuohu.opus",
+      "artist": "Antti Leppänen",
+      "license": "CC BY 4.0",
+      "terms": "https://creativecommons.org/licenses/by/4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Mitsubishi_Lancer_Evo_IX_Jyv%C3%A4skyl%C3%A4n_Talviralli_2023_Kuohu.opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/2e/Mitsubishi_Lancer_Evo_IX_Jyv%C3%A4skyl%C3%A4n_Talviralli_2023_Kuohu.opus",
+      "file": "rally698.opus",
+      "sha256": "0b8504457dad5bdfe40d966f8a4b93cc9e894c36c44e0462f5cbf6ae370bc8a2"
+    },
+    "ferrari": {
+      "title": "Ferrari 458 Italia with Fi Exhaust - engine and exhaust sound (YouTube bGvBhSWv1dw).opus",
+      "artist": "FiExhaust (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Ferrari_458_Italia_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_bGvBhSWv1dw).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/ca/Ferrari_458_Italia_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_bGvBhSWv1dw%29.opus",
+      "file": "ferrari.opus",
+      "sha256": "779d16445557f8f7d449277cff813a78e984b01bf1a4fe1cf8555fba38a6b148"
+    },
+    "ferrariExtra": {
+      "title": "Ferrari 458 Italia with Valvetronic exhaust - engine and exhaust sound (YouTube Wp-jyaRhL4E).opus",
+      "artist": "FiExhaust (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Ferrari_458_Italia_with_Valvetronic_exhaust_-_engine_and_exhaust_sound_(YouTube_Wp-jyaRhL4E).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/c0/Ferrari_458_Italia_with_Valvetronic_exhaust_-_engine_and_exhaust_sound_%28YouTube_Wp-jyaRhL4E%29.opus",
+      "file": "ferrari206.opus",
+      "sha256": "e482786c8c47166d155a2ba214455e23107706cf98dcba37dfbbbfe58d3f0530"
+    },
+    "bmw": {
+      "title": "BMW M Coupé - engine and exhaust sound (YouTube XwL8KdiaN1I).opus",
+      "artist": "Team HQ Autosport Racing (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:BMW_M_Coup%C3%A9_-_engine_and_exhaust_sound_(YouTube_XwL8KdiaN1I).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/4/4d/BMW_M_Coup%C3%A9_-_engine_and_exhaust_sound_%28YouTube_XwL8KdiaN1I%29.opus",
+      "file": "bmw.opus",
+      "sha256": "e4b0956b6c94d543b8e1421b4b36d2b30be0b4987fa9a77522b77fe2ed330019"
+    },
+    "bmwExtra": {
+      "title": "BMW M3 Competition with Fi Exhaust - engine and exhaust sound (YouTube kUIorGHpeVg).opus",
+      "artist": "FiExhaust (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:BMW_M3_Competition_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_kUIorGHpeVg).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1d/BMW_M3_Competition_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_kUIorGHpeVg%29.opus",
+      "file": "bmw119.opus",
+      "sha256": "d6d7a786949091b1c6bd74975b2517d3b838fec1e9a5453442c0633d062d387d"
+    },
+    "mercedes": {
+      "title": "Mercedes-Benz AMG GT with Fi Exhaust - engine and exhaust sound (YouTube 7gjJqa xtV0).opus",
+      "artist": "FiExhaust (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Mercedes-Benz_AMG_GT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_7gjJqa_xtV0).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/35/Mercedes-Benz_AMG_GT_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_7gjJqa_xtV0%29.opus",
+      "file": "mercedes.opus",
+      "sha256": "384c9f7db0021bfd7c5aa9a9f784c2e2f98eeebf1dd36d24fc7009f6f14d07c2"
+    },
+    "lamborghini": {
+      "title": "Lamborghini Gallardo LP560-4 with Fi Exhaust - engine and exhaust sound (YouTube -beWZyl3LSY).opus",
+      "artist": "FiExhaust (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Lamborghini_Gallardo_LP560-4_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_-beWZyl3LSY).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a6/Lamborghini_Gallardo_LP560-4_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_-beWZyl3LSY%29.opus",
+      "file": "lamborghini.opus",
+      "sha256": "cf89e4cd0a5d72af38e887f4f63bad671cb8a937057e1a8012da530d03a9b61b"
+    },
+    "lamborghiniExtra": {
+      "title": "Lamborghini Gallardo LP560-4 with Armytrix exhaust - engine and exhaust sound (YouTube MfFuN yACDQ).opus",
+      "artist": "ARMYTRIX OFFICIAL SECOND CHANNEL (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Lamborghini_Gallardo_LP560-4_with_Armytrix_exhaust_-_engine_and_exhaust_sound_(YouTube_MfFuN_yACDQ).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/32/Lamborghini_Gallardo_LP560-4_with_Armytrix_exhaust_-_engine_and_exhaust_sound_%28YouTube_MfFuN_yACDQ%29.opus",
+      "file": "lamborghini341.opus",
+      "sha256": "3d1b1fd172b2092246335da1b385c8754e38410d867c77a230763b8327164bf5"
+    },
+    "porsche": {
+      "title": "Porsche 911 Carrera 4S (997) with Armytrix exhaust - engine and exhaust sound (YouTube YLBMIc6Av8s).opus",
+      "artist": "ARMYTRIX OFFICIAL SECOND CHANNEL (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Porsche_911_Carrera_4S_(997)_with_Armytrix_exhaust_-_engine_and_exhaust_sound_(YouTube_YLBMIc6Av8s).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/f6/Porsche_911_Carrera_4S_%28997%29_with_Armytrix_exhaust_-_engine_and_exhaust_sound_%28YouTube_YLBMIc6Av8s%29.opus",
+      "file": "porsche.opus",
+      "sha256": "fd429523e448259446b0cd9d25142d460fabfac22526bc5ef5633f98c8840eb4"
+    },
+    "mclaren": {
+      "title": "McLaren P1 - engine and exhaust sound (YouTube M1xuT1ue10c).opus",
+      "artist": "Alfisti J (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:McLaren_P1_-_engine_and_exhaust_sound_(YouTube_M1xuT1ue10c).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/63/McLaren_P1_-_engine_and_exhaust_sound_%28YouTube_M1xuT1ue10c%29.opus",
+      "file": "mclaren.opus",
+      "sha256": "824ded5b6a64a1266fb1b2188d6ae7cfda8dadd871dd70e1eba499d56d7c88cf"
+    },
+    "mclarenExtra": {
+      "title": "McLaren P1 - engine and exhaust sound (YouTube Z6JYvh9rKSc).opus",
+      "artist": "SOL - Supercars of London (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:McLaren_P1_-_engine_and_exhaust_sound_(YouTube_Z6JYvh9rKSc).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/f6/McLaren_P1_-_engine_and_exhaust_sound_%28YouTube_Z6JYvh9rKSc%29.opus",
+      "file": "mclaren411.opus",
+      "sha256": "9cee55779e4ee5670630b4a83cbd5f61ddcb5bdfd9ec84799afccd00f7df5125"
+    },
+    "audi": {
+      "title": "Audi R8 LMS (2010).ogg",
+      "artist": "Edvvc",
+      "license": "CC BY-SA 3.0",
+      "terms": "https://creativecommons.org/licenses/by-sa/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Audi_R8_LMS_(2010).ogg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Audi_R8_LMS_%282010%29.ogg",
+      "file": "audi.ogg",
+      "sha256": "bdcb0fa61efc1bdac529463778971c80d1c5d430ca4c1872567350848e2d77d3"
+    },
+    "viper": {
+      "title": "Dodge Viper GTS - engine and exhaust sound (YouTube Kcy6fjTiun8).opus",
+      "artist": "Erwin Lindsen (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Dodge_Viper_GTS_-_engine_and_exhaust_sound_(YouTube_Kcy6fjTiun8).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Dodge_Viper_GTS_-_engine_and_exhaust_sound_%28YouTube_Kcy6fjTiun8%29.opus",
+      "file": "viper.opus",
+      "sha256": "d5fe14ad4718617097c4bc885f73f871cb26898d4e9f279adb0d9cc0edf62fa0"
+    },
+    "viperExtra": {
+      "title": "Dodge Viper GTS - engine and exhaust sound (YouTube tfZiZqQQBOE).opus",
+      "artist": "Erwin Lindsen (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Dodge_Viper_GTS_-_engine_and_exhaust_sound_(YouTube_tfZiZqQQBOE).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/ce/Dodge_Viper_GTS_-_engine_and_exhaust_sound_%28YouTube_tfZiZqQQBOE%29.opus",
+      "file": "viper195.opus",
+      "sha256": "e9f0cd03a7427e0e955779888a6f7bcd6ff6917b7e621e5c72dd63145c6d87e3"
+    },
+    "nissan": {
+      "title": "Nissan Skyline GT-R R34 - engine and exhaust sound (YouTube GWgYGT9IM4E).opus",
+      "artist": "Matteo Torrisi Officina Del Pilota (YouTube)",
+      "license": "CC BY 3.0",
+      "terms": "https://creativecommons.org/licenses/by/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Nissan_Skyline_GT-R_R34_-_engine_and_exhaust_sound_(YouTube_GWgYGT9IM4E).opus",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/26/Nissan_Skyline_GT-R_R34_-_engine_and_exhaust_sound_%28YouTube_GWgYGT9IM4E%29.opus",
+      "file": "nissan.opus",
+      "sha256": "bc718ee16f4c967cb506d22f3772c26ca71eda09d10d5fa1ab654baad84f1413"
+    },
+    "formula": {
+      "title": "Red Bull-Cosworth RB1 (2005).ogg",
+      "artist": "Edvvc",
+      "license": "CC BY-SA 3.0",
+      "terms": "https://creativecommons.org/licenses/by-sa/3.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Red_Bull-Cosworth_RB1_(2005).ogg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/86/Red_Bull-Cosworth_RB1_%282005%29.ogg",
+      "file": "formula.ogg",
+      "sha256": "534f25a396a9ae70146c8ddda7653b3939d6e9775d2284b7839521fa372ea10a"
+    }
+  },
+  "motors": {
+    "rally": {
+      "cylinders": 4,
+      "segments": [
+        [1050, "rallyExtra", 6.41, 85, 3, 48, 0.46, 0.54],
+        [2180, "rallyExtra", 6.91, 110, 3, 14, 0.62, 0.56],
+        [3850, "rallyExtra", 11.02, 134, 2, 18, 0.67, 0.65],
+        [5520, "rally", 11.38, 207, 2, 19, 0.78, 0.62],
+        [7150, "rally", 8.69, 234, 1, 7, 0.45, 0.57],
+        [-3210, "rally", 6.5, 156, 2, -60, 0.54, 0.49],
+        [-6410, "rally", 9.12, 222, 2, -25, 0.63, 0.54]
+      ],
+      "cut": ["rallyExtra", 10.238, 0.249]
+    },
+    "ferrari": {
+      "cylinders": 8,
+      "segments": [
+        [980, "ferrari", 27.92, 65, 3, 0, 0.89, 0.73],
+        [2210, "ferrari", 82.15, 190, 1, 0, 0.88, 0.62],
+        [3980, "ferrari", 86.8, 260, 1, 92, 0.79, 0.64],
+        [6460, "ferrari", 109.04, 433, 1, 62, 0.75, 0.66],
+        [9000, "ferrariExtra", 96.02, 588, 1, 0, 0.81, 0.77],
+        [-3810, "ferrari", 87.33, 319, 1, 121, 0.54, 0.58],
+        [-8090, "ferrari", 115.9, 367, 2, -25, 0.85, 0.58]
+      ],
+      "cut": ["ferrari", 91.8, 0.25]
+    },
+    "bmw": {
+      "cylinders": 6,
+      "segments": [
+        [880, "bmw", 150.5, 49, 2, -1, 0.86, 0.75],
+        [1840, "bmw", 146.9, 52, 2, -1.7, 0.98, 0.69],
+        [3560, "bmwExtra", 47.41, 218, 1, -91, 0.76, 0.76],
+        [5880, "bmwExtra", 49.34, 293, 1, -104, 0.664, 0.62],
+        [8100, "bmwExtra", 51.83, 308, 1, -110, 0.76, 0.61],
+        [-2950, "bmwExtra", 52.8, 197, 1, -103, 0.62, 0.61],
+        [-6450, "bmwExtra", 46.84, 268, 1, -88, 0.64, 0.59]
+      ],
+      "cut": ["bmwExtra", 48.4, 0.221]
+    },
+    "mercedes": {
+      "cylinders": 8,
+      "segments": [
+        [770, "mercedes", 18.42, 54, 5, 0, 0.84, 0.83],
+        [1720, "mercedes", 23.34, 130, 1, 0, 0.78, 0.71],
+        [3260, "mercedes", 28.68, 217, 1.25, 8, 0.485, 0.67],
+        [5160, "mercedes", 30.23, 241, 1.25, -8, 0.7, 0.53],
+        [7130, "mercedes", 30.43, 242, 1.25, 10, 1.03, 0.44],
+        [-2450, "mercedes", 27.15, 162, 1, -93, 0.63, 0.69],
+        [-5750, "mercedes", 30.88, 225, 1, -78, 0.84, 0.58]
+      ],
+      "cut": ["mercedes", 29.76, 0.233]
+    },
+    "lamborghini": {
+      "cylinders": 10,
+      "segments": [
+        [990, "lamborghiniExtra", 11.68, 65, 1.5, 0, 0.84, 0.83],
+        [2070, "lamborghini", 57.94, 118, 1, 39, 0.63, 0.65],
+        [3930, "lamborghini", 58.96, 216, 1, 0, 0.7, 0.61],
+        [6140, "lamborghini", 62.88, 501, 1, 96, 0.71, 0.64],
+        [8500, "lamborghini", 64.28, 620, 1, 31, 0.7, 0.74],
+        [-3280, "lamborghini", 53.35, 432, 1, -360, 0.4, 0.47],
+        [-6900, "lamborghini", 60.37, 490, 1, 199, 0.6, 0.51]
+      ],
+      "cut": ["lamborghini", 64.756, 0.24]
+    },
+    "porsche": {
+      "cylinders": 6,
+      "segments": [
+        [830, "porsche", 45.86, 224, 1, -114, 0.47, 0.45],
+        [1850, "porsche", 41.78, 165, 1, -79, 0.45, 0.69],
+        [3600, "porsche", 51.25, 181, 1, 85, 0.73, 0.68],
+        [5700, "porsche", 47.55, 276, 1, 45, 0.8, 0.67],
+        [7540, "porsche", 53.06, 323, 1, 54, 0.67, 0.68],
+        [-2890, "porsche", 41.49, 193, 1, -117, 0.68, 0.67],
+        [-6200, "porsche", 43.04, 288, 1, -127, 0.73, 0.54]
+      ],
+      "cut": ["porsche", 53.27, 0.254]
+    },
+    "mclaren": {
+      "cylinders": 8,
+      "segments": [
+        [1020, "mclaren", 10.86, 73, 4, 0, 0.74, 0.72],
+        [2080, "mclaren", 43.13, 153, 1, 0, 0.71, 0.77],
+        [4030, "mclarenExtra", 57.66, 266, 1, -55, 0.86, 0.61],
+        [6300, "mclarenExtra", 61.42, 460, 1, -55, 0.75, 0.63],
+        [8570, "mclarenExtra", 60.89, 474, 1, -6, 0.76, 0.71],
+        [-3350, "mclarenExtra", 57.97, 252, 1, -41, 0.74, 0.66],
+        [-7050, "mclarenExtra", 62.66, 398, 1, -53, 0.78, 0.7]
+      ],
+      "cut": ["mclaren", 12.04, 0.26]
+    },
+    "audi": {
+      "cylinders": 10,
+      "segments": [
+        [1310, "audi", 0.91, 194, 1, -4, 0.56, 0.63],
+        [2420, "audi", 1.158, 195, 1, 5, 0.51, 0.61],
+        [4160, "audi", 1.832, 542, 1, 28, 0.48, 0.58],
+        [6510, "audi", 3.396, 561, 1, -31, 0.7, 0.72],
+        [8800, "audi", 4.87, 539, 1, 91, 0.71, 0.59],
+        [-3630, "audi", 2.134, 464, 1, -300, 0.43, 0.48],
+        [-7330, "audi", 3.72, 526, 1, -97, 0.64, 0.65]
+      ],
+      "cut": ["audi", 5.194, 0.232]
+    },
+    "viper": {
+      "cylinders": 10,
+      "segments": [
+        [725, "viperExtra", 12.12, 59, 1.5, 0, 0.87, 0.82],
+        [1560, "viperExtra", 60.21, 116, 1.25, 2, 0.81, 0.62],
+        [3020, "viper", 47.32, 194, 1, 4, 1.08, 0.38],
+        [4660, "viper", 47.1, 194, 1, 2, 1.23, 0.32],
+        [6300, "viper", 47.67, 195, 1, 1, 1.41, 0.29],
+        [-2980, "viper", 46.75, 194, 1, 5, 0.72, 0.44],
+        [-5310, "viper", 47.32, 194, 1, 2, 1.41, 0.31]
+      ],
+      "cut": ["viper", 46.108, 0.238]
+    },
+    "nissan": {
+      "cylinders": 6,
+      "segments": [
+        [950, "nissan", 37.61, 94, 1, -12, 0.79, 0.72],
+        [1870, "nissan", 37.76, 94, 1, -5, 0.81, 0.65],
+        [3670, "nissan", 1.99, 181, 1, 39, 0.82, 0.58],
+        [5950, "nissan", 7.143, 262, 1, 33, 0.73, 0.74],
+        [8150, "nissan", 6.42, 232, 1, 39, 0.84, 0.66],
+        [-3450, "nissan", 8.87, 121, 1, -13, 0.83, 0.68],
+        [-7110, "nissan", 51.42, 374, 1, 76, 0.58, 0.67]
+      ],
+      "cut": ["nissan", 3.008, 0.244]
+    },
+    "formula": {
+      "cylinders": 10,
+      "segments": [
+        [3260, "formula", 6.262, 205, 3, -2, 0.78, 0.53],
+        [5220, "formula", 15.77, 667, 1, 143, 0.52, 0.45],
+        [9110, "formula", 16.58, 825, 1, 315, 0.72, 0.47],
+        [13600, "formula", 19.5, 1269, 0.5, -10, 0.7, 0.52],
+        [17600, "formula", 18.55, 1350, 0.5, -132, 0.66, 0.54],
+        [-8150, "formula", 16.251, 732, 1, 201, 0.59, 0.41],
+        [-15220, "formula", 20.78, 1210, 0.5, -20, 0.75, 0.5]
+      ],
+      "cut": ["formula", 21.54, 0.224]
+    }
+  }
+}

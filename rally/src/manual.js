@@ -1,9 +1,10 @@
 import { Race, DT, HISTORY, HZ } from './race.js';
 import { START, FINISH } from './plan.js';
 import { grid } from './vehicles.js';
+import { followRecording } from './rival.js';
 import { clamp } from './course.js';
 import { obstacles, road, wrap, LAP, DISTANCE } from './circuit.js';
-import { dynamics, motion, traction } from './tyres.js';
+import { dynamics, motion, traction, manualDrive } from './tyres.js';
 import { suspensionRig } from './suspension.js';
 import { fracture, clearPanels } from './panels.js';
 import {
@@ -74,22 +75,25 @@ function spawn(city, s, d, speed = 0) {
 
 function driver(input) {
   return {
-    st: Number(!!input.right) - Number(!!input.left),
-    thr: Number(!!input.gas),
+    st: input.steer ?? Number(!!input.right) - Number(!!input.left),
+    thr: Number(input.gas || 0),
     brk: Number(!!input.brake),
     hand: !!input.hand,
   };
 }
 
 export class ManualRace extends Race {
-  constructor(city, vehicle = city ? 1 : 0, profile = 'contact') {
+  constructor(city, vehicle = city ? 1 : 0, profile = 'contact', { manual = false, rivals = [] } = {}) {
     super(
       vehicle,
       Array.from({ length: 4 }, (_, i) => spawn(city, city ? i * 6.4 : START + i * 5.8, startLane(city, i))),
     );
     this.city = city;
     this.profile = profile;
+    this.manual = manual;
+    this.rivals = rivals;
     this.grid = city ? grid(vehicle) : [vehicle, 0, 0, 0];
+    for (let i = 0; i < rivals.length; i++) this.grid[i + 1] = rivals[i].vehicle;
     this.broken = new Set();
     this.lapTime = null;
     this.driftTime = 0;
@@ -208,6 +212,8 @@ export class ManualRace extends Race {
     if (lane === undefined) return;
     const fresh = spawn(city, c.s, lane, clamp(c.forward, 0, 10));
     Object.assign(c, fresh, {
+      shiftTime: 0,
+      overrev: 0,
       dist: c.dist,
       rollFL: c.rollFL,
       rollFR: c.rollFR,
@@ -254,7 +260,12 @@ export class ManualRace extends Race {
       if (this.times[i] !== null) continue;
       const c = this.cars[i];
       c.cooldown = Math.max(0, c.cooldown - DT);
+      if (i && this.rivals[i - 1]) {
+        followRecording(this, i, this.rivals[i - 1]);
+        continue;
+      }
       const command = i ? computer(this, i) : driver(input);
+      if (this.manual && !i) command.torque = manualDrive(c, input.shift);
       traction(
         bodies[i],
         c,
@@ -271,7 +282,7 @@ export class ManualRace extends Race {
       if (this.times[i] !== null) continue;
       const c = this.cars[i],
         before = c.s;
-      motion(bodies[i], c, this.grid[i]);
+      motion(bodies[i], c, this.grid[i], !i && this.manual);
       locate(c, this.city);
       if (this.rigs) this.rigs[i].step(c);
       if (this.city) this.obstacles(i);
@@ -290,7 +301,7 @@ export class ManualRace extends Race {
       if (!afterFinish && c.s >= end && before < end) {
         this.times[i] = crossing(end);
         bodies[i].setActive(false);
-      } else if (i) {
+      } else if (i && !this.rivals[i - 1]) {
         c.stalled = Math.cos(c.offAngle) < 0.06 || (this.frame > 2 * HZ && c.v < 4.2) ? c.stalled + DT : 0;
         if (c.stalled > 1.3) this.recover(i);
       }
@@ -310,7 +321,10 @@ export class ManualRace extends Race {
   }
   // Соперники доезжают для протокола независимо от съёмки после черты.
   fork() {
-    const sim = new ManualRace(this.city, this.vehicle, this.profile);
+    const sim = new ManualRace(this.city, this.vehicle, this.profile, {
+      manual: this.manual,
+      rivals: this.rivals,
+    });
     sim.cars.forEach((c, i) => Object.assign(c, this.cars[i]));
     Object.assign(sim, { times: [...this.times], frame: this.frame, broken: new Set(this.broken) });
     for (let i = 0; i < 4; i++) sim.sync(i);

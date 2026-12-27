@@ -624,3 +624,14 @@ dialog :is(button, a),
     }
   }
 }
+#results li > span {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#results li > time,
+#results li > small {
+  flex: none;
+  white-space: nowrap;
+}

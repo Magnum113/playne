@@ -1,11 +1,15 @@
-// У каждого мотора пять синтезированных зон оборотов. На стыке одновременно
-// слышны две записи с одной частотой вспышек, постоянно меняется их баланс.
-import bank from 'virtual:playne-engine-bank';
 import { motors, sampleRate, motorRPM, revFraction } from './motors.js';
 import { AudioListener, PositionalAudio } from 'three';
 import { clamp, sm } from './course.js';
 
+// Веб-версия загружает только машины на старте и те, которые слушают в гараже.
+// В автономном HTML Vite встраивает эти же фрагменты без сетевых запросов.
+const banks = import.meta.glob('../sound/recordings/*.json', { import: 'default' });
 const buffers = new Map();
+const expanded = Float32Array.from({ length: 256 }, (_, i) => {
+  const x = (i - 128) / 127;
+  return (Math.sign(x) * (128 ** Math.abs(x) - 1)) / 127;
+});
 let ctx, out, listener, noise, road, rumble, scrub, tyre, preview, crashBus;
 let lastLanding = 0;
 let active = null;
@@ -16,21 +20,30 @@ try {
 } catch {}
 export const audible = () => enabled;
 function decode(id) {
-  if (!buffers.has(id))
-    buffers.set(
-      id,
-      bank[id].map(([rpm, code]) => {
-        const bytes = atob(code);
-        const buffer = ctx.createBuffer(1, bytes.length, sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bytes.length; i++) {
-          const n = (bytes.charCodeAt(i) - 128) / 127;
-          data[i] = (Math.sign(n) * (128 ** Math.abs(n) - 1)) / 127;
-        }
-        return { rpm, buffer };
-      }),
-    );
+  if (!buffers.has(id)) {
+    const load = banks['../sound/recordings/' + motors[id].key + '.json'];
+    const pending = load()
+      .then((bank) =>
+        bank.map(([rpm, code]) => {
+          const bytes = atob(code);
+          const buffer = ctx.createBuffer(1, bytes.length, sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bytes.length; i++) data[i] = expanded[bytes.charCodeAt(i)];
+          return { rpm, buffer };
+        }),
+      )
+      .catch((error) => {
+        buffers.delete(id);
+        console.warn('Не загрузился звук мотора', motors[id].key, error);
+        return null;
+      });
+    buffers.set(id, pending);
+  }
   return buffers.get(id);
+}
+
+export function prepare(grid) {
+  if (enabled && ctx) for (const id of grid) decode(id);
 }
 
 function gain(to, level = 0) {
@@ -106,7 +119,7 @@ export function wake() {
 export function silence() {
   if (!ctx) return;
   set(out.gain, 0, ctx.currentTime, 0.009);
-  for (const voice of engines) voice.stop();
+  for (const voice of engines) voice?.stop();
   engines = [];
   active = null;
   stopPreview();
@@ -180,20 +193,49 @@ export function beep(start = false) {
   note(out, start ? 1040 : 570, start ? 1040 : 570, 0.158, start ? 0.54 : 0.22);
 }
 
-function voice(id, index) {
+function voice(id, index, recordings) {
   const spec = motors[id];
   const spatial = index > 0 ? positioned(4.5, 1.15) : null;
   const bus = gain(spatial?.input ?? out);
   const tone = filter(bus, 'lowpass', 2200, 0.65);
-  const loopGains = decode(id).map(({ rpm, buffer }, j) => {
+  // Положительные обороты — разгон, отрицательные — накат. Последний
+  // фрагмент содержит настоящий сброс выхлопа, его зацикливать нельзя.
+  const roll = recordings.findIndex(({ rpm }) => rpm < 0);
+  const cutSample = recordings.at(-1).buffer;
+  const loopGains = recordings.slice(0, -1).map(({ rpm, buffer }, j) => {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
     const g = gain(tone);
     source.connect(g);
     source.start(ctx.currentTime, buffer.duration * (((j + index * 3) * 0.233) % 1));
-    return { rpm, g, source };
+    return { rpm: Math.abs(rpm), g, source };
   });
+  function exhaust(rev, volume) {
+    const transient = ctx.createBufferSource();
+    transient.buffer = cutSample;
+    transient.playbackRate.value = 0.8 + 0.33 * rev;
+    const channel = gain(bus, volume);
+    transient.connect(channel);
+    transient.start();
+    transient.onended = () => {
+      transient.disconnect();
+      channel.disconnect();
+    };
+  }
+  function mix(first, end, rpm, level, t) {
+    let a = first;
+    while (a < end - 2 && loopGains[a + 1].rpm < rpm) a++;
+    const blend = clamp((rpm - loopGains[a].rpm) / (loopGains[a + 1].rpm - loopGains[a].rpm));
+    for (let n = first; n < end; n++) {
+      const { source, rpm: base, g } = loopGains[n];
+      const weight =
+        level *
+        (n === a ? Math.cos(blend * Math.PI * 0.5) : n === a + 1 ? Math.sin(blend * Math.PI * 0.5) : 0);
+      if (weight || g.gain.value > 0.001) set(source.playbackRate, clamp(rpm / base, 0.4, 2.4), t, 0.023);
+      if (weight || g.gain.value > 0.00001) set(g.gain, weight, t, 0.026);
+    }
+  }
   const turbo = spec.turbo > 0 ? ctx.createOscillator() : null;
   const spool = turbo ? gain(bus) : null;
   if (turbo) {
@@ -208,7 +250,7 @@ function voice(id, index) {
     transmission.connect(mesh);
     transmission.start();
   }
-  let lastGear = 0,
+  let lastGear = null,
     lastGas = 0,
     shift = -1,
     gasCut = -1;
@@ -230,44 +272,35 @@ function voice(id, index) {
     }
     const gas = waiting ? 0 : c.thr;
     const rev = revFraction(c.rpm);
-    if (c.g !== lastGear && !waiting) {
+    if (lastGear !== null && c.g !== lastGear && !waiting) {
       shift = t;
       if (gas > 0.12 && fade > 0.12) {
-        burst(bus, 'lowpass', 1270, 85, 1, 0.48, 0.125);
-        note(bus, 122, 42, 0.106, 0.12);
-        if (c.g > lastGear && spec.brightness > 0.6) burst(bus, 'bandpass', 2410, 540, 2, 0.22, 0.11, 0.08);
+        exhaust(rev, c.g > lastGear ? 0.86 : 0.5);
       }
     }
     if (lastGas > 0.64 && gas < 0.17 && rev > 0.43 && t - gasCut > 0.37) {
       gasCut = t;
       if (spec.turbo) burst(bus, 'bandpass', 3700, 1020, 2.4, spec.turbo * 0.48, 0.36);
-      if (rev > 0.66) burst(bus, 'lowpass', 1730, 136, 1.4, 0.33, 0.15, 0.087);
+      if (t - shift > 0.16 && fade > 0.12) exhaust(rev, 0.46 + 0.51 * rev);
     }
     lastGear = c.g;
     lastGas = gas;
     const load = gas * (0.22 + 0.78 * sm(t - shift, 0.035, 0.16));
     const rpm = motorRPM(spec, c.rpm) * doppler;
-    let left = 0;
-    while (left < loopGains.length - 2 && loopGains[left + 1].rpm < rpm) left++;
-    const blend = clamp((rpm - loopGains[left].rpm) / (loopGains[left + 1].rpm - loopGains[left].rpm));
-    for (let n = 0; n < loopGains.length; n++) {
-      const { source, rpm: base, g } = loopGains[n];
-      const f =
-        n === left ? Math.cos(blend * Math.PI * 0.5) : n === left + 1 ? Math.sin(blend * Math.PI * 0.5) : 0;
-      if (f || g.gain.value > 0.001) set(source.playbackRate, clamp(rpm / base, 0.42, 2.23), t, 0.027);
-      if (f || g.gain.value > 0.00001) set(g.gain, f, t, 0.024);
-    }
+    const coast = (1 - load) * sm(rev, 0.13, 0.43);
+    mix(0, roll, rpm, Math.sqrt(1 - coast), t);
+    mix(roll, loopGains.length, rpm, Math.sqrt(coast), t);
     const cutoff = 760 + (1950 + spec.brightness * 4550) * (0.23 + 0.77 * load) * (0.42 + 0.75 * rev);
     set(tone.frequency, cutoff, t, 0.043);
     if (turbo) {
       set(turbo.frequency, 1250 + rev * 2960, t, 0.136);
-      set(spool.gain, 0.012 * spec.turbo * load * sm(rev, 0.27, 0.87), t, 0.099);
+      set(spool.gain, 0.009 * spec.turbo * load * sm(rev, 0.27, 0.87), t, 0.099);
     }
     if (transmission) {
       set(transmission.frequency, Math.min(3900, rpm * (0.143 + 0.068 * spec.gears)), t, 0.024);
-      set(mesh.gain, 0.016 * spec.gears * sm(rev, 0.27, 0.87) * (0.31 + 0.69 * load), t, 0.038);
+      set(mesh.gain, 0.009 * spec.gears * sm(rev, 0.27, 0.87) * (0.31 + 0.69 * load), t, 0.038);
     }
-    const loud = (spatial ? 0.48 : 1) * (0.37 + 0.19 * rev + 0.39 * load);
+    const loud = (spatial ? 0.39 : 1) * (0.42 + 0.21 * rev + 0.42 * load);
     set(bus.gain, cut ? 0 : loud * fade, t, 0.022);
   }
   return {
@@ -322,12 +355,17 @@ export function rev(race, waiting) {
     silence();
     active = race;
     lastLanding = race.time;
-    engines = race.grid.map(voice);
+    const current = (engines = race.grid.map(() => null));
+    race.grid.forEach((id, i) => {
+      decode(id).then((sounds) => {
+        if (sounds && current === engines) current[i] = voice(id, i, sounds);
+      });
+    });
   }
   const fade = race.shot ? 1 - sm(race.shot.phase, 0.36, 0.99) : 1;
   set(out.gain, 0.72 * fade, t, 0.028);
   for (let i = 0; i < engines.length; i++)
-    engines[i].adjust(race.cars[i], me, waiting, race.times[i] !== null);
+    engines[i]?.adjust(race.cars[i], me, waiting, race.times[i] !== null);
   if (!race.city && !waiting) {
     for (const [at, i, force, landing] of race.hits) {
       if (!landing || i !== 0 || at <= lastLanding || race.time - at > 0.21) continue;
@@ -362,17 +400,20 @@ export function stopPreview() {
   const current = preview;
   preview = null;
   cancelAnimationFrame(current.frame);
-  current.motor.stop();
+  current.motor?.stop();
   current.done();
   set(out.gain, 0, ctx.currentTime, 0.01);
 }
-export function previewEngine(id, done, onRPM) {
+export async function previewEngine(id, done, onRPM) {
   stopPreview();
   if (!startAudio()) return done();
-  const motor = voice(id, 0);
+  const slot = (preview = { motor: null, done, frame: 0 });
+  const recordings = await decode(id);
+  if (slot !== preview) return;
+  if (!recordings) return stopPreview();
+  const motor = (slot.motor = voice(id, 0, recordings));
   const start = ctx.currentTime;
   const until = performance.now() + 6000;
-  const slot = (preview = { motor, done, frame: 0 });
   set(road.gain, 0, ctx.currentTime, 0.012);
   set(rumble.gain, 0, ctx.currentTime, 0.012);
   set(scrub.gain, 0, ctx.currentTime, 0.012);

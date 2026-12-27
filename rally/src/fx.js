@@ -44,6 +44,8 @@ class StreetAO extends GTAOPass {
       { samples: mobile ? 4 : 6, radius: 4.7, depthPhi: 0.86 },
     );
     this.setGBuffer(depth);
+    // Оба прохода читают готовую глубину сцены. Своя карта глубины им не нужна.
+    this.gtaoRenderTarget.depthBuffer = this.pdRenderTarget.depthBuffer = false;
     this.output = GTAOPass.OUTPUT.Off;
     this.needsSwap = false;
     const shader = this.gtaoMaterial;
@@ -67,8 +69,11 @@ export function chain(renderer, W, H, scene, camera, city) {
   sc.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
   const composer = new EffectComposer(renderer, T(W, H));
   const gtao = city ? new StreetAO(scene, camera, sc.depthTexture, mobile) : null;
-  const ao = T(hw, hh),
-    ao2 = T(hw, hh),
+  // Для мягкой окклюзии на снегу храним только освещённость и расстояние.
+  const channels =
+    mobile && renderer.extensions.has('EXT_color_buffer_float') ? { format: THREE.RGFormat } : {};
+  const ao = T(hw, hh, channels),
+    ao2 = T(hw, hh, channels),
     vo = T(hw, hh),
     vo2 = T(hw, hh),
     mx = composer.renderTarget1,

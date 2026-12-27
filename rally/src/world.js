@@ -872,6 +872,72 @@ export async function mountains(scene) {
   const o = new THREE.Mesh(g, m);
   o.position.set(120, 0, -300);
   o.rotation.y = -0.35;
+  if (matchMedia('(pointer:coarse)').matches) {
+    // Раскладываем исходные треугольники по плиткам. У полосы один буфер
+    // индексов, диапазон первого и последнего видимого блока меняется без загрузки.
+    const group = new THREE.Group();
+    group.position.copy(o.position);
+    group.rotation.copy(o.rotation);
+    const rows = [];
+    const size = 32;
+    for (let y = 0; y < segments; y += size) {
+      const blocks = [];
+      const end = Math.min(segments, y + size);
+      const indices = new Uint32Array(6 * segments * (end - y));
+      let offset = 0;
+      for (let x = 0; x < segments; x += size) {
+        const right = Math.min(segments, x + size);
+        const first = offset;
+        let low = -45,
+          high = -45;
+        for (let j = y; j <= end; j++) {
+          for (let i = x; i <= right; i++) {
+            const h = p.getY(j * (segments + 1) + i);
+            high = Math.max(high, h);
+            low = Math.min(low, h);
+          }
+          if (j === end) break;
+          const start = 6 * (j * segments + x);
+          const n = 6 * (right - x);
+          indices.set(g.index.array.subarray(start, start + n), offset);
+          offset += n;
+        }
+        // Вершинный шейдер опускает край до -45 м.
+        const cell = 12000 / segments;
+        const bounds = new THREE.Box3(
+          V(x * cell - 6000, low, y * cell - 6000),
+          V(right * cell - 6000, high, end * cell - 6000),
+        ).getBoundingSphere(new THREE.Sphere());
+        blocks.push({ bounds, first, last: offset });
+      }
+      const band = new THREE.BufferGeometry();
+      for (const k in g.attributes) band.setAttribute(k, g.attributes[k]);
+      band.setIndex(new THREE.BufferAttribute(indices, 1));
+      band.boundingSphere = g.boundingSphere;
+      const mesh = new THREE.Mesh(band, m);
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      rows.push({ blocks, mesh });
+    }
+    const sphere = new THREE.Sphere();
+    group.focus = (view) => {
+      group.updateMatrix();
+      for (const { blocks, mesh } of rows) {
+        let start = Infinity,
+          stop = 0;
+        for (const tile of blocks) {
+          sphere.copy(tile.bounds).applyMatrix4(group.matrix);
+          if (!view.includes(sphere)) continue;
+          start = Math.min(start, tile.first);
+          stop = tile.last;
+        }
+        mesh.visible = stop > start;
+        if (mesh.visible) mesh.geometry.setDrawRange(start, stop - start);
+      }
+    };
+    scene.add(group);
+    return group;
+  }
   scene.add(o);
   return o;
 }
@@ -888,7 +954,7 @@ export async function sky(scene, renderer, az) {
   const m = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       uniforms: { map: { value: map }, az: { value: az }, night: U.night, sunD: U.sunD, sunC: U.sunC },
       vertexShader:
         'varying vec3 d; void main() { d = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }',
@@ -896,7 +962,7 @@ export async function sky(scene, renderer, az) {
     }),
     o = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), m);
   o.frustumCulled = false;
-  o.renderOrder = -100;
+  o.renderOrder = 100;
   scene.add(o);
   pm.dispose();
   hdr.dispose();

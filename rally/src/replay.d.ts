@@ -12,12 +12,21 @@ export function legacy(version: number): number;
 export function validSetup(version: unknown, vehicle: unknown): boolean;
 export const HZ: number;
 export const MAX_TICKS: number;
+export const MAX_RECORDING: number;
+export function recordingTicks(recording: unknown): number;
 export function validRecording(recording: unknown): recording is string;
+export function raceLine(frames: Float32Array): Float32Array;
+export function rivalTrack(
+  data: Float32Array,
+  ms: number,
+  version: number,
+): (time: number) => Record<'x' | 'z' | 's' | 'd' | 'h' | 'v' | 'st' | 'skid' | 'buttons', number>;
 export function verifyRun(
   recording: string,
   yieldThread: () => Promise<void>,
   version?: number,
   vehicle?: number,
+  rivals?: { vehicle: number; ms: number; at: ReturnType<typeof rivalTrack> }[],
 ): Promise<{
   ms: number;
   place: number;
