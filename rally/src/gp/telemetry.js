@@ -1,7 +1,7 @@
 import { $, svg, tyreTag, mapInfo } from './pickers.js';
 import { clamp, clock, compounds, mod, sample } from './spec.js';
 import { lowGrip, straightZones, wingInfo } from './zones.js';
-import { mustChange, pitDistance, serviceStage, PIT_LIMIT } from './pit.js';
+import { mustChange, pitDistance, pitGuide, serviceStage, PIT_LIMIT } from './pit.js';
 import { motorRPM, motors } from '../motors.js';
 
 const decimal = (n, digits = 1) => n.toFixed(digits).replace('.', ',');
@@ -325,11 +325,8 @@ function pitDisplay(r) {
       previous = c.request;
       if (c.request) showUntil = r.time + 2.7;
     }
-    const show =
-      !pit &&
-      !waiting &&
-      Number.isFinite(distance) &&
-      (distance < (needed || c.request ? 640 : 350) || (c.request && showUntil > r.time));
+    const guide = waiting ? null : pitGuide(r, distance, needed, showUntil);
+    const show = guide !== null;
     const mode = pit?.phase ?? (show ? 'approach' : '');
     attr(hud, 'data-pit', mode);
     if (service.hidden === !!pit) service.hidden = !pit;
@@ -352,7 +349,7 @@ function pitDisplay(r) {
                 : 'Выбрать шины',
       );
       set('entryDistance', Math.ceil(distance) + ' м');
-      approach.style.setProperty('--until', clamp(1 - distance / (needed || call ? 640 : 350)).toFixed(3));
+      approach.style.setProperty('--until', guide.toFixed(3));
     }
     if (!pit) return;
     const stop = pit.phase === 'stop',

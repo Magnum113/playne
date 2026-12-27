@@ -23,6 +23,14 @@ export function mustChange(r, distance = pitDistance(r)) {
     r.me.s + distance + r.track.pitIn > r.total - 1.5 * r.track.length
   );
 }
+// A fresh booking briefly confirms the side and distance even on the opposite
+// side of the circuit. Zero progress is visible, null means hide the card.
+export function pitGuide(r, distance, needed, showUntil) {
+  if (!Number.isFinite(distance)) return null;
+  const range = r.me.request || needed ? 640 : 350;
+  if (distance >= range && (!r.me.request || r.time >= showUntil)) return null;
+  return clamp(1 - distance / range);
+}
 export function pitPath(t, s, pit) {
   const pos = lane(t, s);
   const entry = ease(s, pit.start, pit.line - 150);

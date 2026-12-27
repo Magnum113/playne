@@ -6,7 +6,15 @@ import { Prix } from '../src/gp/race.js';
 import { drive, drivetrain } from '../src/gp/power.js';
 import { circuits, sample, HZ } from '../src/gp/spec.js';
 import { wingInfo, wings, zoneAt, straightZones } from '../src/gp/zones.js';
-import { mustChange, pitDistance, pitMotion, serviceStage, WHEEL_OFF, WHEEL_ON } from '../src/gp/pit.js';
+import {
+  mustChange,
+  pitDistance,
+  pitGuide,
+  pitMotion,
+  serviceStage,
+  WHEEL_OFF,
+  WHEEL_ON,
+} from '../src/gp/pit.js';
 import { tape, inspectRecording, recordedCar, STRIDE } from '../src/gp/replay.js';
 
 test('Пробел останавливает машину при зажатом газе, S сохраняет задний ход', () => {
@@ -192,6 +200,25 @@ test('После пропуска въезда подсказка считает
   r.request('H');
   assert.equal(c.request, null);
   assert.equal(pitDistance(new Prix({ track: 'monza', laps: 1 })), Infinity);
+});
+
+test('Отмена вызова убирает дальнюю подсказку и сохраняет указатель у въезда', () => {
+  const r = new Prix({ track: 'monza', laps: 3 });
+  const guide = (distance, needed = false) => pitGuide(r, distance, needed, 2.7);
+  assert.equal(guide(4500), null);
+  r.request('H');
+  assert.equal(guide(4500), 0);
+  assert.equal(guide(320), 0.5);
+  r.request(null);
+  assert.equal(guide(4500), null);
+  assert.equal(guide(500), null);
+  assert.equal(guide(500, true), 1 - 500 / 640);
+  assert.equal(guide(175), 0.5);
+  r.request('S');
+  assert.equal(guide(Infinity), null);
+  r.time = 3;
+  assert.equal(guide(4500), null);
+  assert.equal(guide(320), 0.5);
 });
 
 test('Штраф, снятие колёс, установка, ремонт и выпуск идут в заданной последовательности', () => {
