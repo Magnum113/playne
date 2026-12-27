@@ -1,35 +1,7 @@
 import type { Pool, PoolClient } from "pg";
-import type { GridHomeStats } from "../src/retentionData";
+import type { HomeFunnelStats } from "../src/retentionData";
 
 type DB = Pick<PoolClient, "query">;
-
-// The keepalive click and the new page's /me may arrive in either order.
-// Neither a duplicate nor a new account can take over an existing visit.
-export async function gridVisit(
-  db: DB,
-  id: string,
-  viewport: string,
-  browser: string,
-  user: string | undefined,
-  opened: boolean,
-) {
-  try {
-    await db.query(
-      `INSERT INTO playne_grid_home(visit_id,browser_hash,owner_id,viewport,opened_at)
-       VALUES($1,$2,$3,$4,CASE WHEN $5 THEN now() END)
-       ON CONFLICT(visit_id) DO UPDATE SET
-         opened_at=coalesce(playne_grid_home.opened_at,excluded.opened_at),
-         owner_id=coalesce(playne_grid_home.owner_id,excluded.owner_id)
-       WHERE playne_grid_home.browser_hash=excluded.browser_hash
-         AND (playne_grid_home.owner_id IS NULL OR playne_grid_home.owner_id=excluded.owner_id)
-         AND excluded.opened_at IS NOT NULL
-         AND playne_grid_home.clicked_at>=now()-interval '30 minutes'`,
-      [id, browser, user ?? null, viewport, opened],
-    );
-  } catch {
-    console.error("Playne grid visit metrics unavailable");
-  }
-}
 
 // The game is already locked by /ready. Attribute exactly one newly issued
 // board, never an old guest trial, a comparison or a replay. Retrying /ready
@@ -67,8 +39,8 @@ export async function gridOrigin(c: PoolClient, run: string, visit: string | nul
 
 export async function gridHomeStats(
   db: Pool, admin: string, days: number, channel: string, viewport: string,
-): Promise<GridHomeStats> {
-  const { rows } = await db.query<GridHomeStats>(
+): Promise<HomeFunnelStats> {
+  const { rows } = await db.query<HomeFunnelStats>(
     `WITH visits AS (
       SELECT h.browser_hash,coalesce(h.owner_id,g.owner_id)::text AS account,
         h.opened_at,h.started_at,g.completed_at

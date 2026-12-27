@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { gridHomeStats } from "./grid-home";
+import { raceHomeStats } from "./race-home";
 import type { SearchRow, InviteRow, ShadeRow } from "../src/retentionData";
 
 // Owner-only aggregates. Each source link contributes at most one to each
@@ -118,6 +119,9 @@ export async function discoveryReport(
   const inviteBaseline = days > 7 && channel === "all" && viewport === "all"
     ? { links: 293, finished: 25, from: "2026-11-29", to: "2026-12-19" }
     : null;
-  const gridHome = await gridHomeStats(pool, admin, days, channel, viewport);
-  return { invites, inviteBaseline, search, shade, gridHome };
+  const [gridHome, raceHome] = await Promise.all([
+    gridHomeStats(pool, admin, days, channel, viewport),
+    raceHomeStats(pool, admin, days, channel, viewport),
+  ]);
+  return { invites, inviteBaseline, search, shade, gridHome, raceHome };
 }

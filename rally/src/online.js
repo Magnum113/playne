@@ -25,6 +25,10 @@ const [entryHeaders] = Object.values(
     eager: true,
   }),
 );
+const [raceHome] = Object.values(
+  import.meta.glob('../../src/raceHome.ts', { import: 'raceHome', eager: true }),
+);
+const home = enabled ? raceHome?.(city) : null;
 const clock = (ms) => timeText(ms / 1000);
 const version = city ? CITY_CONTACT : SNOW_CONTACT;
 const ranking = 'leaderboard?version=' + version;
@@ -48,9 +52,9 @@ function node(tag, value) {
   return item;
 }
 
-async function request(path, data) {
+async function request(path, data, visitHeaders) {
   const res = await fetch('/api/race/' + path, {
-    ...(path === ranking && entryHeaders ? { headers: entryHeaders() } : {}),
+    ...(path === ranking ? { headers: { ...entryHeaders?.(), ...visitHeaders } } : {}),
     credentials: 'same-origin',
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),
@@ -92,7 +96,7 @@ async function getGhost(id, challenge = false) {
 }
 
 export function createOnline(menu) {
-  if (!enabled) return { start: () => ({}), finish() {}, ready() {}, record() {} };
+  if (!enabled) return { start: () => ({}), green() {}, finish() {}, ready() {}, record() {} };
   const share = challenges(request);
   const challenge = $('challenge');
   const profile = $('profile'),
@@ -145,7 +149,7 @@ export function createOnline(menu) {
     if (best !== undefined) setAccountRecord(nickname, best?.ms);
   }
   accountView(null);
-  const initial = request(ranking)
+  const initial = request(ranking, undefined, home?.headers)
     .then((data) => {
       accountView(data.nickname, data.best);
       return data;
@@ -344,11 +348,12 @@ export function createOnline(menu) {
   function visitTab() {
     if (!['#history', '#leaders'].includes(location.hash)) return false;
     const personal = location.hash === '#history';
-    history.replaceState(null, '', location.pathname + modePath());
+    history.replaceState(history.state, '', location.pathname + modePath());
     open(personal);
     return true;
   }
   async function ready() {
+    home?.ready(initial);
     const data = await initial;
     const claim = route.searchParams.get('claim');
     const auth = route.searchParams.get('auth');
@@ -365,7 +370,7 @@ export function createOnline(menu) {
     window.addEventListener('hashchange', visitTab);
     if (visitTab() || !auth) return;
     history.replaceState(
-      null,
+      history.state,
       '',
       route.pathname + modePath(selected?.challenge ? '?challenge=' + selected.id : ''),
     );
@@ -384,25 +389,28 @@ export function createOnline(menu) {
   async function start(vehicle, manual) {
     challenge.hidden = true;
     challenge.onclick = null;
-    const run = { log: recorder(manual), attempt: null };
+    const run = { log: recorder(manual), attempt: null, home: selected?.challenge ? null : home?.attempt() };
     lastRun = run;
     const ghost = selected;
     try {
       // Первый запрос устанавливает гостевую cookie, используем её же на старте.
       await initial;
       const selection = !ghost ? {} : ghost.challenge ? { invite: ghost.id } : { ghost: ghost.id };
-      const attempt = await request('start', { vehicle, grid: true, ...selection });
+      const attempt = await request('start', { vehicle, grid: true, ...selection, homeVisit: run.home?.id });
       if (!Array.isArray(attempt.rivals) || attempt.rivals.length > 3) throw Error('Некорректный старт');
       const rivals = attempt.rivals.map(({ vehicle, ms, nickname, line }) => {
         if (!validSetup(version, vehicle)) throw Error('Машина недоступна');
         return { vehicle, ms, nickname, at: rivalTrack(unpack(line), ms, version) };
       });
-      run.attempt = { id: attempt.id };
+      run.attempt = { id: attempt.id, home: attempt.home };
       return { rivals, ghost };
     } catch (error) {
       run.attempt = { error };
       return { ghost };
     }
+  }
+  function green() {
+    lastRun.home?.start(lastRun.attempt);
   }
   function record(input, recover) {
     lastRun.log.add(input, recover);
@@ -410,6 +418,8 @@ export function createOnline(menu) {
 
   async function finish(race) {
     const run = lastRun;
+    // The player can finish even if the replay exceeds the leaderboard's time limit.
+    run.home?.finish(run.attempt);
     const status = $('saveStatus');
     status.textContent = 'Проверяем заезд…';
     if (run.log.ticks > MAX_TICKS) {
@@ -454,5 +464,5 @@ export function createOnline(menu) {
       status.replaceChildren(node('span', 'Заезд не сохранён. '), retry);
     }
   }
-  return { start, record, finish, ready, prepare };
+  return { start, green, record, finish, ready, prepare };
 }

@@ -42,6 +42,14 @@ export const CIRCLE_GOALS = {
   retry: "circle_retry",
 } as const;
 
+export const RACE_HOME_GOALS = {
+  click: "race_home_click",
+  open: "race_home_open",
+  ready: "race_home_ready",
+  start: "race_home_start",
+  finish: "race_home_finish",
+} as const;
+
 export const GRID_HOME_GOALS = {
   click: "ottenok_grid_home_click",
   open: "ottenok_grid_home_open",
@@ -206,6 +214,7 @@ export type MetrikaGoal =
   | Values<typeof CIRCLE_GOALS>
   | Values<typeof SHADE_GOALS>
   | Values<typeof GRID_HOME_GOALS>
+  | Values<typeof RACE_HOME_GOALS>
   | Values<typeof GEO_GOALS>
   | Values<typeof ACCOUNT_GOALS>
   | Values<typeof EMAIL_GOALS>
@@ -245,7 +254,7 @@ export function isLocalAnalyticsHost() {
   );
 }
 
-export function initMetrika() {
+export function initMetrika(mode: "site" | "race" = "site") {
   if (
     typeof window === "undefined" ||
     typeof document === "undefined" ||
@@ -268,15 +277,17 @@ export function initMetrika() {
     document.scripts[0]?.parentNode?.insertBefore(script, document.scripts[0]);
   }
 
+  // Do not record the 3D canvas, account links or replay identifiers.
+  const interactive = mode === "site" && !new URLSearchParams(window.location.search).has("challenge");
   window.ym(METRIKA_COUNTER_ID, "init", {
     ssr: true,
-    webvisor: !new URLSearchParams(window.location.search).has("challenge"),
-    clickmap: true,
+    webvisor: interactive,
+    clickmap: mode === "site",
     ecommerce: "dataLayer",
     referrer: analyticsUrl(document.referrer),
     url: analyticsUrl(window.location.href),
     accurateTrackBounce: true,
-    trackLinks: !new URLSearchParams(window.location.search).has("challenge"),
+    trackLinks: interactive,
   });
 }
 

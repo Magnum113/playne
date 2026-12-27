@@ -274,6 +274,7 @@ function frame(now) {
         dt = -countdown;
         countdown = 0;
         transition('racing');
+        online.green();
         audio.beep(true);
       } else if (Math.ceil(countdown) !== old) audio.beep();
     }

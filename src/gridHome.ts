@@ -1,48 +1,12 @@
-import type { MouseEvent } from "react";
-import { GRID_HOME_GOALS, reachGoal, reachGoalOnce } from "./analytics";
+import { GRID_HOME_GOALS, reachGoalOnce } from "./analytics";
+import { HOME_UUID as UUID, homeViewport as screenSize, validVisit as valid, type HomeVisit as Visit } from "./homeCard";
+export { clickGridCard } from "./homeCard";
 
 const LOGIN = "playne:grid-home-login";
 const MARK = "#grid-home-";
-const MAX_AGE = 30 * 60 * 1000;
-const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-type Visit = { id: string; at: number; viewport: "compact" | "wide" };
 let current: Visit | undefined;
 let fresh = false;
-
-function valid(v?: Visit): v is Visit {
-  return !!v && UUID.test(v.id) && ["compact", "wide"].includes(v.viewport) &&
-    Number.isFinite(v.at) && v.at <= Date.now() && Date.now() - v.at < MAX_AGE;
-}
-
-const screenSize = () => window.innerWidth <= 760 ? "compact" : "wide";
 const details = (viewport: string) => ({ mode: "grid", source: "home_card", viewport });
-
-// Keep the canonical href for bookmarks and crawlers. A transient fragment
-// travels with the actual activation, including opening a new tab. It contains
-// only a random per-click nonce, removed before the page initializes Metrika.
-export function clickGridCard(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.defaultPrevented || (event.type === "auxclick" ? event.button !== 1 : event.button !== 0)) return;
-  const viewport = screenSize();
-  reachGoal(GRID_HOME_GOALS.click, details(viewport));
-  try {
-    const link = event.currentTarget;
-    const original = link.getAttribute("href") ?? link.href;
-    const id = crypto.randomUUID();
-    link.hash = MARK + id;
-    window.setTimeout(() => {
-      if (link.hash === MARK + id) link.setAttribute("href", original);
-    }, 0);
-    // Never hold the navigation for analytics. A successful landing can also
-    // register the click if the browser drops or delays this request.
-    void fetch("/api/retention/grid-home", {
-      method: "POST",
-      credentials: "same-origin",
-      keepalive: true,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, viewport }),
-    }).catch(() => {});
-  } catch { /* The original link still works without analytics. */ }
-}
 
 function remember(visit?: Visit) {
   current = visit;

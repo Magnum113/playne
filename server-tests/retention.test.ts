@@ -97,7 +97,7 @@ const db = process.env.TEST_DATABASE_URL;
   });
   beforeEach(async () => {
     await pool.query(
-      "DELETE FROM playne_grid_home;DELETE FROM playne_games;DELETE FROM playne_entries;DELETE FROM playne_race_runs;UPDATE playne_route_plan SET started_at=now()-interval '30 days',closed_at=NULL,final_report=NULL;",
+      "DELETE FROM playne_race_home;DELETE FROM playne_grid_home;DELETE FROM playne_games;DELETE FROM playne_entries;DELETE FROM playne_race_runs;UPDATE playne_route_plan SET started_at=now()-interval '30 days',closed_at=NULL,final_report=NULL;",
     );
   });
   afterAll(async () => {
@@ -118,6 +118,122 @@ const db = process.env.TEST_DATABASE_URL;
     expect(run.statusCode, run.body).toBe(200);
     return "/api/games/" + run.json().id;
   };
+
+  const raceClick = (cookie: string, id: string, viewport = "compact") =>
+    gridPost(cookie, "/api/retention/race-home", { id, viewport });
+  const raceOpen = (cookie: string, id: string, viewport = "compact") =>
+    app.inject({
+      url: "/api/race/leaderboard?version=8",
+      headers: { cookie, "x-playne-race-home": id + "." + viewport },
+    });
+  const raceAttempt = async (cookie: string, id?: string, version = 8, claimed = true) => {
+    const res = await gridPost(cookie, "/api/race/start", {
+      homeVisit: id, version, grid: true, vehicle: version === 7 ? 5 : 1,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(!!res.json().home).toBe(claimed);
+    return res.json().id as string;
+  };
+  const progress = (cookie: string, id: string, step: string, run?: string) =>
+    gridPost(cookie, "/api/retention/race-progress", { id, step, run });
+  const makeOlder = (id: string) =>
+    pool.query("UPDATE playne_race_runs SET started_at=now()-interval '6 minutes' WHERE id=$1", [id]);
+
+  it("counts unique race card visitors, a loaded menu, a green light and a finish independently", async () => {
+    const ids = Array.from({ length: 5 }, () => randomUUID());
+    const cookies = ["j", "k", "l", "m", "n"].map(guest);
+    for (const [i, cookie] of cookies.entries()) {
+      const viewport = i < 2 ? "compact" : "wide";
+      await get("/api/me", cookie, (i < 2 ? "direct" : "search") + ".home." + viewport);
+      // A landing can arrive before a keepalive, or without it.
+      if (i) expect((await raceOpen(cookie, ids[i], viewport)).statusCode).toBe(200);
+      if (i < 4) expect((await raceClick(cookie, ids[i], viewport)).statusCode).toBe(204);
+      if (i >= 2) await progress(cookie, ids[i], "ready");
+    }
+    const reserved = await raceAttempt(cookies[2], ids[2]);
+    // Exiting during the countdown does not count as a start.
+    expect((await read()).raceHome).toMatchObject({ clicks: 5, opens: 4, ready: 3, starts: 0 });
+    const city = await raceAttempt(cookies[3], ids[3]);
+    const snow = await raceAttempt(cookies[4], ids[4], 7);
+    await progress(cookies[3], ids[3], "start", city);
+    await progress(cookies[3], ids[3], "start", city);
+    await progress(cookies[4], ids[4], "start", snow);
+    await makeOlder(snow);
+    await progress(cookies[4], ids[4], "finish", snow);
+    await progress(cookies[4], ids[4], "finish", snow);
+    const expected = {
+      clicks: 5, opens: 4, ready: 3, starts: 2, finishes: 1, verified: 0,
+      cityStarts: 1, cityFinishes: 0, snowStarts: 1, snowFinishes: 1,
+    };
+    expect((await read()).raceHome).toEqual(expected);
+    expect((await read("?channel=search&viewport=wide")).raceHome).toMatchObject({ clicks: 3, starts: 2, finishes: 1 });
+    expect((await read("?viewport=compact")).raceHome).toMatchObject({ clicks: 2, opens: 1, starts: 0 });
+    // Physical crossing counts even if a replay was too long for ranking.
+    expect((await pool.query("SELECT completed_at FROM playne_race_runs WHERE id=$1", [snow])).rows[0].completed_at).toBeNull();
+    await pool.query("DELETE FROM playne_race_runs WHERE id=ANY($1::uuid[])", [[city, snow, reserved]]);
+    expect((await read()).raceHome).toEqual(expected);
+    await pool.query("UPDATE playne_race_home SET clicked_at=now()-interval '10 days'");
+    expect((await read("?days=7")).raceHome.clicks).toBe(0);
+    expect((await read("?days=28")).raceHome).toEqual(expected);
+    await pool.query("UPDATE playne_race_home SET clicked_at=now()-interval '181 days'");
+    await maintainRetention(pool, owner);
+    expect((await pool.query("SELECT * FROM playne_race_home_runs")).rowCount).toBe(0);
+  });
+
+  it("merges restarts, track changes, account devices and a server-confirmed replay after dropped events", async () => {
+    const cookie = guest("r"), id = randomUUID();
+    await raceOpen(cookie, id);
+    const aborted = await raceAttempt(cookie, id);
+    await progress(cookie, id, "start", aborted);
+    const signed = cookie + "; " + auth("b");
+    await raceOpen(signed, id);
+    const retry = await raceAttempt(signed, id);
+    await makeOlder(retry);
+    await progress(signed, id, "finish", retry);
+    const other = guest("z") + "; " + auth("b");
+    const id2 = randomUUID();
+    await raceOpen(other, id2);
+    // This signed run uses the solo recording fixture, without leaderboard rivals.
+    const solo = await gridPost(other, "/api/race/start", { version: 7, vehicle: 5, homeVisit: id2 });
+    expect(solo.json().home).toBe(true);
+    const snow = solo.json().id;
+    await makeOlder(snow);
+    const record = readFileSync("rally/test/input/snow-v5.txt", "utf8").replace(/\s/g, "");
+    const res = await gridPost(other, "/api/race/" + snow + "/finish", { version: 7, recording: record });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await read()).raceHome).toEqual({
+      clicks: 1, opens: 1, ready: 1, starts: 1, finishes: 1, verified: 1,
+      cityStarts: 1, cityFinishes: 1, snowStarts: 1, snowFinishes: 1,
+    });
+  });
+
+  it("rejects foreign, missing, expired and malformed attribution, ignores the owner and unrelated runs", async () => {
+    const a = guest("c"), b = guest("d"), id = randomUUID(), id2 = randomUUID();
+    const own = guest("f") + "; " + auth("a");
+    await raceClick(own, randomUUID());
+    await raceOpen(own, randomUUID());
+    await raceOpen(a, id);
+    await raceOpen(b, id);
+    await raceAttempt(b, id, 8, false);
+    await raceAttempt(a, undefined, 7, false);
+    await raceAttempt(a, "not-valid", 7, false);
+    const run = await raceAttempt(a, id);
+    await makeOlder(run);
+    await progress(b, id, "start", run);
+    await progress(b, id, "finish", run);
+    await progress(a, id2, "finish", run);
+    const otherCookie = a + "; " + auth("b");
+    await progress(otherCookie, id, "start", run);
+    expect((await progress(a, id, "finish")).statusCode).toBe(400);
+    expect((await progress(a, id, "verified", run)).statusCode).toBe(400);
+    expect((await raceClick(a, "bad")).statusCode).toBe(400);
+    await pool.query("UPDATE playne_race_home SET clicked_at=now()-interval '31 min',opened_at=now()-interval '31 min'");
+    await raceOpen(a, id);
+    await raceAttempt(a, id, 7, false);
+    expect((await read()).raceHome).toMatchObject({ clicks: 1, opens: 1, ready: 1, starts: 0, finishes: 0 });
+    expect((await get(report, guest("e"))).statusCode).toBe(401);
+    expect((await get(report, auth("b"))).statusCode).toBe(403);
+  });
 
   it("counts unique card users, first fields and five accepted answers in that same game", async () => {
     const ids = Array.from({ length: 4 }, () => randomUUID());

@@ -54,14 +54,23 @@ export type ShadeRow = {
   mode: string; starts: number; finishes: number; scores: number | null;
   stages: { answers: number; hits: number; expired: number }[];
 };
-export type GridHomeStats = {
+export type HomeFunnelStats = {
   clicks: number;
   opens: number;
   starts: number;
   finishes: number;
 };
+export type RaceHomeStats = HomeFunnelStats & {
+  ready: number;
+  verified: number;
+  cityStarts: number;
+  cityFinishes: number;
+  snowStarts: number;
+  snowFinishes: number;
+};
 export type RetentionData = {
-  gridHome: GridHomeStats;
+  raceHome: RaceHomeStats;
+  gridHome: HomeFunnelStats;
   search: SearchRow[];
   invites: InviteRow[];
   inviteBaseline: { links: number; finished: number; from: string; to: string } | null;

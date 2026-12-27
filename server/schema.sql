@@ -331,6 +331,30 @@ CREATE TABLE IF NOT EXISTS playne_grid_home (
  CHECK(run_id IS NULL OR started_at IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS playne_grid_home_clicked ON playne_grid_home(clicked_at);
+-- A visit may have restarts or change course. Guest replays expire after
+-- 24 hours, so keep small milestone records independent of the replay data.
+CREATE TABLE IF NOT EXISTS playne_race_home (
+ visit_id uuid PRIMARY KEY,
+ browser_hash char(64) NOT NULL,
+ owner_id uuid REFERENCES playne_users(id) ON DELETE CASCADE,
+ viewport text NOT NULL CHECK(viewport IN ('compact','wide')),
+ clicked_at timestamptz NOT NULL DEFAULT now(),
+ opened_at timestamptz,
+ ready_at timestamptz,
+ CHECK(ready_at IS NULL OR opened_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS playne_race_home_clicked ON playne_race_home(clicked_at);
+CREATE TABLE IF NOT EXISTS playne_race_home_runs (
+ run_id uuid PRIMARY KEY,
+ visit_id uuid NOT NULL REFERENCES playne_race_home(visit_id) ON DELETE CASCADE,
+ track text NOT NULL CHECK(track IN ('city','snow')),
+ started_at timestamptz,
+ finished_at timestamptz,
+ verified_at timestamptz,
+ CHECK(finished_at IS NULL OR started_at IS NOT NULL),
+ CHECK(verified_at IS NULL OR finished_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS playne_race_home_visit ON playne_race_home_runs(visit_id);
 -- The second confirmed result is the unit of allocation, not an impression.
 CREATE TABLE IF NOT EXISTS playne_route_plan (
  name text PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT now(),

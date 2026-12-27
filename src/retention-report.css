@@ -1,13 +1,17 @@
 .retention-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   border-radius: var(--radius-control);
   background: var(--bg);
   padding: 4px;
   margin-block: 18px;
   gap: 4px;
 }
+.retention-tabs button:nth-last-child(-n + 3) {
+  grid-column: span 4;
+}
 .retention-tabs button {
+  grid-column: span 3;
   background: transparent;
   border: none;
   color: var(--muted);
@@ -134,10 +138,20 @@
   font-size: clamp(22px, 5vw, 28px);
   color: var(--mint);
 }
-.retention-grid-home th:nth-child(2) {
+.retention-grid-home h4 {
+  margin: 20px 0 4px;
+  font-size: 15px;
+}
+.retention-race-tracks thead th:not(:first-child) {
+  white-space: nowrap;
+}
+.retention-report .retention-race-tracks :is(th, td):not(:first-child) {
+  padding-left: 9px;
+}
+.retention-grid-home table[aria-labelledby] th:nth-child(2) {
   width: 18%;
 }
-.retention-grid-home thead th:last-child {
+.retention-grid-home table[aria-labelledby] thead th:last-child {
   width: 22%;
   white-space: nowrap;
   padding-left: 8px;
@@ -169,6 +183,13 @@
   }
   .retention-report .geo-report-filters label:nth-child(3) {
     grid-column: 1/-1;
+  }
+  .retention-tabs button,
+  .retention-tabs button:nth-last-child(-n + 3) {
+    grid-column: span 6;
+  }
+  .retention-tabs button:nth-child(n + 3):nth-child(-n + 5) {
+    grid-column: span 4;
   }
   .retention-tabs button {
     font-size: 12px;

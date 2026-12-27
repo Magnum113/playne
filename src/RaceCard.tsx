@@ -1,13 +1,16 @@
 import CategoryGlyph from "./CategoryGlyph";
+import { clickRaceCard } from "./homeCard";
 import "./race-card.css";
 
 // A frame and a short pass recorded with the game's own race and renderer.
 // The home page never initializes the Three.js scene or starts an attempt.
-export default function RaceCard({ heading: Heading = "h2" }: { heading?: "h2" | "h3" }) {
+export default function RaceCard({ heading: Heading = "h2", home = false }: { heading?: "h2" | "h3"; home?: boolean }) {
   return (
     <a
       className="game-card game-card-live race-card"
       href="/race/"
+      onClick={home ? clickRaceCard : undefined}
+      onAuxClick={home ? clickRaceCard : undefined}
       aria-label="Играть в «Гонки» — новинка"
       data-preview-on-view=""
     >

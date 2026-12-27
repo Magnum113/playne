@@ -13,7 +13,9 @@ import {
   SHADE_SCORE_VERSION,
 } from "../src/colorfle";
 import { shadeGridCells } from "./shade-grid";
-import { gridVisit, gridOrigin } from "./grid-home";
+import { gridOrigin } from "./grid-home";
+import { homeVisit } from "./home-card";
+import { raceProgress } from "./race-home";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import { registerLoginReport, loginEvents } from "./login-diagnostics";
@@ -335,18 +337,35 @@ export async function buildApp(
       } : null,
     };
   });
-  app.post("/api/retention/grid-home", {
-    bodyLimit: 160, config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
+  for (const card of ["grid", "race"] as const) {
+    app.post("/api/retention/" + card + "-home", {
+      bodyLimit: 160, config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
+    }, async (req, reply) => {
+      const { id, viewport } = (req.body ?? {}) as Record<string, unknown>;
+      if (!uuid(id) || (viewport !== "compact" && viewport !== "wide"))
+        return reply.code(400).send({ error: "Проверь данные перехода" });
+      // Never set a second guest cookie while navigating before the first /me.
+      const guest = req.cookies.playne_guest;
+      if (guest && /^[\w-]{43}$/.test(guest)) {
+        const signed = await user(req);
+        if (!signed || signed.id !== emailConfig.adminId)
+          await homeVisit(pool, card, id, viewport, hash(guest), signed?.id, false);
+      }
+      return reply.code(204).send();
+    });
+  }
+  app.post("/api/retention/race-progress", {
+    bodyLimit: 160, config: { rateLimit: { max: 100, timeWindow: "1 minute" } },
   }, async (req, reply) => {
-    const { id, viewport } = (req.body ?? {}) as Record<string, unknown>;
-    if (!uuid(id) || (viewport !== "compact" && viewport !== "wide"))
-      return reply.code(400).send({ error: "Проверь данные перехода" });
-    // Never set a second guest cookie while navigating before the first /me.
+    const { id, step, run } = (req.body ?? {}) as Record<string, unknown>;
+    if (!uuid(id) || (step !== "ready" && step !== "start" && step !== "finish") ||
+        (step === "ready" ? run !== undefined : !uuid(run)))
+      return reply.code(400).send({ error: "Проверь данные заезда" });
     const guest = req.cookies.playne_guest;
     if (guest && /^[\w-]{43}$/.test(guest)) {
       const signed = await user(req);
       if (!signed || signed.id !== emailConfig.adminId)
-        await gridVisit(pool, id, viewport, hash(guest), signed?.id, false);
+        await raceProgress(pool, id, hash(guest), signed?.id, step, uuid(run) ? run : undefined);
     }
     return reply.code(204).send();
   });
@@ -359,7 +378,7 @@ export async function buildApp(
       const [visit, screen, extra] = gridHeader.split(".");
       if (uuid(visit) && extra === undefined &&
           (screen === "compact" || screen === "wide"))
-        await gridVisit(pool, visit, screen, b, signed?.id, true);
+        await homeVisit(pool, "grid", visit, screen, b, signed?.id, true);
     }
     const receipt = readEmailToken(emailConfig, req.cookies.playne_email_signup, "signup_receipt");
     const emailSignup = signed && receipt?.session === hash(req.cookies.playne_session ?? "")
@@ -2015,8 +2034,11 @@ export async function buildApp(
         `WITH hashes AS (
            SELECT browser_hash FROM playne_games WHERE owner_id=$1
            UNION SELECT browser_hash FROM playne_race_runs WHERE owner_id=$1
+           UNION SELECT browser_hash FROM playne_race_home WHERE owner_id=$1
            UNION SELECT $2::char(64)
          ), cleared AS (DELETE FROM playne_entries WHERE browser_hash IN (SELECT browser_hash FROM hashes)),
+         race_visits AS (DELETE FROM playne_race_home WHERE browser_hash IN (SELECT browser_hash FROM hashes)
+                         AND (owner_id IS NULL OR owner_id=$1)),
          grid_visits AS (DELETE FROM playne_grid_home WHERE browser_hash IN (SELECT browser_hash FROM hashes)
                          AND (owner_id IS NULL OR owner_id=$1))
          DELETE FROM playne_route_test WHERE browser_hash IN (SELECT browser_hash FROM hashes)`,

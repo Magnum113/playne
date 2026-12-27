@@ -169,7 +169,7 @@ export default function Hub() {
                   </span>
                 </div>
               </a>
-              <RaceCard />
+              <RaceCard home />
               <a
                 className="game-card game-card-live"
                 href="/pressure/"

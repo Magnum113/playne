@@ -9,6 +9,8 @@ import {
   renderRacePng,
 } from "./race-preview";
 import { entrySeen, entryFinish } from "./retention";
+import { homeVisit } from "./home-card";
+import { bindHomeRace, verifiedHomeRace } from "./race-home";
 import {
   VERSION,
   SNOW_CONTACT,
@@ -202,6 +204,12 @@ export function registerRaceRoutes(
     };
     const version = Number(query.version ?? VERSION);
     if (!versions.includes(version)) return oldVersion();
+    const marker = req.headers["x-playne-race-home"];
+    if (typeof marker === "string" && !query.page && !query.mine && (!player || player.id !== admin)) {
+      const [visit, screen, extra] = marker.split(".");
+      if (uuid.test(visit) && extra === undefined && (screen === "wide" || screen === "compact"))
+        await homeVisit(pool, "race", visit, screen, hash, player?.id, true);
+    }
     const page = Number(query.page ?? 1);
     if (!Number.isInteger(page) || page < 1 || page > 1000000)
       failure("Некорректная страница");
@@ -239,6 +247,7 @@ export function registerRaceRoutes(
     const {
       version,
       vehicle = 0,
+      homeVisit: visit,
       grid,
       ghost,
       invite,
@@ -248,6 +257,7 @@ export function registerRaceRoutes(
       grid?: boolean;
       ghost?: string;
       invite?: string;
+      homeVisit?: unknown;
     };
     if (!versions.includes(version)) return oldVersion();
     if (!validSetup(version, vehicle))
@@ -283,8 +293,11 @@ export function registerRaceRoutes(
       ],
     );
     reply.header("Cache-Control", "private, no-store");
+    const home = !invite && typeof visit === "string" && uuid.test(visit) && (!player || player.id !== admin)
+      && await bindHomeRace(pool, visit, rows[0].id, editions(CITY_CONTACT).includes(version) ? "city" : "snow");
     return {
       id: rows[0].id,
+      ...(home ? { home: true } : {}),
       nickname: player?.nickname ?? null,
       version,
       vehicle,
@@ -390,9 +403,10 @@ export function registerRaceRoutes(
           );
           if (!saved.rowCount)
             return failure("Заезд уже проверен. Обновите результаты.", 409);
-          await entryFinish(pool, hash, "race").catch(() =>
-            console.error("Race metrics unavailable"),
-          );
+          await Promise.all([
+            entryFinish(pool, hash, "race").catch(() => console.error("Race metrics unavailable")),
+            verifiedHomeRace(pool, id),
+          ]);
           result = { ms, place, peak };
         } finally {
           checking.delete(id);

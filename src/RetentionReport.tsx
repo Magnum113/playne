@@ -7,7 +7,8 @@ import {
   ROUTE_TARGET,
   returnDifference,
   type EntryRow,
-  type GridHomeStats,
+  type HomeFunnelStats,
+  type RaceHomeStats,
   type RetentionData,
   type TestSnapshot,
 } from "./retentionData";
@@ -507,31 +508,34 @@ function SearchTraffic({
   );
 }
 
-function GridHomeFunnel({ stats }: { stats: GridHomeStats }) {
+function HomeFunnel({ stats }: { stats: HomeFunnelStats | RaceHomeStats }) {
   const { clicks, opens, starts, finishes } = stats;
+  const race = "ready" in stats ? stats : undefined;
+  const title = race ? "race-home-title" : "grid-home-title";
   const steps = [
     { label: "Нажали на карточку", value: clicks },
-    { label: "Открыли режим", value: opens },
-    { label: "Начали игру", value: starts },
-    { label: "Прошли 5 раундов", value: finishes },
+    { label: race ? "Открыли игру" : "Открыли режим", value: opens },
+    ...(race ? [{ label: "Загрузили трассу", value: race.ready }] : []),
+    { label: race ? "Начали заезд" : "Начали игру", value: starts },
+    { label: race ? "Доехали до финиша" : "Прошли 5 раундов", value: finishes },
   ];
   return (
-    <section className="retention-grid-home" aria-labelledby="grid-home-title">
-      <h3 id="grid-home-title">«Найди лишний» с главной</h3>
+    <section className="retention-grid-home" aria-labelledby={title}>
+      <h3 id={title}>{race ? "«Гонки»" : "«Найди лишний»"} с главной</h3>
       <div className="grid-home-summary">
         {opens ? (
           <>
             <strong>{pct(finishes, opens)}</strong>
             <span>
-              Дошли до финала
-              <small>{format.format(finishes)} из {format.format(opens)} открывших режим</small>
+              {race ? "Доехали до финиша" : "Дошли до финала"}
+              <small>{format.format(finishes)} из {format.format(opens)} открывших {race ? "игру" : "режим"}</small>
             </span>
           </>
         ) : (
           <span>Пока нет открытий с такими фильтрами.</span>
         )}
       </div>
-      <table aria-labelledby="grid-home-title">
+      <table aria-labelledby={title}>
         <thead>
           <tr>
             <th scope="col">Этап</th>
@@ -552,6 +556,37 @@ function GridHomeFunnel({ stats }: { stats: GridHomeStats }) {
           ))}
         </tbody>
       </table>
+      {race && (
+        <>
+          <h4>По трассам</h4>
+          <table className="retention-race-tracks" aria-label="Игроки по трассам">
+            <thead>
+              <tr>
+                <th scope="col">Трасса</th>
+                <th scope="col">Старт</th>
+                <th scope="col">Финиш</th>
+                <th scope="col" aria-label="Доля финишировавших среди стартовавших">Доля</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { name: "Порт Аврора", n: race.cityStarts, f: race.cityFinishes },
+                { name: "Северный перевал", n: race.snowStarts, f: race.snowFinishes },
+              ].map(({ name, n, f }) => (
+                <tr key={name}>
+                  <th scope="row">{name}</th>
+                  <td>{format.format(n)}</td>
+                  <td>{format.format(f)}</td>
+                  <td><b>{pct(f, n)}</b></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {finishes > 0 && (
+            <p>Сервер подтвердил финиш у {format.format(race.verified)} из {format.format(finishes)} игроков.</p>
+          )}
+        </>
+      )}
       <details>
         <summary>Как считаем игроков</summary>
         <p>
@@ -559,11 +594,28 @@ function GridHomeFunnel({ stats }: { stats: GridHomeStats }) {
           Каждого учитываем один раз на этапе за выбранный период. Гостей различаем по браузеру,
           вошедших — по аккаунту. Период и экран определяем в момент перехода, источник — при первом визите.
         </p>
-        <p>
-          Старт засчитываем, когда сервер выдал первое поле новой партии в течение 30 минут после открытия.
-          Финал — когда принял все пять ответов, включая истечение времени. Повторные партии, вызовы друзей
-          и переходы из других мест сюда не входят.
-        </p>
+        {race ? (
+          <>
+            <p>
+              Собираем данные с 27 декабря 2026 года. Учитываем заезды, запущенные
+              в течение 30 минут после открытия с карточки.
+              Трасса загружена, когда доступно меню. Старт засчитываем по зелёному сигналу,
+              финиш — при пересечении черты, даже если заезд длился больше пяти минут.
+              Проверку записи для рейтинга показываем отдельно.
+            </p>
+            <p>
+              Если игрок финишировал со второй попытки, он всё равно попадёт в итог один раз.
+              На каждой трассе считаем отдельно. Доля показывает, сколько стартовавших на ней доехали до финиша.
+              Прямые заходы и вызовы друзей исключены.
+            </p>
+          </>
+        ) : (
+          <p>
+            Старт засчитываем, когда сервер выдал первое поле новой партии в течение 30 минут после открытия.
+            Финал — когда принял все пять ответов, включая истечение времени. Повторные партии, вызовы друзей
+            и переходы из других мест сюда не входят.
+          </p>
+        )}
       </details>
     </section>
   );
@@ -644,7 +696,7 @@ export default function RetentionReport() {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const reveal = () => {
-      const match = /^#retention(?:-(test|source|daily|invites|search|shade))?$/.exec(location.hash);
+      const match = /^#retention(?:-(test|source|daily|invites|search|shade|race))?$/.exec(location.hash);
       if (!match) return;
       setTab(match[1] ?? "test");
       setOpen(true);
@@ -690,6 +742,7 @@ export default function RetentionReport() {
               ["invites", "Вызовы"],
               ["search", "Поиск"],
               ["shade", "Оттенок"],
+              ["race", "Гонки"],
             ].map(([value, label]) => (
               <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>
                 {label}
@@ -763,9 +816,11 @@ export default function RetentionReport() {
             <Invitations rows={report.invites ?? []} baseline={report.inviteBaseline} />
           ) : tab === "search" ? (
             <SearchTraffic rows={report.search ?? []} days={Number(filters.days)} engine={engine} />
+          ) : tab === "race" ? (
+            report.raceHome ? <HomeFunnel stats={report.raceHome} /> : <p>Данные по гонкам пока недоступны.</p>
           ) : tab === "shade" ? (
             <>
-              {report.gridHome && <GridHomeFunnel stats={report.gridHome} />}
+              {report.gridHome && <HomeFunnel stats={report.gridHome} />}
               <h3>Все партии «Оттенка»</h3>
               <ShadeModes rows={report.shade ?? []} />
             </>
