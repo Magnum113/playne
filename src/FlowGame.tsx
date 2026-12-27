@@ -1679,7 +1679,7 @@ export function FlowSession({
                   Переиграть
                 </button>
                 {!signed && (
-                  <button type="button" onClick={() => loginToPlay("flow")}>
+                  <button type="button" onClick={() => loginToPlay("flow", active.id, undefined, true)}>
                     Сохранить в аккаунте
                   </button>
                 )}

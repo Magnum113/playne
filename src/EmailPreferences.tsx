@@ -2,7 +2,7 @@ import EmailReport from "./EmailReport";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { TextField, FieldFeedback } from "./FormField";
 import { api, useAuth } from "./account";
-import { ACCOUNT_GOALS, reachGoal } from "./analytics";
+import { loginContext, loginHref, loginProblem, startLogin } from "./loginAnalytics";
 import { getEmailAction } from "./emailNavigation";
 import { emailSignupOrigin } from "./emailSignup";
 import { trackEmailSignup } from "./emailSignupAnalytics";
@@ -89,34 +89,52 @@ export function YandexLogin({
     [data, setData] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const locked = useRef(false);
+  useEffect(() => {
+    const restore = () => {
+      locked.current = false;
+      setBusy(false);
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
   async function login() {
-    if (busy) return;
+    if (locked.current || disabled) return;
+    const optIn = showEmailConsent && checked && emailSignupAvailable;
+    const surface = source === "footer" ? "footer" : signupSurface;
+    const context = loginContext(surface,game);
+    if (optIn && !data) {
+      loginProblem("consent",context);
+      setError("Подтверди обработку email или убери подписку.");
+      return;
+    }
+    if (navigator.onLine === false) {
+      loginProblem("offline",context);
+      setError("Нет соединения. Проверь интернет и повтори вход.");
+      return;
+    }
+    locked.current = true;
     setBusy(true);
     setError("");
-    reachGoal(ACCOUNT_GOALS.loginStart, { source, ...(game ? { game } : {}) });
     try {
-      if (showEmailConsent && checked && emailSignupAvailable) {
-        if (!data) {
-          setError("Подтверди обработку email или убери подписку.");
-          return;
-        }
+      if (optIn) {
         const signupOrigin = emailSignupOrigin(signupSurface);
         trackEmailSignup("requested", signupOrigin);
         const result = await api("/auth/yandex/start", "POST", {
-          return: returnPath,
-          emailOptIn: true,
-          consentVersion: EMAIL_CONSENT_VERSION,
-          dataConsent: true,
-          signupOrigin,
+          return: returnPath, ...context, emailOptIn: true,
+          consentVersion: EMAIL_CONSENT_VERSION, dataConsent: true, signupOrigin,
         });
+        startLogin(surface,game,true);
         window.location.assign(result.url);
-      } else
-        window.location.assign(
-          "/api/auth/yandex/start?return=" + encodeURIComponent(returnPath),
-        );
+      } else {
+        window.location.assign(loginHref(returnPath, startLogin(surface,game)));
+      }
     } catch (e) {
-      setError((e as Error).message);
-    } finally {
+      const limited = (e as {status?:number})?.status === 429;
+      loginProblem(limited ? "limited" : "start_failed",context);
+      setError(limited ? "Слишком много попыток. Попробуй через минуту."
+        : "Не удалось открыть Яндекс. Попробуй ещё раз." + (optIn ? " Можно войти без подписки." : ""));
+      locked.current = false;
       setBusy(false);
     }
   }
@@ -125,9 +143,9 @@ export function YandexLogin({
       {showEmailConsent && emailSignupAvailable && (
         <EmailConsent
           checked={checked}
-          onChange={setChecked}
+          onChange={value => { setError(""); setChecked(value); }}
           dataConsent={data}
-          onDataChange={setData}
+          onDataChange={value => { setError(""); setData(value); }}
         />
       )}
       <button

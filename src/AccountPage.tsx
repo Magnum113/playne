@@ -2,6 +2,7 @@ import PlayStreak from "./PlayStreak";
 import { YandexLogin, EmailAction, EmailPreferences } from "./EmailPreferences";
 import { geoModeName, type GeoMode } from "./geo";
 import { AccountBests } from "./AccountBests";
+import LoginReport from "./LoginReport";
 import GeoReport from "./GeoReport";
 import { TextField, FieldFeedback } from "./FormField";
 import { shadeModeName } from "./colorfle";
@@ -45,9 +46,7 @@ export default function AccountPage() {
   const nicknameInput = useRef<HTMLInputElement>(null);
   const confirmationInput = useRef<HTMLInputElement>(null);
   const deleteToggle = useRef<HTMLButtonElement>(null);
-  const authError = new URLSearchParams(
-    typeof window === "undefined" ? "" : window.location.search,
-  ).get("auth");
+
   useEffect(() => {
     if (user) {
       setNickname(user.nickname);
@@ -186,13 +185,6 @@ export default function AccountPage() {
               </p>
             )}
             <YandexLogin returnPath={returnPath} />
-            {authError && authError !== "success" && (
-              <p className="error" role="status">
-                {authError === "cancelled"
-                  ? "Вход отменён. Можно попробовать ещё раз."
-                  : "Не удалось завершить вход. Попробуй ещё раз."}
-              </p>
-            )}
             <small>
               При первом входе подставим имя из Яндекса. Ник можно изменить в
               любое время. После входа результаты сохраняются в рейтинг
@@ -247,6 +239,7 @@ export default function AccountPage() {
             </section>
             <PlayStreak />
             <EmailPreferences key={user.id} />
+            {data?.user?.id === user.id && data?.loginReportAvailable && <LoginReport key={user.id} />}
             {data?.user?.id === user.id && data?.geoReportAvailable && <GeoReport key={user.id} />}
             {pending?.completed && (
               <section className="community-panel">

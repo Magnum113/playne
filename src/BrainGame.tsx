@@ -853,7 +853,7 @@ export default function BrainGame({ game }: { game: BrainGameId }) {
                   className="secondary-button"
                   disabled={busy}
                   onClick={() => {
-                    if (!access.user) { loginToPlay(game, run?.id, run?.mode); return; }
+                    if (!access.user) { loginToPlay(game, run?.id, run?.mode, true); return; }
                     setMode("practice");
                     setPhase("welcome");
                     setError("");

@@ -409,6 +409,7 @@ export function initialNickname(profile: any) {
   }
 }
 export function safeReturn(value: unknown) {
+  if (value === "/") return "/";
   if (value === "/race" || value === "/race/") return "/race/";
   if (value === "/race/?view=history") return value;
   if (

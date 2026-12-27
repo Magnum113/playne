@@ -99,3 +99,13 @@
   .geo-report-funnel > div { gap: 6px; font-size: var(--text-caption); }
   .geo-report thead th { font-size: var(--text-label); }
 }
+#login-diagnostics td { padding-left: 6px; white-space: nowrap; }
+#login-diagnostics tbody th { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  #login-diagnostics table { font-size: 12px; }
+}
+#login-diagnostics .geo-report-filters { grid-template-columns: repeat(3,minmax(0,1fr)); }
+@media (max-width: 760px) {
+  #login-diagnostics .geo-report-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #login-diagnostics .geo-report-filters label:nth-child(2) { grid-column: auto; }
+}

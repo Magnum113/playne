@@ -142,6 +142,9 @@ export const EMAIL_GOALS = {
 export const ACCOUNT_GOALS = {
   loginStart: "account_yandex_login_start",
   loginSuccess: "account_yandex_login_success",
+  loginReturn: "account_yandex_return",
+  loginProblem: "account_yandex_problem",
+  loginResult: "account_yandex_result",
   nicknameSaved: "account_nickname_saved",
   resultPublished: "leaderboard_result_saved",
   leaderboardOpen: "leaderboard_open",

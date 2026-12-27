@@ -189,12 +189,12 @@ export default function FooterSignup() {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (user) return <MemberSignup key={user.id} />;
-  const returnPath =
-    typeof window === "undefined"
-      ? "/"
-      : window.location.pathname +
-        window.location.search +
-        window.location.hash;
+  const path = typeof window === "undefined" ? null : new URL(window.location.href);
+  if (path) {
+    for (const key of [...path.searchParams.keys()])
+      if (!["saved","mode","claim","challenge","retry"].includes(key)) path.searchParams.delete(key);
+  }
+  const returnPath = path ? path.pathname + path.search : "/";
   return (
     <FooterSignupView
       state="guest"

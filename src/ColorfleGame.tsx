@@ -18,7 +18,8 @@ import {
   type PointerEvent,
 } from "react";
 import FooterLinks from "./FooterLinks";
-import { ACCOUNT_GOALS, SHADE_GOALS, reachGoal } from "./analytics";
+import { loginContext, loginHref, startLogin } from "./loginAnalytics";
+import { SHADE_GOALS, reachGoal } from "./analytics";
 import { shadeTransitionGoals } from "./gameAnalytics";
 import { GameHeader } from "./SiteHeader";
 import {
@@ -638,7 +639,7 @@ export default function ColorfleGame() {
                           href={
                             access.user
                               ? modePath
-                              : `/api/auth/yandex/start?return=${encodeURIComponent(modePath)}`
+                              : loginHref(modePath, loginContext("mode_card","colorfle"))
                           }
                           variant={otherMode === "timed" ? "shade-timed" : "shade-classic"}
                           label={access.user ? "Другой режим" : "После входа"}
@@ -650,11 +651,7 @@ export default function ColorfleGame() {
                           }
                           onFollow={(event) => {
                             if (!access.user) {
-                              reachGoal(ACCOUNT_GOALS.loginStart, {
-                                source: "result_mode_card",
-                                game: "colorfle",
-                                mode: otherMode,
-                              });
+                              startLogin("mode_card","colorfle",false,otherMode);
                             } else if (!ranked.comparisonToken) {
                               event.preventDefault();
                               void beginOnline(true, otherMode);

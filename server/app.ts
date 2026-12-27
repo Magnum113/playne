@@ -1,7 +1,7 @@
 import { registerMaloktoRoutes, maloktoDailyChallenge, findMaloktoRun } from "./malokto";
 import { registerPerceptionRoutes, perceptionDailyChallenge, findPerceptionRun, canClaimDailyPuzzle } from "./perception";
 import { registerRaceRoutes, claimRace, accountRaceBest } from "./race";
-import { registerFlowRoutes } from "./flow";
+import { claimFlow, registerFlowRoutes } from "./flow";
 import { FLOW_VERSION } from "../src/flow";
 import Fastify, { type FastifyRequest } from "fastify";
 import {
@@ -13,7 +13,8 @@ import {
 } from "../src/colorfle";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
-import { randomBytes, createHash } from "node:crypto";
+import { registerLoginReport, loginEvents } from "./login-diagnostics";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { GEO_DAILY_LEADERBOARD_SQL, LEADERBOARD_SQL } from "./leaderboard";
 import { canClaimDailyGeo, findDailyGeoRun, geoDailyChallenge } from "./geo-daily";
@@ -168,6 +169,12 @@ export async function buildApp(
   });
   app.setErrorHandler((err, req, reply) => {
     const status = (err as any).statusCode ?? 500;
+    if (req.method === "GET" && req.routeOptions.url === "/api/auth/yandex/start") {
+      const path = safeReturn((req.query as any)?.return);
+      return reply.redirect(path + (path.includes("?") ? "&" : "?") + "auth=" + (status === 429 ? "limited" : "unavailable"));
+    }
+    if (req.routeOptions.url === "/api/auth/yandex/callback")
+      return reply.redirect("/account/?auth=failed");
     if (status === 429)
       return reply
         .code(429)
@@ -273,6 +280,8 @@ export async function buildApp(
   registerMaloktoRoutes(app, pool, { browser, user, owned, failure });
   await registerBrainInsightRoutes(app, pool, browser, user);
   await registerPlayProgressRoutes(app, pool, browser, user);
+  const login = loginEvents(pool);
+  registerLoginReport(app, pool, emailConfig.adminId, requireUser);
   registerGeoDiagnostics(app, pool, emailConfig.adminId,
     (req, reply, id) => owned(req, reply, id, pool), requireUser);
   await registerChallengeRoutes(app, pool, {
@@ -330,6 +339,8 @@ export async function buildApp(
     );
     return {
       user: signed,
+      ...(req.headers["x-playne-login"] === "return" && signed
+        ? { loginReceipt: await login.confirm(hash(req.cookies.playne_session!)) } : {}),
       ...(emailSignup ? { emailSignup } : {}),
       emailSignupAvailable:
         !!emailConfig.yandexEmail && mailConfigured(emailConfig),
@@ -370,6 +381,7 @@ export async function buildApp(
     return { ok: true };
   });
   async function startYandex(req: FastifyRequest, reply: any, optIn = false) {
+    const attempt = randomUUID();
     const state = token(),
       verifier = token();
     const input = (req.method === "POST" ? req.body : req.query) as any;
@@ -378,7 +390,7 @@ export async function buildApp(
     const signupOrigin = origin && ["account_login", "game_result", "game_entry"].includes(origin.surface)
       ? input.signupOrigin : null;
     await pool.query(
-      "INSERT INTO playne_oauth_states(state_hash,browser_hash,verifier,return_path,expires_at,email_opt_in,email_consent_version,email_signup_origin) VALUES($1,$2,$3,$4,now()+interval '10 minutes',$5,$6,$7)",
+      "INSERT INTO playne_oauth_states(state_hash,browser_hash,verifier,return_path,expires_at,email_opt_in,email_consent_version,email_signup_origin,attempt_id) VALUES($1,$2,$3,$4,now()+interval '10 minutes',$5,$6,$7,$8)",
       [
         hash(state),
         browser(req, reply),
@@ -387,8 +399,10 @@ export async function buildApp(
         optIn,
         optIn ? input.consentVersion : null,
         signupOrigin,
+        attempt,
       ],
     );
+    await login.start(attempt, returnPath, input, optIn);
     const query = new URLSearchParams({
       response_type: "code",
       client_id: config.yandexId,
@@ -425,20 +439,30 @@ export async function buildApp(
   );
   app.get("/api/auth/yandex/callback", async (req, reply) => {
     const q = req.query as any;
-    if (typeof q.state !== "string" || q.state.length > 100)
+    if (typeof q.state !== "string" || !q.state || q.state.length > 100) {
+      await login.unmatched("invalid_state");
       return reply.redirect("/account/?auth=expired");
+    }
+    const stateHash = hash(q.state);
+    const browserHash = browser(req, reply);
     const { rows } = await pool.query(
-      "DELETE FROM playne_oauth_states WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING *",
-      [hash(q.state), browser(req, reply)],
+      "DELETE FROM playne_oauth_states WHERE state_hash=$1 AND browser_hash=$2 RETURNING *,expires_at<=now() AS expired",
+      [stateHash,browserHash],
     );
     const flow = rows[0];
-    if (!flow) return reply.redirect("/account/?auth=expired");
-    if (q.error || typeof q.code !== "string" || q.code.length > 2048)
-      return reply.redirect(
-        flow.return_path.includes("?")
-          ? flow.return_path + "&auth=cancelled"
-          : flow.return_path + "?auth=cancelled",
-      );
+    if (!flow) {
+      const other = await pool.query("SELECT 1 FROM playne_oauth_states WHERE state_hash=$1",[stateHash]);
+      await login.unmatched(other.rowCount ? "browser_changed" : "unknown_state");
+      return reply.redirect("/account/?auth=expired");
+    }
+    const back = (status: string) => reply.redirect(
+      flow.return_path + (flow.return_path.includes("?") ? "&" : "?") + "auth=" + status);
+    const issue = flow.expired ? "expired" : q.error === "access_denied" ? "cancelled"
+      : q.error ? "provider" : typeof q.code !== "string" || !q.code || q.code.length > 2048 ? "missing_code" : null;
+    await login.returned(flow.attempt_id, issue);
+    if (issue) return back(issue === "expired" || issue === "cancelled" ? issue : "failed");
+    let stage = "token";
+    let isNew = false;
     try {
       const response = await remoteFetch("https://oauth.yandex.ru/token", {
         method: "POST",
@@ -453,25 +477,33 @@ export async function buildApp(
           code_verifier: flow.verifier,
         }),
       });
-      if (!response.ok) throw new Error("Provider error");
+      if (!response.ok) {
+        stage = response.status >= 500 ? "token_unavailable" : "token_refused";
+        throw new Error("Provider error");
+      }
       const tokens = (await response.json()) as any;
-      if (typeof tokens.access_token !== "string")
+      if (typeof tokens.access_token !== "string" || !tokens.access_token)
         throw new Error("Missing token");
-      const info = await remoteFetch(
-        "https://login.yandex.ru/info?format=json",
-        {
-          signal: AbortSignal.timeout(15_000),
-          headers: { Authorization: "OAuth " + tokens.access_token },
-        },
-      );
+      stage = "profile";
+      const readProfile = () => remoteFetch("https://login.yandex.ru/info?format=json", {
+        signal: AbortSignal.timeout(6000),
+        headers: { Authorization: "OAuth " + tokens.access_token },
+      });
+      // Only the profile GET can safely be retried. Never exchange a code twice.
+      const first = await readProfile().catch(() => null);
+      const info = !first || first.status >= 500 ? await readProfile() : first;
+      if (!info.ok) {
+        stage = info.status >= 500 ? "profile_unavailable" : "profile_refused";
+        throw new Error("Provider profile failed");
+      }
       const profile = (await info.json()) as any;
       if (
-        !info.ok ||
         typeof profile.id !== "string" ||
         !profile.id ||
         profile.client_id !== config.yandexId
       )
         throw new Error("Invalid identity");
+      stage = "session";
       const client = await pool.connect();
       let userId: string;
       try {
@@ -486,6 +518,7 @@ export async function buildApp(
         );
         if (identity.rows[0]) userId = identity.rows[0].user_id;
         else {
+          isNew = true;
           const created = await client.query(
             "INSERT INTO playne_users(nickname) VALUES($1) RETURNING id",
             [initialNickname(profile)],
@@ -513,12 +546,16 @@ export async function buildApp(
             "DELETE FROM playne_auth_sessions WHERE token_hash=$1",
             [hash(req.cookies.playne_session)],
           );
-        await claimRace(client, userId, flow.browser_hash, flow.return_path);
+
         const sid = token();
         await client.query(
-          "INSERT INTO playne_auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '30 days')",
-          [hash(sid), userId],
+          "INSERT INTO playne_auth_sessions(token_hash,user_id,expires_at,attempt_id) VALUES($1,$2,now()+interval '30 days',$3)",
+          [hash(sid), userId, flow.attempt_id],
         );
+        stage = "results";
+        await claimRace(client, userId, flow.browser_hash, flow.return_path);
+        if (flow.return_path.startsWith("/swarm/"))
+          await claimFlow(client, userId, flow.browser_hash);
         await client.query(
           `UPDATE playne_games g SET owner_id=$1,
             published_at=CASE WHEN g.completed_at IS NOT NULL THEN now() ELSE NULL END,
@@ -598,6 +635,7 @@ export async function buildApp(
           );
         for (const claim of claims)
           await recordEmailGameCompletion(client, claim.id);
+        stage = "session";
         let signupReceipt: string | undefined;
         if (
           flow.email_opt_in &&
@@ -641,13 +679,12 @@ export async function buildApp(
       } finally {
         client.release();
       }
-      return reply.redirect(
-        flow.return_path +
-          (flow.return_path.includes("?") ? "&" : "?") +
-          "auth=success",
-      );
-    } catch {
-      return reply.redirect("/account/?auth=failed");
+      await login.signed(flow.attempt_id, flow.return_path, userId, isNew);
+      return back("success");
+    } catch (error) {
+      const timeout = error instanceof Error && ["TimeoutError","AbortError"].includes(error.name);
+      await login.failed(flow.attempt_id, timeout ? stage + "_timeout" : stage);
+      return back("failed");
     }
   });
   app.post(
@@ -1900,7 +1937,7 @@ export async function buildApp(
     return {
       user: u,
       raceBestMs: await accountRaceBest(pool, u.id),
-      ...(emailConfig.adminId === u.id ? { geoReportAvailable: true } : {}),
+      ...(emailConfig.adminId === u.id ? { geoReportAvailable: true, loginReportAvailable: true } : {}),
       best: best.rows.map((r) => ({ ...r, score: Number(r.score) })),
       history: rows.rows.map((r) => {
         const { answers, score_units, ...rest } = geoProjection(
@@ -1920,6 +1957,8 @@ export async function buildApp(
     return { ok: true };
   });
   async function cleanup() {
+    await pool.query("DELETE FROM playne_login_attempts WHERE created_at<now()-interval '35 days'");
+    await pool.query("DELETE FROM playne_login_unmatched WHERE day<CURRENT_DATE-35");
     await pool.query("DELETE FROM playne_geo_steps WHERE created_at<now()-interval '35 days'");
     await pool.query(
       "DELETE FROM playne_race_runs WHERE (owner_id IS NULL OR completed_at IS NULL) AND started_at < now() - interval '24 hours'",

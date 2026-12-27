@@ -18,6 +18,22 @@ CREATE TABLE IF NOT EXISTS playne_oauth_states (
  state_hash char(64) PRIMARY KEY, browser_hash char(64) NOT NULL, verifier text NOT NULL,
  return_path text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Transient links keep credentials and identity out of the analytics rows.
+ALTER TABLE playne_oauth_states ADD COLUMN IF NOT EXISTS attempt_id uuid;
+ALTER TABLE playne_auth_sessions ADD COLUMN IF NOT EXISTS attempt_id uuid;
+CREATE TABLE IF NOT EXISTS playne_login_attempts (
+ id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(),
+ surface text NOT NULL, game text NOT NULL, viewport text NOT NULL,
+ opt_in boolean NOT NULL, requested boolean NOT NULL,
+ returned_at timestamptz, signed_at timestamptz, confirmed_at timestamptz,
+ result text, issue text, new_account boolean
+);
+CREATE INDEX IF NOT EXISTS playne_login_age ON playne_login_attempts(created_at);
+-- Unmatched returns must never count as starts or invalidate a genuine login.
+CREATE TABLE IF NOT EXISTS playne_login_unmatched (
+ day date NOT NULL DEFAULT CURRENT_DATE, reason text NOT NULL,
+ n integer NOT NULL DEFAULT 1, PRIMARY KEY(day, reason)
+);
 -- Ралли измеряется в миллисекундах и не участвует в общем зачёте по очкам.
 CREATE TABLE IF NOT EXISTS playne_race_runs (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -4,7 +4,7 @@ import ShareResult from "./ShareResult";
 import NextGame from "./NextGame";
 import { SaveResult } from "./GameResult";
 import { RulesDialog } from "./RulesDialog";
-import { GuestSavedNotice, GuestTrialPrompt, useGuestTrial } from "./account";
+import { GuestTrialPrompt, useGuestTrial } from "./account";
 import { GameIntro } from "./GameIntro";
 import { useRankedRun } from "./account";
 import FooterLinks from "./FooterLinks";
@@ -211,7 +211,6 @@ export default function CircleGame() {
             reachGoal(CIRCLE_GOALS.rulesOpen);
           }}
         />
-        <GuestSavedNotice game="circle" />
         {!access.ready && !access.loading && (
           <p role="status">
             Не удалось проверить доступ.{" "}

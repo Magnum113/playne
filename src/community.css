@@ -654,6 +654,28 @@
 }
 .footer-signup .email-login { gap: 8px; }
 
+.login-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(94%, 680px);
+  margin: 12px auto;
+  padding: 8px 10px 8px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.login-notice span { flex: 1; }
+.login-notice button:last-child {
+  min-width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 22px;
+}
 .email-login {
   display: grid;
   gap: 16px;

@@ -1,5 +1,4 @@
 import {
-  GuestSavedNotice,
   useGuestTrial,
   loginToPlay,
   type GameId,
@@ -153,7 +152,6 @@ export function GameStartAction({
           {error}
         </p>
       )}
-      {game && <GuestSavedNotice game={game} />}
       {game && !access.user && (blocked || access.resume) && (
         <p className="game-start-caption">
           {blocked

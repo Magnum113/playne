@@ -5,6 +5,7 @@ import {
   type RankedState,
   type ServerRun,
 } from "./rankedQueue";
+import { loginMessages, loginStatus, loginProblem, loginHref, reportBrowserBack, reportLogin, reportReturn, startLogin, type LoginIssue } from "./loginAnalytics";
 import { YandexLogin } from "./EmailPreferences";
 import { trackEmailSignup } from "./emailSignupAnalytics";
 import { rememberPersonalRecord } from "./recordCelebrationState";
@@ -99,6 +100,8 @@ export async function api<T = any>(
     method,
     credentials: "same-origin",
     headers: {
+      ...(path === "/me" && method === "GET" && typeof window !== "undefined" && loginStatus() === "success"
+        ? { "X-Playne-Login": "return" } : {}),
       "X-Playne-Geo-Version": String(GEO_SCORE_VERSION),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
@@ -172,7 +175,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [emailSignupAvailable, setEmailSignupAvailable] = useState(false);
   const verified = useRef(false);
   const loginReported = useRef(false);
+  const returned = useRef(false);
+  const failure = useRef<LoginIssue | null>(null);
+  const retryTimer = useRef<number | undefined>(undefined);
+  const [notice,setNotice] = useState<LoginIssue | "published" | "private" | null>(null);
+  const [guestResult,setGuestResult] = useState(false);
+  function cleanMarker() {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("auth");
+      window.history.replaceState(window.history.state,"",url.pathname + url.search + url.hash);
+    } catch { /* Repeated refreshes are also guarded by refs and the receipt. */ }
+  }
+  function warn(issue: LoginIssue) {
+    if (loginReported.current || failure.current === issue) return;
+    failure.current = issue;
+    loginProblem(issue);
+    setNotice(issue);
+  }
   async function refresh() {
+    const status = loginStatus();
+    if (status && !returned.current) {
+      returned.current = true;
+      reportReturn(status);
+      if (status !== "success") {
+        setNotice(status);
+        cleanMarker();
+      }
+    }
     if (!verified.current) setLoading(true);
     try {
       meRequest ??= api("/me").finally(() => {
@@ -182,34 +212,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(data.user);
       setEmailSignupAvailable(!!data.emailSignupAvailable);
       setTrials(data.trials ?? {});
+      const saved = new URLSearchParams(window.location.search).get("saved");
+      setGuestResult(!data.user && !!saved && Object.values<GuestTrial>(data.trials ?? {})
+        .some(trial => trial.completed && trial.id === saved));
       setReady(true);
       verified.current = true;
-      if (
-        data.user &&
-        !loginReported.current &&
-        new URLSearchParams(window.location.search).get("auth") === "success"
-      ) {
+      if (status === "success" && !data.user) warn("session");
+      if (status === "success" && data.user && !loginReported.current) {
         loginReported.current = true;
-        reachGoal(ACCOUNT_GOALS.loginSuccess, { provider: "yandex" });
+        const outcome = data.loginReceipt?.result;
+        setNotice(outcome === "missing" || outcome === "published" || outcome === "private" ? outcome : null);
+        reportLogin(data.loginReceipt);
         trackEmailSignup("activated", data.emailSignup);
-        const url = new URL(window.location.href);
-        url.searchParams.delete("auth");
-        window.history.replaceState(
-          null,
-          "",
-          url.pathname + url.search + url.hash,
-        );
+        cleanMarker();
       }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setUser(null);
+      if (status === "success" && !loginReported.current) {
+        warn("network");
+        if (retryTimer.current === undefined)
+          retryTimer.current = window.setTimeout(() => { if (!loginReported.current) void refresh(); }, 1200);
+      }
     } finally {
       setLoading(false);
     }
   }
   useEffect(() => {
     refreshAuth = refresh;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      reportBrowserBack();
+      void refresh();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    if (!loginStatus() && (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming)?.type === "back_forward")
+      reportBrowserBack();
     void refresh();
     return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.clearTimeout(retryTimer.current);
       refreshAuth = async () => {};
     };
   }, []);
@@ -260,6 +301,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{ user, loading, refresh, trials, ready, emailSignupAvailable }}
     >
+      {notice && (
+        <div className="login-notice" role="status">
+          <span>{notice === "published" ? "Твой результат в рейтинге." :
+            notice === "private" ? "Результат сохранён в профиле." : loginMessages[notice]}
+            {guestResult && " Партия осталась в этом браузере."}
+          </span>
+          {notice === "network" && <button className="text-button" onClick={() => void refresh()}>Повторить</button>}
+          <button type="button" aria-label="Закрыть сообщение о входе" onClick={() => setNotice(null)}>×</button>
+        </div>
+      )}
       {children}
     </AuthContext.Provider>
   );
@@ -309,28 +360,9 @@ export function guestLoginReturn(game: GameId, id?: string, mode?: GameMode) {
     (params.size ? `?${params}` : "")
   );
 }
-export function loginToPlay(game: GameId, id?: string, mode?: GameMode) {
-  reachGoal(ACCOUNT_GOALS.loginStart, { source: "guest_party", game });
+export function loginToPlay(game: GameId, id?: string, mode?: GameMode, atResult = false) {
   const path = guestLoginReturn(game, id, mode);
-  window.location.assign(
-    "/api/auth/yandex/start?return=" + encodeURIComponent(path),
-  );
-}
-export function GuestSavedNotice({ game }: { game: GameId }) {
-  const { user } = useGuestTrial(game);
-  const auth =
-    typeof window === "undefined"
-      ? null
-      : new URLSearchParams(window.location.search).get("auth");
-  if (!user && ["cancelled", "failed", "expired"].includes(auth ?? ""))
-    return (
-      <p className="guest-auth-notice" role="status">
-        {auth === "cancelled"
-          ? "Вход отменён. Результат сохранён — войти можно ещё раз."
-          : "Не удалось завершить вход. Результат сохранён — попробуй ещё раз."}
-      </p>
-    );
-  return null;
+  window.location.assign(loginHref(path, startLogin(atResult ? "game_result" : "game_entry", game)));
 }
 export function GuestTrialPrompt({ game, id, mode, compact = false, showIntro = true, atResult = false }: {
   game: GameId;
@@ -842,11 +874,7 @@ export function SaveResult({ run, game, day, compact = false }: {
     );
   function login() {
     if (!s.id) return;
-    reachGoal(ACCOUNT_GOALS.loginStart, { source: "game_result", game });
-    window.location.assign(
-      "/api/auth/yandex/start?return=" +
-        encodeURIComponent(`/account/?claim=${s.id}`),
-    );
+    window.location.assign(loginHref(`/account/?claim=${s.id}`, startLogin("game_result", game)));
   }
   if (s.status === "idle")
     return (

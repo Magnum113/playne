@@ -5,7 +5,7 @@ import { setAccountRecord } from './hud.js';
 const $ = (id) => document.getElementById(id);
 const enabled = import.meta.env.VITE_PLAYNE_RACE === '1' && location.protocol !== 'file:';
 const clock = (ms) => timeText(ms / 1000);
-const login = (query = '') => '/api/auth/yandex/start?return=' + encodeURIComponent('/race/' + query);
+const login = (query = '') => '/api/auth/yandex/start?surface=race&viewport=' + (innerWidth <= 760 ? 'compact' : 'wide') + '&return=' + encodeURIComponent('/race/' + query);
 const board = $('board');
 const route = new URL(location.href);
 const shortDate = new Intl.DateTimeFormat('ru-RU', {
@@ -261,7 +261,11 @@ export function createOnline(menu) {
     const data = await initial;
     const claim = route.searchParams.get('claim');
     const auth = route.searchParams.get('auth');
-    if (auth === 'cancelled' && claim) {
+    if (auth === 'success' && data?.nickname) {
+      void fetch('/api/me', { headers: { 'X-Playne-Login': 'return' }, credentials: 'same-origin' }).catch(() => {});
+    }
+    const incomplete = auth && (auth !== 'success' || !data?.nickname);
+    if (incomplete && claim) {
       guestResult = claim;
       accountView(null);
     }
@@ -270,7 +274,7 @@ export function createOnline(menu) {
     history.replaceState(null, '', route.pathname);
     if (route.searchParams.get('view') === 'history' || (auth === 'success' && claim && data?.nickname)) {
       open(true);
-    } else if (claim && auth === 'cancelled') {
+    } else if (claim && incomplete) {
       open();
     } else if (restored) {
       const ghost = await restored;

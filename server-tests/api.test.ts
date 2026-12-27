@@ -194,6 +194,9 @@ suite("Playne database and OAuth integration", () => {
       headers: { cookie: logged },
     });
     expect(me.json().user.nickname).toBe("Тестовый Иван");
+    const confirm = () => app.inject({url:"/api/me",headers:{cookie:logged,"x-playne-login":"return"}});
+    expect((await confirm()).json().loginReceipt).toMatchObject({result:"published",new_account:true});
+    expect((await confirm()).json().loginReceipt).toBeNull();
     const stored = await pool.query(
       "SELECT token_hash FROM playne_auth_sessions",
     );

@@ -294,7 +294,7 @@ export default function MaloktoGame() {
           <MaloktoDescent variant="result" score={score} />
           <ChallengeContext game="malokto" token={token} completed runDay={day} runMode="daily" score={score} runId={run.id} />
           {!run.published && !access.user && <button className="primary malokto-save"
-            onClick={() => loginToPlay("malokto", run.id)}>Войти и сохранить в рейтинг</button>}
+            onClick={() => loginToPlay("malokto", run.id, "daily", true)}>Войти и сохранить в рейтинг</button>}
           <a className="perception-board-link" href={maloktoBoardUrl(day)}>Посмотреть рейтинг дня</a>
           <section className="malokto-breakdown" aria-label="Разбор ответов">
             <h3>Разбор ответов</h3>

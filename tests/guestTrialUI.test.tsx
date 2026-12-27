@@ -185,8 +185,8 @@ describe("guest party entry", () => {
   it("explains a cancelled login without losing the result or offering a new trial", async () => {
     window.history.replaceState(null, "", "/colorfle/?auth=cancelled");
     await render({ user: null, trials: { colorfle: { id, completed: true } } });
-    expect(box.textContent).toContain("Вход отменён. Результат сохранён");
-    expect(box.querySelector("button")!.textContent).toContain(
+    expect(box.textContent).toContain("Вход отменён. Можно попробовать ещё раз.");
+    expect(box.querySelector(".game-start-action button")!.textContent).toContain(
       "Войти и продолжить",
     );
   });

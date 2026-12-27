@@ -1,7 +1,14 @@
 import type { FastifyInstance } from "fastify";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { resolveChallengeStart } from "./challenges";
 import { FLOW_VERSION, flowDay, makeFlowPuzzle, replayFlow } from "../src/flow";
+
+export async function claimFlow(client: Pool | PoolClient, userId: string, browserHash: string) {
+  await client.query(
+    "UPDATE playne_games SET owner_id=$1,published_at=CASE WHEN mode='classic' AND coalesce(challenge->>'comparison','false')<>'true' THEN completed_at ELSE NULL END WHERE game='flow' AND browser_hash=$2 AND owner_id IS NULL AND completed_at IS NOT NULL",
+    [userId, browserHash],
+  );
+}
 
 export async function registerFlowRoutes(
   app: FastifyInstance,
@@ -14,11 +21,7 @@ export async function registerFlowRoutes(
   app.get("/api/flow/progress", async (req, reply) => {
     const b = browser(req, reply),
       u = await user(req);
-    if (u)
-      await pool.query(
-        "UPDATE playne_games SET owner_id=$1,published_at=CASE WHEN mode='classic' AND coalesce(challenge->>'comparison','false')<>'true' THEN completed_at ELSE NULL END WHERE game='flow' AND browser_hash=$2 AND owner_id IS NULL AND completed_at IS NOT NULL",
-        [u.id, b],
-      );
+    if (u) await claimFlow(pool, u.id, b);
     const { rows } = await pool.query(
       `SELECT DISTINCT ON(challenge->>'kind',challenge->>'key') challenge->>'kind' AS kind,challenge->>'key' AS key,score_units/10 AS score FROM playne_games WHERE game='flow' AND (version=${FLOW_VERSION} OR (version IN (2,3) AND challenge->>'kind'='level')) AND completed_at IS NOT NULL AND coalesce(challenge->>'comparison','false')<>'true' AND ${u ? "owner_id=$1" : "browser_hash=$1 AND owner_id IS NULL"} ORDER BY challenge->>'kind',challenge->>'key',score_units DESC`,
       [u?.id ?? b],
