@@ -15,6 +15,8 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import { registerLoginReport, loginEvents } from "./login-diagnostics";
 import { registerPressureResults } from "./pressure-results";
+import { entrySeen, entryLogin, registerFinish, registerRetention, registerRouteStart } from "./retention";
+import { maintainRetention } from "./retention-report";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { GEO_DAILY_LEADERBOARD_SQL, LEADERBOARD_SQL } from "./leaderboard";
@@ -273,8 +275,9 @@ export async function buildApp(
       );
     }
   }
-  registerRaceRoutes(app, pool, browser, user, failure);
-  await registerFlowRoutes(app, pool, browser, user, failure, config.origin);
+  registerRaceRoutes(app, pool, browser, user, failure, emailConfig.adminId);
+  await registerFlowRoutes(app, pool, browser, user, failure, config.origin, emailConfig.adminId);
+  registerRetention(app,pool,emailConfig.adminId,{browser,user,requireUser,uuid});
   await registerEmailRoutes(app, pool, emailConfig, requireUser);
   await registerBrainRoutes(app, pool, owned, failure, browser, user);
   await registerPerceptionRoutes(app, pool, owned, failure, browser, user);
@@ -330,6 +333,7 @@ export async function buildApp(
   app.get("/api/me", async (req, reply) => {
     const b = browser(req, reply);
     const signed = await user(req);
+    await entrySeen(pool,req.headers["x-playne-entry"],b,signed?.id,emailConfig.adminId);
     const receipt = readEmailToken(emailConfig, req.cookies.playne_email_signup, "signup_receipt");
     const emailSignup = signed && receipt?.session === hash(req.cookies.playne_session ?? "")
       ? receipt?.origin : undefined;
@@ -682,6 +686,7 @@ export async function buildApp(
         client.release();
       }
       await login.signed(flow.attempt_id, flow.return_path, userId, isNew);
+      await entryLogin(pool,flow.browser_hash,userId===emailConfig.adminId);
       return back("success");
     } catch (error) {
       const timeout = error instanceof Error && ["TimeoutError","AbortError"].includes(error.name);
@@ -793,6 +798,7 @@ export async function buildApp(
             run = rows[0];
           }
           await client.query("COMMIT");
+          if (!run.completed_at) await registerRouteStart(client, b, day, u?.id);
           return {
             id: run.id,
             game: "geo",
@@ -1689,6 +1695,7 @@ export async function buildApp(
         );
       }
       if (complete && (publish || (shouldOwn && run.email_origin))) await recordEmailGameCompletion(c, run.id);
+      if (complete) await registerFinish(c,run.id,emailConfig.adminId);
       await c.query("COMMIT");
       return {
         answer,
@@ -1939,7 +1946,7 @@ export async function buildApp(
     return {
       user: u,
       ...(await accountRaceBest(pool, u.id)),
-      ...(emailConfig.adminId === u.id ? { geoReportAvailable: true, loginReportAvailable: true, pressureReportAvailable: true } : {}),
+      ...(emailConfig.adminId === u.id ? { retentionReportAvailable: true, geoReportAvailable: true, loginReportAvailable: true, pressureReportAvailable: true } : {}),
       best: best.rows.map((r) => ({ ...r, score: Number(r.score) })),
       history: rows.rows.map((r) => {
         const { answers, score_units, ...rest } = geoProjection(
@@ -1954,11 +1961,31 @@ export async function buildApp(
     const u = await requireUser(req);
     if ((req.body as any)?.confirmation !== "delete")
       failure("Подтверди удаление");
-    await pool.query("DELETE FROM playne_users WHERE id=$1", [u.id]);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `WITH hashes AS (
+           SELECT browser_hash FROM playne_games WHERE owner_id=$1
+           UNION SELECT browser_hash FROM playne_race_runs WHERE owner_id=$1
+           UNION SELECT $2::char(64)
+         ), cleared AS (DELETE FROM playne_entries WHERE browser_hash IN (SELECT browser_hash FROM hashes))
+         DELETE FROM playne_route_test WHERE browser_hash IN (SELECT browser_hash FROM hashes)`,
+        [u.id,browser(req,reply)],
+      );
+      await client.query("DELETE FROM playne_users WHERE id=$1", [u.id]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
     reply.clearCookie("playne_session", options);
     return { ok: true };
   });
   async function cleanup() {
+    await maintainRetention(pool,emailConfig.adminId).catch(()=>console.error("Retention maintenance failed"));
     await pool.query("DELETE FROM playne_pressure_results WHERE created_at<now()-interval '35 days'");
     await pool.query("DELETE FROM playne_login_attempts WHERE created_at<now()-interval '35 days'");
     await pool.query("DELETE FROM playne_login_unmatched WHERE day<CURRENT_DATE-35");

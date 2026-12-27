@@ -12,9 +12,10 @@ import NextGame from "./NextGame";
 import ChallengeContext, { readChallengeToken } from "./ChallengeContext";
 import type { MaloktoDaily } from "./MaloktoCard";
 import MaloktoDescent, { maloktoDepth } from "./MaloktoDescent";
-import { MALOKTO_MAX, MALOKTO_ROUNDS, MALOKTO_ROUND_MS, maloktoBoardUrl, maloktoTiers, maloktoTime, type MaloktoAnswer, type MaloktoQuestion, type MaloktoReview } from "./malokto";
+import { MALOKTO_MAX, MALOKTO_ROUNDS, MALOKTO_ROUND_MS, UNKNOWN_MALOKTO_ANSWER, maloktoBoardUrl, maloktoTiers, maloktoTime, type MaloktoAnswer, type MaloktoQuestion, type MaloktoReview } from "./malokto";
 import { geoDailyLabel } from "./geoDaily";
 import { PLAY_PROGRESS_UPDATED } from "./playProgress";
+import { MALOKTO_GOALS, reachGoal, reachGoalOnce } from "./analytics";
 import "./malokto.css";
 
 type Run = {
@@ -31,6 +32,14 @@ type AnswerResponse = { answer: MaloktoAnswer; completed: boolean; published: bo
 type Phase = "welcome" | "ready" | "question" | "reveal" | "result";
 const labelTier = (score: number) => maloktoTiers[score as keyof typeof maloktoTiers];
 const readableError = (error: unknown) => error instanceof Error ? error.message : "Попробуй ещё раз.";
+function problem(error: unknown, stage: "start" | "question" | "answer" | "review" | "daily", round?: number) {
+  const reason = error instanceof ApiError
+    ? error.message === UNKNOWN_MALOKTO_ANSWER ? "dictionary"
+      : error.status === 409 ? "conflict" : error.status === 429 ? "limited"
+      : error.status >= 500 ? "server" : "validation"
+    : "network";
+  reachGoal(MALOKTO_GOALS.problem, { game: "malokto", mode: "daily", stage, reason, ...(round ? {round} : {}) });
+}
 
 export default function MaloktoGame() {
   const access = useGuestTrial("malokto");
@@ -66,17 +75,18 @@ export default function MaloktoGame() {
     setError("");
     api<MaloktoDaily>("/malokto/daily")
       .then(data => { if (active) setDaily(data); })
-      .catch(e => { if (active) setError(readableError(e)); });
+      .catch(e => { if (active) { problem(e, "daily"); setError(readableError(e)); } });
     return () => { active = false; };
   }, [access.loading, access.user?.id, dailyRetry]);
 
   useEffect(() => {
     if (!finishedId) return;
+    reachGoalOnce(MALOKTO_GOALS.resultView, finishedId, { game: "malokto", mode: "daily" });
     let active = true;
     setReviewFailed(false);
     api<Review>(`/games/${finishedId}/malokto/review`)
       .then(data => { if (active) setReview(data); })
-      .catch(() => { if (active) setReviewFailed(true); });
+      .catch(e => { if (active) { problem(e, "review"); setReviewFailed(true); } });
     return () => { active = false; };
   }, [finishedId, reviewRetry]);
 
@@ -121,6 +131,10 @@ export default function MaloktoGame() {
     setQuestion(data);
     setValue("");
     setPhase("question");
+    const p = { game: "malokto", mode: "daily", day: currentRun.challenge.day, signed_in: !!access.user };
+    reachGoalOnce(MALOKTO_GOALS.roundStart, currentRun.id + ":" + roundIndex, {
+      ...p, round: roundIndex + 1, category: data.category,
+    });
   }
 
   async function begin() {
@@ -135,14 +149,19 @@ export default function MaloktoGame() {
       if (data.completed) {
         setPhase("result");
       } else {
+        reachGoalOnce(MALOKTO_GOALS.gameStart, data.id, {
+          game: "malokto", mode: "daily", day: data.challenge.day, signed_in: !!access.user,
+          resumed: data.answers.length > 0 || !!daily?.attempt,
+        });
         try {
           await openQuestion(data, data.answers.length);
         } catch (e) {
           setPhase("ready");
-          throw e;
+          problem(e, "question", data.answers.length + 1);
+          setError(readableError(e));
         }
       }
-    } catch (e) { setError(readableError(e)); }
+    } catch (e) { problem(e, "start"); setError(readableError(e)); }
     finally { pending.current = false; setBusy(false); }
   }
 
@@ -154,6 +173,7 @@ export default function MaloktoGame() {
     try {
       await openQuestion(run, index);
     } catch (e) {
+      problem(e, "question", index + 1);
       if (e instanceof ApiError && e.status === 409) {
         const current = await api<Run>(`/games/${run.id}`).catch(() => null);
         if (current && current.answers.length !== index) {
@@ -173,12 +193,19 @@ export default function MaloktoGame() {
       const data = await api<AnswerResponse>(`/games/${run.id}/answers`, "POST", { index, answer: { text: answer } });
       setRun({ ...run, answers: [...run.answers, data.answer], completed: data.completed, published: data.published, score: data.score });
       setPhase("reveal");
+      const p = { game: "malokto", mode: "daily", day: run.challenge.day, signed_in: !!access.user };
+      reachGoalOnce(MALOKTO_GOALS.roundComplete, run.id + ":" + index, {
+        ...p, round: index + 1, score: data.answer.score, timed_out: data.answer.name === null,
+        category: question?.category ?? "unknown",
+      });
+      if (data.completed) reachGoalOnce(MALOKTO_GOALS.gameComplete, run.id, { ...p, score: data.score ?? 0 });
       if (data.completed) window.dispatchEvent(new Event(PLAY_PROGRESS_UPDATED));
     } catch (e) {
+      problem(e, "answer", index + 1);
       timeoutAttempted.current = answer === null;
       setError(readableError(e));
     } finally { pending.current = false; setBusy(false); }
-  }, [run, index]);
+  }, [run, index, access.user, question?.category]);
 
   useEffect(() => {
     if (phase !== "question") return;

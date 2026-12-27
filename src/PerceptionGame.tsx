@@ -15,7 +15,7 @@ import ChallengeContext, { readChallengeToken } from "./ChallengeContext";
 import PerceptionResults, { perceptionFeedback } from "./PerceptionResults";
 import PerceptionPreview from "./PerceptionPreview";
 import PerceptionBoard from "./PerceptionBoard";
-import { PERCEPTION_GOALS, reachGoal } from "./analytics";
+import { PERCEPTION_GOALS, reachGoal, reachGoalOnce } from "./analytics";
 import { PERCEPTION_COUNTDOWN_MS, PERCEPTION_KINDS, perceptionBoardUrl, perceptionDayLabel, perceptionNames, perceptionRules, type PerceptionAnswer, type PerceptionInput, type PerceptionTask } from "./perception";
 import { RHYTHM_CUE_START, RHYTHM_GUIDED_TAPS, RHYTHM_SOLO_TAPS, rhythmCueAt } from "./perceptionRhythm";
 import "./perception.css";
@@ -65,7 +65,9 @@ export default function PerceptionGame() {
   const emit = (name: keyof typeof PERCEPTION_GOALS, params: Record<string, string | number | boolean> = {}, unique?: string) => {
     if (unique && notified.current.has(unique)) return;
     if (unique) notified.current.add(unique);
-    reachGoal(PERCEPTION_GOALS[name], { game: "perception", mode: "daily", ...(day ? { day } : {}), ...params });
+    const data = { game: "perception", mode: "daily", ...(day ? { day } : {}), ...params };
+    if (unique) reachGoalOnce(PERCEPTION_GOALS[name], unique, data);
+    else reachGoal(PERCEPTION_GOALS[name], data);
   };
   useEffect(() => {
     let alive = true;
@@ -137,7 +139,7 @@ export default function PerceptionGame() {
   }, []);
   useEffect(() => {
     if (phase !== "finished" || !run) return;
-    emit("resultView", { score, signed_in: !!user }, `view:${run.id}:${!!user}`);
+    emit("resultView", { score, signed_in: !!user }, `view:${run.id}`);
   }, [phase, run?.id, user?.id]);
   function prepareAudio() {
     if (!sound || kind !== "tempo") return;
@@ -182,7 +184,7 @@ export default function PerceptionGame() {
       if (!data) return;
       setRun(data); setIndex(Math.min(data.answers?.length ?? 0, 4));
       if (data.completed) setPhase("finished");
-      else { setPhase("ready"); emit("gameStart", { run_id: data.id, resumed: !!data.answers?.length }, `start:${data.id}`); }
+      else { setPhase("ready"); emit("gameStart", { resumed: !!daily?.attempt || !!data.answers?.length, signed_in: !!access.user }, `start:${data.id}`); }
     } catch (e) { setError(errorText(e)); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -213,7 +215,7 @@ export default function PerceptionGame() {
       if (task.kind !== "tempo") setValue((fresh.answers![index] as PerceptionAnswer).guess);
       setPhase("round-result");
       emit("roundComplete", { round: index + 1, kind, score: fresh.answers![index].score, skipped: !!input.skipped }, `${fresh.id}:answered:${index}`);
-      if (fresh.completed) emit("gameComplete", { score: fresh.score ?? fresh.answers!.reduce((sum, a) => sum + a.score, 0), run_id: fresh.id }, `${fresh.id}:complete`);
+      if (fresh.completed) emit("gameComplete", { score: fresh.score ?? fresh.answers!.reduce((sum, a) => sum + a.score, 0), signed_in: !!access.user }, `${fresh.id}:complete`);
     } catch (e) { setError(errorText(e)); }
     finally { pending.current = false; setBusy(false); }
   }

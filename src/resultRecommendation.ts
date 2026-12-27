@@ -2,14 +2,8 @@ import type { GameId } from "./account";
 import { PLAY_GOALS, reachGoal, reachGoalOnce, type MetrikaParams } from "./analytics";
 import { alternateShadeMode, validShadeMode, type ShadeMode } from "./colorfle";
 
-export const resultRecommendations = {
-  perception: "naglaz",
-  geo: "naglaz",
-  naglaz: "colorfle",
-  colorfle: "circle",
-  circle: "pressure",
-  flow: "line",
-} as const;
+import { resultRecommendations } from "./resultTargets";
+export { resultRecommendations };
 
 type Source = keyof typeof resultRecommendations;
 export type ResultOffer =

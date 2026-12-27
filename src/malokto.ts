@@ -1,6 +1,7 @@
 import { geoDailyTime } from "./geoDaily";
 
 export const MALOKTO_ROUNDS = 5;
+export const UNKNOWN_MALOKTO_ANSWER = "Такого ответа пока нет в списке. Попробуй другой.";
 export const MALOKTO_READ_MS = 2_000;
 export const MALOKTO_ROUND_MS = 30_000;
 export const MALOKTO_MAX = 500;

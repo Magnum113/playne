@@ -1,0 +1,387 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { buildApp } from "../server/app";
+import { entryLogin, entrySeen, registerFinish } from "../server/retention";
+import { maintainRetention } from "../server/retention-report";
+import { geoDailyDate } from "../src/geoDaily";
+import { GEO_SCORE_VERSION } from "../src/geo";
+import { type RetentionData } from "../src/retentionData";
+
+const db = process.env.TEST_DATABASE_URL;
+(db ? describe : describe.skip)("Playne first touch and return test", () => {
+  let main: Pool, pool: Pool, app: Awaited<ReturnType<typeof buildApp>>;
+  const origin = "https://retention.test";
+  const hash = (s: string) => createHash("sha256").update(s.repeat(43)).digest("hex");
+  const guest = (s: string) => "playne_guest=" + s.repeat(43);
+  const auth = (s: string) => "playne_session=" + s.repeat(43);
+  const report = "/api/retention/report";
+  let owner: string, player: string;
+  const get = (url: string, cookie = "", entry?: string) =>
+    app.inject({ url, headers: { cookie, ...(entry ? { "x-playne-entry": entry } : {}) } });
+  const read = async (query = "") => {
+    const r = await get(report + query, auth("a"));
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json() as RetentionData;
+  };
+  const path = (id: string) => "/api/games/" + id + "/route-offer";
+  const post = (id: string, s: string, step: string) =>
+    app.inject({ method: "POST", url: path(id), headers: { cookie: guest(s), origin }, payload: { step } });
+  // Explicit times independent of the test machine's time zone.
+  const finish = async (
+    s: string,
+    options: {
+      game?: string;
+      mode?: string;
+      at?: string;
+      owner?: string;
+      comparison?: boolean;
+      day?: string;
+    } = {},
+  ) => {
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      const id = randomUUID();
+      await c.query(
+        `INSERT INTO playne_games(id,browser_hash,owner_id,game,mode,challenge,completed_at,created_at)
+        VALUES($1,$2,$3,$4,$5,$6,${options.at || "now()"},${options.at || "now()"})`,
+        [
+          id,
+          hash(s),
+          options.owner ?? null,
+          options.game ?? "naglaz",
+          options.mode ?? "classic",
+          { comparison: !!options.comparison, day: options.day ?? geoDailyDate() },
+        ],
+      );
+      await registerFinish(c, id, owner);
+      await c.query("COMMIT");
+      return id;
+    } catch (e) {
+      await c.query("ROLLBACK");
+      throw e;
+    } finally {
+      c.release();
+    }
+  };
+  beforeAll(async () => {
+    if (!db || new URL(db).pathname !== "/playne_test") throw Error("Isolated test DB only");
+    main = new Pool({ connectionString: db });
+    await main.query("CREATE SCHEMA playne_retention_test");
+    pool = new Pool({ connectionString: db, options: "-c search_path=playne_retention_test" });
+    const schema = readFileSync("server/schema.sql", "utf8");
+    await pool.query(schema);
+    await pool.query(schema);
+    for (const s of ["a", "b"]) {
+      const id = (
+        await pool.query("INSERT INTO playne_users(nickname) VALUES($1) RETURNING id", ["Test " + s])
+      ).rows[0].id;
+      if (s === "a") owner = id;
+      else player = id;
+      await pool.query(
+        "INSERT INTO playne_auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 day')",
+        [hash(s), id],
+      );
+    }
+    app = await buildApp(pool, {
+      origin,
+      redirect: origin + "/api/auth/yandex/callback",
+      secure: true,
+      yandexId: "test",
+      yandexSecret: "test",
+      revision: "test",
+      email: { adminId: owner, origin, secret: "" },
+    });
+  });
+  beforeEach(async () => {
+    await pool.query(
+      "DELETE FROM playne_games;DELETE FROM playne_entries;UPDATE playne_route_plan SET started_at=now()-interval '30 days',closed_at=NULL,final_report=NULL;",
+    );
+  });
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+    await main?.query("DROP SCHEMA IF EXISTS playne_retention_test CASCADE");
+    await main?.end();
+  });
+
+  it("uses only the first safe channel and page, including across login and return", async () => {
+    expect((await get("/api/me", guest("x"), "search.naglaz.compact")).statusCode).toBe(200);
+    await get("/api/me", guest("x"), "paid.colorfle.wide");
+    await get("/api/me", guest("m"), "search.account.secret.full.url");
+    await finish("x");
+    await entryLogin(pool, hash("x"), false);
+    await pool.query(
+      "UPDATE playne_entries SET first_at=now()-interval '6 days', created_at=now()-interval '6 days'",
+    );
+    await finish("x", { game: "malokto", mode: "daily" });
+    let r = await read();
+    expect(r.entries.find((x) => x.dimension === "all")).toMatchObject({
+      total: 1,
+      new_visits: 1,
+      finished: 1,
+      signed: 1,
+      mature: 0,
+      returned: 0,
+    });
+    expect(r.entries.find((x) => x.dimension === "landing")?.key).toBe("naglaz");
+    expect(r.entries.find((x) => x.dimension === "channel")?.key).toBe("search");
+    expect(r.daily[0]).toMatchObject({ game: "malokto", starts: 1, finished: 1 });
+    await pool.query(
+      "UPDATE playne_entries SET first_at=now()-interval '8 days', returned_at=now()-interval '2 days', created_at=now()-interval '8 days'",
+    );
+    r = await read("?channel=search&viewport=compact&days=28");
+    expect(r.entries[0]).toMatchObject({ mature: 1, returned: 1 });
+    expect((await read("?channel=paid")).entries[0].total).toBe(0);
+    expect((await read("?days=7")).entries[0].total).toBe(0);
+  });
+
+  it("keeps all reports owner-only, even for an authenticated player", async () => {
+    expect((await get(report)).statusCode).toBe(401);
+    expect((await get(report, auth("b"))).statusCode).toBe(403);
+    expect((await get("/api/account", auth("b"))).json()).not.toHaveProperty("retentionReportAvailable");
+    expect((await get("/api/account", auth("a"))).json().retentionReportAvailable).toBe(true);
+    expect((await get(report + "?days=99", auth("a"))).statusCode).toBe(400);
+    await entrySeen(pool, "paid.home.wide", hash("a"), owner, owner);
+    await finish("a", { owner });
+    await finish("a", { owner });
+    const r = await read();
+    expect(r.entries[0].total).toBe(0);
+    expect(r.test.arms.map((a) => a.assigned)).toEqual([0, 0]);
+    expect(JSON.stringify(r)).not.toContain(owner);
+  });
+
+  it("balances repeats and switches, keeps ITT, deduplicates events, rejects foreign browsers", async () => {
+    const first = await finish("x");
+    expect((await get(path(first), guest("x"))).json().offer).toBeNull();
+    const x = await finish("x");
+    await finish("y");
+    const y = await finish("y", { game: "colorfle" });
+    const arms = (await read()).test.arms;
+    expect(arms.map((a) => a.assigned)).toEqual([1, 1]);
+    expect(arms.map((a) => a.results)).toEqual([0, 0]);
+    const options = await Promise.all(
+      [
+        [x, "x"],
+        [y, "y"],
+      ].map(async ([id, s]) => ({ id, s, ...(await get(path(id), guest(s))).json().offer })),
+    );
+    const a = options.find((t) => t.arm === "A")!,
+      b = options.find((t) => t.arm === "B")!;
+    expect(a.action).toBe("control");
+    expect(b.action).toBe("start");
+    expect((await get(path(b.id), guest(a.s))).json().offer).toBeNull();
+    expect((await post(a.id, a.s, "click")).json().ok).toBe(false);
+    expect((await post(b.id, a.s, "click")).json().ok).toBe(false);
+    expect((await post(b.id, b.s, "win")).statusCode).toBe(400);
+    for (const step of ["click", "view", "result", "click"])
+      expect((await post(b.id, b.s, step)).json().ok).toBe(true);
+    await pool.query("UPDATE playne_games SET owner_id=$1 WHERE id=$2", [player, b.id]);
+    expect((await get(path(b.id), guest(b.s))).json().offer).toBeNull();
+    expect((await get(path(b.id), guest(b.s) + "; " + auth("b"))).json().offer.arm).toBe("B");
+    await finish(b.s, { game: "geo", mode: "daily", owner: player });
+    expect((await read()).test.arms[1]).toMatchObject({
+      assigned: 1,
+      views: 1,
+      clicks: 1,
+      results: 1,
+      route_finish: 1,
+      route_start: 1,
+      mature: 0,
+      returned: 0,
+    });
+    expect((await get(path(b.id), guest(b.s) + "; " + auth("b"))).json().offer).toBeNull();
+  });
+
+  it("offers resume and tomorrow, never an extra daily attempt", async () => {
+    await finish("s");
+    const id = await finish("s");
+    await pool.query("UPDATE playne_route_test SET arm='B'");
+    await pool.query(
+      "INSERT INTO playne_games(browser_hash,game,mode,challenge) VALUES($1,'geo','daily',$2)",
+      [hash("s"), { day: geoDailyDate() }],
+    );
+    expect((await get(path(id), guest("s"))).json().offer.action).toBe("continue");
+    await finish("d");
+    const done = await finish("d", { game: "geo", mode: "daily" });
+    await pool.query("UPDATE playne_route_test SET arm='B'");
+    expect((await get(path(done), guest("d"))).json().offer.action).toBe("tomorrow");
+    expect((await post(done, "d", "click")).json().ok).toBe(false);
+    expect((await read()).test.arms[1].route_eligible).toBe(1);
+    await pool.query("UPDATE playne_route_test SET day=day-1");
+    expect((await get(path(done), guest("d"))).json().offer).toBeNull();
+  });
+
+  it("does not recruit older users, private comparisons, third games or games across midnight", async () => {
+    await finish("x", { at: "now()-interval '31 minutes'" });
+    await finish("x");
+    await finish("x");
+    await finish("z", { owner: player, at: "now()-interval '5 days'" });
+    await finish("w", { owner: player });
+    await finish("w", { owner: player });
+    await finish("v", { comparison: true });
+    await finish("v");
+    await finish("n", {
+      at: "(date_trunc('day',now() AT TIME ZONE 'Europe/Moscow') - interval '24 hours 1 min') AT TIME ZONE 'Europe/Moscow'",
+    });
+    await finish("n", {
+      at: "(date_trunc('day',now() AT TIME ZONE 'Europe/Moscow') - interval '23 hours 59 min') AT TIME ZONE 'Europe/Moscow'",
+    });
+    expect((await pool.query("SELECT * FROM playne_route_test")).rows).toHaveLength(0);
+  });
+
+  it("keeps one allocation for simultaneous finishes and retains the original assignment", async () => {
+    await Promise.all([finish("p"), finish("p")]);
+    const old = (await pool.query("SELECT * FROM playne_route_test")).rows;
+    expect(old).toHaveLength(1);
+    await finish("p");
+    expect((await pool.query("SELECT * FROM playne_route_test")).rows).toEqual(old);
+  });
+
+  it("uses the later completion time even when transaction start order is reversed", async () => {
+    const at = (m: number) =>
+      `((now() AT TIME ZONE 'Europe/Moscow')::date + time '00:0${m}') AT TIME ZONE 'Europe/Moscow'`;
+    await finish("r", { at: at(2) });
+    const id = await finish("r", { at: at(1) });
+    expect((await get(path(id), guest("r"))).json().offer).toBeTruthy();
+    expect((await read()).test.arms.reduce((n, x) => n + x.follow, 0)).toBe(0);
+  });
+
+  it("retains unfinished route starts after cleanup without counting just a landing", async () => {
+    await finish("e");
+    await finish("e");
+    const total = async () => (await read()).test.arms.reduce((n, x) => n + x.route_start, 0);
+    await get("/api/geo/daily", guest("e"));
+    expect(await total()).toBe(0);
+    const go = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/games",
+        headers: { cookie: guest("e"), origin },
+        payload: { game: "geo", mode: "daily", geoRulesVersion: GEO_SCORE_VERSION },
+      });
+    const start = await go();
+    expect(start.statusCode, start.body).toBe(200);
+    expect((await go()).json().id).toBe(start.json().id);
+    expect(await total()).toBe(1);
+    await pool.query("DELETE FROM playne_games WHERE id=$1", [start.json().id]);
+    expect(await total()).toBe(1);
+    expect((await read()).test.arms.reduce((n, x) => n + x.route_finish, 0)).toBe(0);
+  });
+
+  it("distinguishes open, accepted, unanswered and timed-out rounds without exposing text", async () => {
+    await get("/api/me", guest("i"), "social.malokto.compact");
+    await pool.query(
+      `INSERT INTO playne_games(browser_hash,game,mode,challenge,answers)
+      VALUES($1,'malokto','daily',$2,$3),($1,'perception','daily',$2,$4)`,
+      [
+        hash("i"),
+        { rounds: { 0: 1, 1: 2, 2: 3 } },
+        JSON.stringify([{ name: null }, { name: "private-example" }]),
+        JSON.stringify([{ score: 17 }]),
+      ],
+    );
+    const r = await read("?channel=social");
+    expect(r.daily[0]).toMatchObject({ game: "malokto", starts: 1, finished: 0, rounds: 2, timeouts: 1 });
+    expect(r.daily[0].stages.slice(0, 4)).toEqual([
+      { opened: 1, answered: 1, timeouts: 1 },
+      { opened: 1, answered: 1, timeouts: 0 },
+      { opened: 1, answered: 0, timeouts: 0 },
+      { opened: 0, answered: 0, timeouts: 0 },
+    ]);
+    expect(r.daily[1].stages[0]).toEqual({ opened: 1, answered: 1, timeouts: 0 });
+    expect((await read("?channel=paid")).daily).toEqual([]);
+    expect(JSON.stringify(r)).not.toContain("private-example");
+  });
+
+  it("stops at 385 per arm, even if multiple finishes arrive together, and never reopens", async () => {
+    await pool.query(`WITH runs AS (
+        INSERT INTO playne_games(browser_hash,game,mode,challenge,completed_at)
+        SELECT lpad(i::text,64,'0'),'naglaz','classic','{}',now() FROM generate_series(1,768) AS i
+        RETURNING id,browser_hash
+      ) INSERT INTO playne_route_test(browser_hash,run_id,arm,day,was_guest,already_done)
+        SELECT browser_hash,id,CASE WHEN right(browser_hash,1)::int%2=0 THEN 'A' ELSE 'B' END,
+          (now() AT TIME ZONE 'Europe/Moscow')::date,true,false FROM runs`);
+    const visitors = ["f", "g", "h", "i"];
+    await Promise.all(visitors.map((s) => finish(s)));
+    await Promise.all(visitors.map((s) => finish(s)));
+    const { test } = await read();
+    expect(test.stopped).not.toBeNull();
+    expect(test.final).toBe(false);
+    expect(test.arms.map((a) => a.assigned)).toEqual([385, 385]);
+    await pool.query(readFileSync("server/schema.sql", "utf8"));
+    await finish("w");
+    await finish("w");
+    expect((await read()).test.stopped).toBe(test.stopped);
+    expect((await pool.query("SELECT count(*)::int AS n FROM playne_route_test")).rows[0].n).toBe(770);
+  });
+
+  it("counts a return on day seven, not day eight, and freezes aggregate results", async () => {
+    const at = (day: number, min: number) =>
+      `(((now() AT TIME ZONE 'Europe/Moscow')::date-${day}) + time '12:0${min}') AT TIME ZONE 'Europe/Moscow'`;
+    for (const s of ["v", "u"]) {
+      await finish(s, { at: at(9, 1) });
+      await finish(s, { at: at(9, 2) });
+      await finish(s, { at: at(s === "v" ? 2 : 1, 1) });
+    }
+    await pool.query("UPDATE playne_route_plan SET closed_at=now()");
+    await maintainRetention(pool, owner);
+    const result = (await read()).test;
+    expect(result.final).toBe(true);
+    expect(result.arms.map((x) => x.mature)).toEqual([1, 1]);
+    expect(result.arms.reduce((n, x) => n + x.returned, 0)).toBe(1);
+    await pool.query("UPDATE playne_route_test SET assigned_at=now()-interval '181 days'");
+    await maintainRetention(pool, owner);
+    expect((await pool.query("SELECT * FROM playne_route_test")).rowCount).toBe(0);
+    expect((await read()).test).toEqual(result);
+  });
+
+  it("counts an ordinary recommendation after login and a full return from a linked device", async () => {
+    const time = (m: number) =>
+      `(((now() AT TIME ZONE 'Europe/Moscow')::date-10) + time '11:${String(m).padStart(2, "0")}') AT TIME ZONE 'Europe/Moscow'`;
+    await finish("g", { at: time(1) });
+    const id = await finish("g", { at: time(3) });
+    await pool.query("UPDATE playne_games SET owner_id=$1 WHERE id=$2", [player, id]);
+    await pool.query("UPDATE playne_route_test SET signed_at=assigned_at+interval '1 minute'");
+    await finish("g", { owner: player, game: "colorfle", at: time(18) });
+    await finish("h", { owner: player, at: "now()-interval '6 days'" });
+    const a = (await read()).test.arms.find((x) => x.assigned === 1);
+    expect(a).toMatchObject({
+      follow: 1,
+      follow_eligible: 1,
+      suggestion_eligible: 1,
+      suggestion_finished: 1,
+      mature: 1,
+      guests: 1,
+      logins: 1,
+      returned: 1,
+      next_day: 0,
+    });
+  });
+
+  it("removes account-linked and current-browser measurements on deletion, leaving other visitors alone", async () => {
+    const uid = (await pool.query("INSERT INTO playne_users(nickname) VALUES('Local') RETURNING id"))
+      .rows[0].id;
+    await pool.query(
+      "INSERT INTO playne_auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 day')",
+      [hash("d"), uid],
+    );
+    for (const s of ["x", "z", "y"]) await entrySeen(pool, "direct.home.compact", hash(s));
+    await finish("x", { owner: uid });
+    await finish("x", { owner: uid });
+    expect((await read()).test.arms.reduce((n, x) => n + x.assigned, 0)).toBe(1);
+    const result = await app.inject({
+      method: "POST",
+      url: "/api/account/delete",
+      headers: { cookie: guest("z") + "; " + auth("d"), origin },
+      payload: { confirmation: "delete" },
+    });
+    expect(result.statusCode).toBe(200);
+    expect((await pool.query("SELECT browser_hash FROM playne_entries")).rows).toEqual([
+      { browser_hash: hash("y") },
+    ]);
+    expect((await pool.query("SELECT count(*)::int AS n FROM playne_route_test")).rows[0].n).toBe(0);
+  });
+});

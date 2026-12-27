@@ -1,4 +1,56 @@
 import type { PoolClient } from "pg";
+
+// Keep the rolling cap across changes of address/schedule. For an engagement
+// pause use accepted general reminders for the current subscription only.
+// Mail pixel opens and link scanners are not proof of a visit to Playne.
+const capUntil = `(SELECT max(o.submitted_at) + interval '168 hours'
+     FROM playne_email_outbox o WHERE o.user_id=contact.user_id
+       AND o.kind='reminder' AND o.submitted_at IS NOT NULL)`;
+const pauseUntil = `(SELECT CASE WHEN count(*)=2 AND bool_and(unanswered)
+        AND max(sent) - min(sent) < interval '672 hours'
+        THEN max(sent) + interval '672 hours' END
+     FROM (
+       SELECT o.submitted_at sent,
+         o.visited_at IS NULL AND o.game_started_at IS NULL AND o.game_completed_at IS NULL AS unanswered
+       FROM playne_email_outbox o
+       WHERE o.user_id=contact.user_id AND o.generation=contact.generation
+         AND o.kind='reminder' AND o.status='accepted' AND o.submitted_at IS NOT NULL
+       ORDER BY o.submitted_at DESC, o.id DESC LIMIT 2
+     ) recent)`;
+export const reminderNextSQL = `greatest(${capUntil}, ${pauseUntil})`;
+
+// Count each subscriber once. A four-week pause takes priority over the
+// shorter weekly cap, even in the week immediately following the second mail.
+export async function reminderSummary(
+  db: Pick<PoolClient, "query">, now: number, version: string, admin?: string,
+) {
+  const { rows } = await db.query(
+    `WITH limits AS (
+       SELECT ${capUntil} AS weekly, ${pauseUntil} AS pause
+       FROM playne_email_contacts contact
+       WHERE enabled AND purpose='general' AND reminders_enabled
+         AND NOT provider_unsubscribed AND verified_at IS NOT NULL
+         AND consent_version=$2 AND user_id::text IS DISTINCT FROM $3
+     )
+     SELECT count(*)::int AS active,
+       count(*) FILTER(WHERE pause>$1)::int AS paused,
+       count(*) FILTER(WHERE weekly>$1 AND (pause IS NULL OR pause<=$1))::int AS waiting
+     FROM limits`, [new Date(now),version,admin ?? null],
+  );
+  return rows[0] as {active:number;paused:number;waiting:number};
+}
+
+export async function reminderAllowed(
+  c: Pick<PoolClient, "query">, userId: string, now: number,
+) {
+  const { rows } = await c.query(
+    `SELECT coalesce(${reminderNextSQL} <= $2::timestamptz, true) AS allowed
+     FROM playne_email_contacts contact WHERE user_id=$1`,
+    [userId, new Date(now)],
+  );
+  return rows[0]?.allowed === true;
+}
+
 export const DEFAULT_REMINDERS = {
   enabled: true,
   days: [1, 3, 5],

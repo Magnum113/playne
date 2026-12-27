@@ -1,6 +1,8 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import type { GameId } from "./account";
 import { playCatalog } from "./playSuggestions";
+import { resultLinks } from "./resultTargets";
+import RouteOffer from "./RouteOffer";
 import { reachGoal, PLAY_GOALS } from "./analytics";
 import {
   hasResultRecommendation,
@@ -11,11 +13,7 @@ import {
 } from "./resultRecommendation";
 import "./game-results.css";
 
-const next: Partial<Record<GameId, GameId>> = {
-  pressure: "line",
-  malokto: "perception",
-  line: "flash",
-};
+const next: Partial<Record<GameId, GameId>> = resultLinks;
 
 export function ResultRecommendationCard({
   offer,
@@ -162,11 +160,13 @@ function RecommendationArt({
 export default function NextGame({
   game,
   runId,
+  confirmed = true,
   preview = false,
   compact = false,
 }: {
   game: GameId;
   runId?: string;
+  confirmed?: boolean;
   preview?: boolean;
   compact?: boolean;
 }) {
@@ -186,6 +186,7 @@ export default function NextGame({
           art={<RecommendationArt game={id} />}
           preview={preview}
         />
+        {!preview && confirmed && <RouteOffer runId={runId} />}
       </aside>
     );
   }
@@ -209,6 +210,7 @@ export default function NextGame({
       >
         Попробовать «{item.name}» →
       </a>
+      {!preview && confirmed && <RouteOffer runId={runId} />}
     </aside>
   );
 }

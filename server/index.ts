@@ -43,7 +43,7 @@ const pool = new Pool({
 });
 async function main() {
   if (process.argv.includes("--email-report")) {
-    console.log(JSON.stringify(await emailExperimentReport(pool), null, 2));
+    console.log(JSON.stringify(await emailExperimentReport(pool, Date.now(), email.adminId), null, 2));
     await pool.end();
     return;
   }

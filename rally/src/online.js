@@ -1,4 +1,5 @@
 import { timeText } from './race.js';
+import { entryHeaders } from '../../src/entrySource.ts';
 import {
   SNOW_MANUAL,
   CITY_MANUAL,
@@ -40,6 +41,7 @@ function node(tag, value) {
 
 async function request(path, data) {
   const res = await fetch('/api/race/' + path, {
+    ...(path === ranking ? { headers: entryHeaders() } : {}),
     credentials: 'same-origin',
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),

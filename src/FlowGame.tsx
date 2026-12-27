@@ -1673,7 +1673,7 @@ export function FlowSession({
                   }}
                 />
               </div>
-              <NextGame game="flow" runId={active.id} />
+              <NextGame game="flow" runId={active.id} confirmed={!save.pending.some(p=>p.id===active.id)} />
               <div className="flow-result-links">
                 <button type="button" onClick={() => replayAttempt("replay")}>
                   Переиграть

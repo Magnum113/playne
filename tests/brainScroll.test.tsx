@@ -145,6 +145,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetAllMocks();
   mock.api.mockImplementation(async (path: string) => {
+    if (/^\/games\/[a-f0-9-]+\/route-offer$/.test(path))
+      return { offer: null };
     if (path === "/play/progress")
       return playProgressFixture({ day: brainMoscowDate() });
     if (path === "/email/settings")
@@ -186,7 +188,7 @@ afterEach(() => {
       expect(
         path === "/play/progress" ||
           path === "/email/settings" ||
-          /^\/games\/[a-f0-9-]+\/insight$/.test(path),
+          /^\/games\/[a-f0-9-]+\/(?:insight|route-offer)$/.test(path),
       ).toBe(true);
     expect(network).not.toHaveBeenCalled();
   } finally {
@@ -420,6 +422,8 @@ describe("brain round scroll and focus", () => {
     expect(mock.api).toHaveBeenCalledWith("/play/progress");
     expect(mock.brainStart).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTime(31_000));
+    expect(mock.api.mock.calls.filter(([url]) => url.endsWith("/route-offer")))
+      .toEqual([[`/games/${runId}/route-offer`]]);
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 

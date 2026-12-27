@@ -1,4 +1,5 @@
 import { MALOKTO_ROUNDS, MALOKTO_ROUND_MS, type MaloktoAnswer } from "../src/malokto";
+import { UNKNOWN_MALOKTO_ANSWER } from "../src/malokto";
 import { winterQuestions } from "./malokto-winter";
 
 export const MALOKTO_BANK_START = "2026-11-23";
@@ -296,6 +297,6 @@ export function evaluateMalokto(
   const match = task.answers.find(({ name, aliases }) =>
     [name, ...aliases].some(alias => normalizeRareAnswer(alias) === normalized),
   );
-  if (!match) throw Error("Такого ответа пока нет в списке. Попробуй другой.");
+  if (!match) throw Error(UNKNOWN_MALOKTO_ANSWER);
   return { name: match.name, score: match.score, elapsedMs };
 }

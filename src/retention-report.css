@@ -1,0 +1,169 @@
+.retention-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  padding: 4px;
+  margin-block: 18px;
+  gap: 4px;
+}
+.retention-tabs button {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 6px;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.retention-tabs button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--purple-tint);
+}
+.retention-report .geo-report-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: 16px;
+}
+.retention-arms,
+.retention-target {
+  display: flex;
+  gap: 10px;
+}
+.retention-arms > div {
+  padding: 16px;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  display: grid;
+  align-content: start;
+  font-size: 13px;
+  color: var(--muted);
+}
+.retention-arms > div:nth-child(2) {
+  background: var(--mint-tint);
+}
+.retention-arms strong {
+  color: var(--text);
+  font-size: 28px;
+  margin-block: 4px;
+}
+.retention-target {
+  justify-content: space-between;
+  margin-block: 14px 0;
+  font-size: 13px;
+}
+.retention-target b {
+  white-space: nowrap;
+}
+.retention-report progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  accent-color: var(--mint);
+  margin-block: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line);
+}
+.retention-report progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.retention-report progress::-webkit-progress-value {
+  background: var(--mint);
+}
+.retention-report progress::-moz-progress-bar {
+  background: var(--mint);
+}
+.retention-report small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.retention-report th {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.retention-report th:first-child {
+  padding-right: 8px;
+}
+.retention-report td {
+  padding-left: 6px;
+  min-width: 60px;
+}
+.retention-report td small {
+  font-size: 11px;
+}
+.retention-breakdown {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-block: 16px;
+  flex-wrap: wrap;
+}
+.retention-breakdown select {
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 12px;
+  border: 1px solid var(--field-border);
+  padding-inline: 10px;
+  font: inherit;
+}
+.retention-refresh {
+  margin-top: 12px;
+  min-height: 44px;
+}
+@media (max-width: 760px) {
+  .retention-report .geo-report-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .retention-report .geo-report-filters label:nth-last-child(-n + 2) {
+    grid-column: auto;
+  }
+  .retention-report .geo-report-filters label:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  .retention-tabs button {
+    font-size: 12px;
+    padding: 4px 1px;
+    overflow-wrap: anywhere;
+  }
+  .retention-arms {
+    gap: 6px;
+  }
+  .retention-arms > div {
+    padding: 10px;
+    font-size: 12px;
+  }
+  .retention-report table {
+    font-size: 13px;
+  }
+  .retention-report td {
+    min-width: 48px;
+    padding-left: 4px;
+  }
+  .retention-report table thead th {
+    font-size: 12px;
+  }
+}
+@media (max-width: 355px) {
+  .retention-report .geo-report-filters {
+    grid-template-columns: 1fr;
+  }
+  .retention-report table {
+    font-size: 12px;
+  }
+  .retention-report td {
+    min-width: 36px;
+  }
+  .retention-report table thead th {
+    font-size: 11px;
+  }
+}

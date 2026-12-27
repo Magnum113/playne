@@ -52,7 +52,7 @@ export async function registerEmailRoutes(
     const user = await requireUser(req);
     if (!config.adminId || user.id !== config.adminId)
       throw emailError("Недостаточно прав.", 403);
-    return emailExperimentReport(pool);
+    return emailExperimentReport(pool, Date.now(), config.adminId);
   });
   app.get("/api/email/settings", async (req) =>
     emailSettings(pool, config, (await requireUser(req)).id),

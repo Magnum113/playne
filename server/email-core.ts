@@ -34,6 +34,8 @@ export type EmailConfig = {
 import { emailConsentPurpose } from "../src/emailConsent";
 import {
   reminderDue,
+  reminderAllowed,
+  reminderSummary,
   reminderClock,
   playedToday,
   remindersEnabled,
@@ -780,7 +782,9 @@ export async function deliverEmails(
         if (row.kind === "reminder") {
           cancel ||=
             contact?.consent_version !== EMAIL_CONSENT_VERSION ||
+            contact.provider_unsubscribed ||
             !reminderDue(contact, now) ||
+            !(await reminderAllowed(c, row.user_id, now)) ||
             row.payload.day !== reminderClock(now).day ||
             (await playedToday(c, row.user_id, now));
           if (!cancel)
@@ -976,7 +980,7 @@ export async function deliverEmails(
   }
 }
 
-export async function emailExperimentReport(pool: Pool, now = Date.now()) {
+export async function emailExperimentReport(pool: Pool, now = Date.now(), admin?: string) {
   const rows = (
     await pool.query(
       `SELECT variant,count(*)::int AS messages,count(DISTINCT user_id)::int AS recipients,
@@ -1046,6 +1050,7 @@ export async function emailExperimentReport(pool: Pool, now = Date.now()) {
   )).rows[0];
   return {
     activity: { totals: activity.find((r) => r.kind === null), byKind: activity.filter((r) => r.kind !== null) },
+    reminders: await reminderSummary(pool, now, EMAIL_CONSENT_VERSION, admin),
     current,
     health,
     live,

@@ -11,6 +11,7 @@ import GameAbout from "./GameAbout";
 import GameResultLayout from "./GameResultLayout";
 import BrainPreview from "./BrainPreview";
 import PlayNextStep from "./PlayNextStep";
+import RouteOffer from "./RouteOffer";
 import {
   DispatchBoard,
   FlashBoard,
@@ -899,6 +900,7 @@ export default function BrainGame({ game }: { game: BrainGameId }) {
                   (newDailyAvailable && !!access.user) || saveActionHasPriority
                 }
               />
+              <RouteOffer runId={run?.id} />
               {newDailyAvailable &&
                 (error || ranked.state.status === "error") && (
                   <p className="brain-error" role="alert">

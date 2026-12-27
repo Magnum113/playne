@@ -62,6 +62,11 @@ export function registerGeoDiagnostics(
     const location = d.place && run.challenge.unavailable?.includes(d.place) ? d.place : assigned;
     await pool.query(upsert, [run.id,d.round,run.mode,run.owner_id ? "account" : "guest",
       d.viewport,d.stage,[...new Set(d.steps)],[...flags],d.reason,d.problem,location,d.elapsed,d.load,d.longestStage,d.longestMs]);
+    if (run.mode==="daily" && d.problem) {
+      await pool.query(`UPDATE playne_route_test SET route_error=true
+        WHERE browser_hash=$1 AND day=$2 AND assigned_at<=now() AND NOT already_done AND NOT route_error`,
+        [run.browser_hash,run.challenge.day]).catch(()=>console.error("Route error metric unavailable"));
+    }
     return reply.code(204).send();
   });
 

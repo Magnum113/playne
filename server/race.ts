@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { setImmediate as giveTime } from "node:timers/promises";
+import { entrySeen, entryFinish } from "./retention";
 import {
   VERSION,
   CITY_VERSION,
@@ -119,6 +120,7 @@ export function registerRaceRoutes(
   browser: (req: FastifyRequest, reply: FastifyReply) => string,
   user: (req: FastifyRequest) => Promise<Player>,
   failure: (message: string, status?: number) => never,
+  admin?: string,
 ) {
   // Не держим клиента БД или блокировку строки в течение проверки физики.
   const checking = new Set<string>();
@@ -127,8 +129,9 @@ export function registerRaceRoutes(
     failure("Трасса обновилась. Перезагрузите игру.", 409);
 
   app.get("/api/race/leaderboard", async (req, reply) => {
-    browser(req, reply);
+    const hash=browser(req, reply);
     const player = await user(req);
+    await entrySeen(pool,req.headers["x-playne-entry"],hash,player?.id,admin);
     const query = req.query as {
       page?: string;
       mine?: string;
@@ -263,6 +266,7 @@ export function registerRaceRoutes(
           );
           if (!saved.rowCount)
             return failure("Заезд уже проверен. Обновите результаты.", 409);
+          await entryFinish(pool,hash,"race").catch(()=>console.error("Race metrics unavailable"));
           result = { ms, place, peak };
         } finally {
           checking.delete(id);

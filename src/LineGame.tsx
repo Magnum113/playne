@@ -584,7 +584,7 @@ export default function LineGame() {
                   </p>
                 </>
               ) : (
-                <><SaveResult run={ranked} game="line" /><NextGame game="line" /></>
+                <><SaveResult run={ranked} game="line" /><NextGame game="line" runId={run?.id} /></>
               )}
               <ShareResult runId={run?.id} />
               <details className="game-result-details">

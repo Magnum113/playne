@@ -1,0 +1,67 @@
+.route-offer {
+  min-inline-size: 0;
+  inline-size: 100%;
+  margin-block: 10px 0;
+  text-align: start;
+}
+.route-offer .route-offer-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  background: var(--panel);
+  font-size: 14px;
+  line-height: 1.25;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.route-offer .route-offer-copy {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.route-offer-copy > strong {
+  font-weight: 650;
+}
+.route-offer-copy > span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.route-offer .route-offer-body > svg:last-child {
+  color: var(--mint);
+}
+.route-offer .route-offer-body:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .route-offer a.route-offer-body:hover {
+    border-color: var(--mint);
+    background: var(--mint-tint);
+    color: var(--text);
+    text-decoration: none;
+  }
+}
+@media (max-width: 380px) {
+  .route-offer .route-offer-body {
+    gap: 8px;
+    padding-inline: 9px;
+  }
+  .route-offer-art {
+    width: 44px;
+    height: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-offer .route-offer-body {
+    transition: none;
+  }
+}

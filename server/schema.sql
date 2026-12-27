@@ -270,4 +270,37 @@ CREATE INDEX IF NOT EXISTS playne_email_streak_frequency ON playne_email_outbox(
 CREATE INDEX IF NOT EXISTS playne_comparison_owner ON playne_games(owner_id,game,(challenge->>'comparisonToken'),created_at) WHERE challenge->>'comparison'='true';
 ALTER TABLE playne_challenges ADD COLUMN IF NOT EXISTS short_code varchar(16);
 CREATE UNIQUE INDEX IF NOT EXISTS playne_challenges_short_code ON playne_challenges(short_code);
+
+-- First observed entry, not a browsing log. No URL, referrer, campaign ID or free text.
+CREATE INDEX IF NOT EXISTS playne_completed_browser ON playne_games(browser_hash,completed_at,id)
+ WHERE completed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS playne_race_completed_browser ON playne_race_runs(browser_hash,completed_at)
+ WHERE completed_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS playne_entries (
+ browser_hash char(64) PRIMARY KEY,
+ channel text NOT NULL CHECK(channel IN ('search','paid','direct','social','referral','challenge','email','unknown')),
+ landing text NOT NULL CHECK(landing IN ('home','naglaz','circle','colorfle','pressure','geo','route','line','flow','malokto','perception','race','brain','flash','rotate','slide','dispatch','guides','leaderboard','account','other')),
+ viewport text NOT NULL CHECK(viewport IN ('compact','wide')),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ returning_player boolean NOT NULL, owner_traffic boolean NOT NULL DEFAULT false,
+ signed_at timestamptz, first_game text, first_at timestamptz, returned_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS playne_entries_created ON playne_entries(created_at);
+-- The second confirmed result is the unit of allocation, not an impression.
+CREATE TABLE IF NOT EXISTS playne_route_plan (
+ name text PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT now(),
+ closed_at timestamptz, final_report jsonb
+);
+INSERT INTO playne_route_plan(name) VALUES ('route_v1') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS playne_route_test (
+ browser_hash char(64) PRIMARY KEY,
+ run_id uuid NOT NULL UNIQUE REFERENCES playne_games(id) ON DELETE CASCADE,
+ arm char(1) NOT NULL CHECK (arm IN ('A','B')),
+ day date NOT NULL, assigned_at timestamptz NOT NULL DEFAULT now(),
+ was_guest boolean NOT NULL, already_done boolean NOT NULL,
+ result_at timestamptz, viewed_at timestamptz, clicked_at timestamptz,
+ signed_at timestamptz, route_started_at timestamptz, route_error boolean NOT NULL DEFAULT false,
+ CHECK (arm='B' OR (viewed_at IS NULL AND clicked_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS playne_route_test_day ON playne_route_test(day);
 COMMIT;

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { resolveChallengeStart } from "./challenges";
+import { registerFinish } from "./retention";
 import { FLOW_VERSION, flowDay, makeFlowPuzzle, replayFlow } from "../src/flow";
 
 export async function claimFlow(client: Pool | PoolClient, userId: string, browserHash: string) {
@@ -17,6 +18,7 @@ export async function registerFlowRoutes(
   user: (req: any, client?: any) => Promise<{ id: string } | null>,
   failure: (message: string, status?: number) => never,
   origin: string,
+  admin?: string,
 ) {
   app.get("/api/flow/progress", async (req, reply) => {
     const b = browser(req, reply),
@@ -112,7 +114,7 @@ export async function registerFlowRoutes(
           key: input.key,
           day: input.kind === "daily" ? input.key : flowDay(),
         };
-        await c.query(
+        const inserted = await c.query(
           `INSERT INTO playne_games(id,browser_hash,owner_id,game,version,mode,challenge,answers,score_units,completed_at,published_at,expires_at) VALUES($1,$2,$3,'flow',$8,$4,$5,$6,$7,now(),CASE WHEN $3::uuid IS NOT NULL AND $4='classic' THEN now() ELSE NULL END,now()+interval '365 days') ON CONFLICT(id) DO NOTHING`,
           [
             input.id,
@@ -163,6 +165,7 @@ export async function registerFlowRoutes(
             "UPDATE playne_games SET owner_id=$1,published_at=CASE WHEN mode='classic' AND coalesce(challenge->>'comparison','false')<>'true' THEN completed_at ELSE NULL END WHERE id=$2 AND owner_id IS NULL",
             [u.id, stored.id],
           );
+        if (inserted.rowCount) await registerFinish(c,stored.id,admin);
         await c.query("COMMIT");
         return {
           saved: true,

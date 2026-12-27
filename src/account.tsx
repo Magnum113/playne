@@ -8,6 +8,7 @@ import {
 import { loginMessages, loginStatus, loginProblem, loginHref, reportBrowserBack, reportLogin, reportReturn, startLogin, type LoginIssue } from "./loginAnalytics";
 import { YandexLogin } from "./EmailPreferences";
 import { trackEmailSignup } from "./emailSignupAnalytics";
+import { entryHeaders } from "./entrySource";
 import { rememberPersonalRecord } from "./recordCelebrationState";
 import {
   bindRecommendationRun,
@@ -100,6 +101,7 @@ export async function api<T = any>(
     method,
     credentials: "same-origin",
     headers: {
+      ...(path === "/me" && method === "GET" ? entryHeaders() : {}),
       ...(path === "/me" && method === "GET" && typeof window !== "undefined" && loginStatus() === "success"
         ? { "X-Playne-Login": "return" } : {}),
       "X-Playne-Geo-Version": String(GEO_SCORE_VERSION),

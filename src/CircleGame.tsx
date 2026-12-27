@@ -372,7 +372,7 @@ export default function CircleGame() {
                   {canShare && (
                     <>
                       <ShareResult runId={ranked.state.id} />
-                      <NextGame game="circle" runId={ranked.state.id} />
+                      <NextGame game="circle" runId={ranked.state.id} confirmed={["complete","saved","save-error"].includes(ranked.state.status)} />
                     </>
                   )}
                 </div>

@@ -15,6 +15,7 @@ type MatureVariant = {
 };
 export type EmailReportData = {
   generatedAt: string; reportWindowDays: number;
+  reminders?: { active: number; paused: number; waiting: number };
   activity: { totals: Metrics; byKind: (Metrics & { kind: string })[] };
   current: (Metrics & { variant: string })[];
   health: { subscribers: number; last_callback: string | null; next_mature_at: string | null };
@@ -38,6 +39,12 @@ export function EmailReportView({ report }: { report: EmailReportData }) {
       <div><dt>Вернулись на сайт</dt><dd>{totals.visited_users}</dd></div>
     </dl>
     <p>Подписчиков: {report.health.subscribers}. В очереди: {totals.pending}. Проверка отправки: {totals.uncertain}. Ошибки отправки: {totals.failed}.</p>
+    {report.reminders && <div>
+      <h4>Общие напоминания</h4>
+      <p>Подписчиков без учёта владельца — {report.reminders.active}.
+        На паузе после двух писем без отклика — {report.reminders.paused}.
+        До конца недельного интервала ждут ещё {report.reminders.waiting}.</p>
+    </div>}
     <div className="email-report-scroll" role="region" aria-label="Отправки по типам писем" tabIndex={0}>
       <table><caption>Все письма Playne</caption><thead><tr>
         <th scope="col">Тип</th><th scope="col">Принято</th><th scope="col">Доставлено</th><th scope="col">Открыто</th><th scope="col">Получатели</th><th scope="col">Нажали ссылку</th><th scope="col">Вернулись</th><th scope="col">Начали игру</th><th scope="col">Завершили игру</th><th scope="col">Отписки</th><th scope="col">Жалобы</th>

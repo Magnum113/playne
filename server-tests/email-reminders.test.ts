@@ -20,6 +20,7 @@ import {
 import {
   confirmEmailSubscription,
   deliverEmails,
+  emailExperimentReport,
   emailSettings,
   hashAddress,
   notificationSnapshot,
@@ -345,6 +346,60 @@ describe("Reminder schedule boundaries", () => {
         status: "pending",
       });
       expect(JSON.stringify(rows[0].payload)).not.toContain("score");
+    });
+    const dayMs = 86400000;
+    async function previousReminder(id: string, daysAgo: number, visit = false) {
+      await pool.query(
+        `INSERT INTO playne_email_outbox(user_id,generation,kind,variant,experiment,payload,status,
+           submitted_at,raw_click_at,visited_at,opened_at)
+         SELECT user_id,generation,'reminder','A','prior','{}','accepted',$2,$2,
+           CASE WHEN $3 THEN $2::timestamptz END,$2 FROM playne_email_contacts WHERE user_id=$1`,
+        [id, new Date(now - daysAgo * dayMs), visit],
+      );
+    }
+    const queued = async () => (await pool.query(
+      "SELECT count(*)::int AS n FROM playne_email_outbox WHERE status='pending' AND kind='reminder'",
+    )).rows[0].n;
+
+    it("honours rolling 168h even after changing preferred days and rechecks the queue at delivery", async () => {
+      const p = await subscribe();
+      await previousReminder(p.id, 7 - 1 / 1440, true);
+      await prepareReminderEmails(pool, config, now);
+      expect((await emailExperimentReport(pool, now)).reminders).toEqual({active:1,paused:0,waiting:1});
+      expect(await queued()).toBe(0);
+      await prepareReminderEmails(pool, config, now + 60000);
+      expect(await queued()).toBe(1);
+      await previousReminder(p.id, 2, true);
+      const send = remote();
+      await deliverEmails(pool, config, send as typeof fetch, now + 60000);
+      expect(send).not.toHaveBeenCalled();
+      expect(await queued()).toBe(0);
+    });
+    it("pauses only general reminders after two ignored messages, even with opens and raw clicks", async () => {
+      const p = await subscribe();
+      await previousReminder(p.id, 14);
+      await previousReminder(p.id, 7);
+      await prepareReminderEmails(pool, config, now);
+      expect((await emailExperimentReport(pool, now)).reminders).toEqual({active:1,paused:1,waiting:0});
+      expect((await emailExperimentReport(pool, now, p.id)).reminders.active).toBe(0);
+      expect(await queued()).toBe(0);
+      await prepareReminderEmails(pool, config, now + 14 * dayMs);
+      expect(await queued()).toBe(0);
+      await prepareReminderEmails(pool, config, now + 21 * dayMs);
+      expect(await queued()).toBe(1);
+    });
+    it("honours a confirmed visit and does not block a personal rank alert during a pause", async () => {
+      const a = await subscribe(), b = await subscribe();
+      for (const p of [a,b]) {
+        await previousReminder(p.id,14);
+        await previousReminder(p.id,7,p === a);
+      }
+      await prepareReminderEmails(pool, config, now);
+      expect(await queued()).toBe(1);
+      await rankEvent(b.id);
+      await prepareRankEmails(pool, config, now);
+      expect((await pool.query("SELECT user_id,kind FROM playne_email_outbox WHERE status='pending'")).rows)
+        .toEqual(expect.arrayContaining([{user_id:a.id,kind:"reminder"},{user_id:b.id,kind:"rank"}]));
     });
     it("skips a completed zero-score private game both before preparation and before delivery", async () => {
       const p = await subscribe();

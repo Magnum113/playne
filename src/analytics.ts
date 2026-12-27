@@ -9,6 +9,21 @@ export const METRIKA_GOALS = {
   gameRestart: "naglaz_game_restart",
 } as const;
 
+export const MALOKTO_GOALS = {
+  gameStart: "malokto_game_start",
+  roundStart: "malokto_round_start",
+  roundComplete: "malokto_round_complete",
+  gameComplete: "malokto_game_complete",
+  resultView: "malokto_result_view",
+  problem: "malokto_problem",
+} as const;
+
+export const ROUTE_TEST_GOALS = {
+  result: "route_return_result",
+  view: "route_return_view",
+  click: "route_return_click",
+} as const;
+
 export const PERCEPTION_GOALS = {
   rulesOpen: "perception_rules_open",
   gameStart: "perception_game_start",
@@ -169,6 +184,8 @@ export const BRAIN_GAME_GOALS = {
 
 type Values<T> = T[keyof T];
 export type MetrikaGoal =
+  | Values<typeof MALOKTO_GOALS>
+  | Values<typeof ROUTE_TEST_GOALS>
   | Values<typeof PERCEPTION_GOALS>
   | Values<typeof METRIKA_GOALS>
   | Values<typeof CIRCLE_GOALS>

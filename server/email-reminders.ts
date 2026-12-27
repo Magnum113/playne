@@ -9,6 +9,8 @@ import {
 } from "./email-core";
 import {
   playedToday,
+  reminderNextSQL,
+  reminderAllowed,
   reminderClock,
   reminderDue,
 } from "./email-reminders-policy";
@@ -54,6 +56,8 @@ export async function prepareReminderEmails(
     await pool.query(
       `SELECT user_id FROM playne_email_contacts contact WHERE enabled AND verified_at IS NOT NULL AND purpose='general' AND consent_version=$1 AND reminders_enabled
       AND $2=ANY(reminder_days) AND reminder_time<=$3
+      AND NOT contact.provider_unsubscribed
+      AND coalesce(${reminderNextSQL} <= $5::timestamptz,true)
       AND NOT EXISTS(SELECT 1 FROM playne_email_outbox o WHERE o.user_id=contact.user_id AND kind='reminder' AND reminder_day=$4)
       AND NOT EXISTS(SELECT 1 FROM playne_games g WHERE g.owner_id=contact.user_id AND completed_at>=($4::date AT TIME ZONE 'Europe/Moscow') AND completed_at<(($4::date+1) AT TIME ZONE 'Europe/Moscow'))
       AND NOT EXISTS(SELECT 1 FROM playne_email_outbox o WHERE o.user_id=contact.user_id AND kind IN('rank','reminder','streak') AND (status IN('pending','sending','uncertain') OR submitted_at>$5::timestamptz-interval '24 hours'))
@@ -85,9 +89,11 @@ export async function prepareReminderEmails(
       ).rows[0];
       if (
         !contact?.enabled ||
+        contact.provider_unsubscribed ||
         !contact.verified_at ||
         contact.consent_version !== EMAIL_CONSENT_VERSION ||
         !reminderDue(contact, now) ||
+        !(await reminderAllowed(c, user.user_id, now)) ||
         (await playedToday(c, user.user_id, now))
       ) {
         await c.query("COMMIT");

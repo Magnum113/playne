@@ -1,4 +1,5 @@
 import NextGame from "./NextGame";
+import { RouteCard } from "./RouteOffer";
 import { EmailConsent } from "./EmailPreferences";
 import { AccountBests } from "./AccountBests";
 import { OverallStandings, OverallRules } from "./OverallLeaderboard";
@@ -2222,6 +2223,15 @@ export default function DesignSystem() {
                   <ResultStatus state="saved" ranking="/leaderboard/" />
                   <NextGame game="geo" preview />
                   <NextGame game="naglaz" preview />
+                </Sample>
+                <Sample title="Приглашение в маршрут" source="RouteCard">
+                  <p className="ds-note">
+                    Под рекомендацией игры показываем одну карточку. Если маршрут
+                    уже пройден, оставляем подсказку о завтрашней игре без ссылки.
+                  </p>
+                  <div className="route-offer"><RouteCard action="start" /></div>
+                  <div className="route-offer"><RouteCard action="continue" /></div>
+                  <div className="route-offer"><RouteCard action="tomorrow" /></div>
                 </Sample>
                 <Sample
                   title="Компактные настройки"
