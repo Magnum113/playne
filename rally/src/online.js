@@ -5,8 +5,7 @@ import { setAccountRecord } from './hud.js';
 const $ = (id) => document.getElementById(id);
 const enabled = import.meta.env.VITE_PLAYNE_RACE === '1' && location.protocol !== 'file:';
 const clock = (ms) => timeText(ms / 1000);
-const login = (id) =>
-  '/api/auth/yandex/start?return=' + encodeURIComponent('/race/' + (id ? '?claim=' + id : ''));
+const login = (query = '') => '/api/auth/yandex/start?return=' + encodeURIComponent('/race/' + query);
 const board = $('board');
 const route = new URL(location.href);
 const shortDate = new Intl.DateTimeFormat('ru-RU', {
@@ -43,6 +42,12 @@ async function request(path, data) {
   return result;
 }
 
+async function getGhost(id) {
+  const { frames, ms, nickname } = await request(id + '/ghost');
+  const bytes = Uint8Array.from(atob(frames), (ch) => ch.charCodeAt(0));
+  return { id, nickname, ms, at: ghostTrack(new Float32Array(bytes.buffer), ms) };
+}
+
 export function createOnline(menu) {
   if (!enabled) return { start() {}, finish() {}, ready() {}, record() {} };
   const profile = $('profile'),
@@ -52,6 +57,7 @@ export function createOnline(menu) {
     mine = $('myRank'),
     pages = $('pages');
   let selected = null,
+    signedIn = false,
     page = 1,
     historyMode = false,
     change = 0,
@@ -59,9 +65,15 @@ export function createOnline(menu) {
     guestResult;
   document.body.classList.add('online');
   $('leaders').hidden = $('saved').hidden = profile.hidden = false;
+  board.querySelector('.tabs').hidden = false;
+  function accountLinks() {
+    const query = guestResult ? '?claim=' + guestResult : selected ? '?ghost=' + selected.id : '';
+    profile.href = signedIn ? '/account/' : login(query);
+    account.href = !signedIn && historyMode && !guestResult ? login('?view=history') : profile.href;
+  }
   function accountView(nickname, best) {
-    const href = nickname ? '/account/' : login(guestResult);
-    profile.href = account.href = href;
+    signedIn = !!nickname;
+    accountLinks();
     profile.title = nickname ? 'Кабинет Playne · ' + nickname : 'Войти в Playne через Яндекс ID';
     profile.setAttribute('aria-label', profile.title);
     profile.querySelector('span').textContent = nickname || 'Войти';
@@ -79,7 +91,6 @@ export function createOnline(menu) {
       : guestResult
         ? 'Войти и сохранить заезд'
         : 'Войти через Яндекс ID';
-    board.querySelector('.tabs').hidden = !nickname;
     if (best !== undefined) setAccountRecord(nickname, best?.ms);
   }
   accountView(null);
@@ -92,6 +103,7 @@ export function createOnline(menu) {
 
   function choose(ghost) {
     selected = ghost;
+    accountLinks();
     $('picked').hidden = $('noGhost').hidden = !ghost;
     document.querySelector('.facts').hidden = !!ghost;
     $('opponent').textContent = ghost?.nickname || '';
@@ -112,11 +124,9 @@ export function createOnline(menu) {
     button.textContent = 'Загрузка…';
     button.disabled = true;
     try {
-      const result = await request(entry.id + '/ghost');
+      const ghost = await getGhost(entry.id);
       if (turn !== change || !board.open) return;
-      const bytes = Uint8Array.from(atob(result.frames), (ch) => ch.charCodeAt(0));
-      const at = ghostTrack(new Float32Array(bytes.buffer), result.ms);
-      choose({ id: entry.id, nickname: result.nickname, ms: result.ms, at });
+      choose(ghost);
     } catch (error) {
       if (turn !== change) return;
       problem(
@@ -154,6 +164,7 @@ export function createOnline(menu) {
     const turn = ++change;
     page = nextPage;
     historyMode = personal;
+    accountLinks();
     $('publicBoard').setAttribute('aria-pressed', String(!personal));
     $('myBoard').setAttribute('aria-pressed', String(personal));
     list.replaceChildren();
@@ -163,6 +174,18 @@ export function createOnline(menu) {
     $('boardHint').textContent = personal
       ? 'Выберите заезд, чтобы посоревноваться со своим призраком.'
       : 'Выберите соперника. Его призрак повторит лучший заезд, не мешая вам на трассе.';
+    if (personal && !signedIn) {
+      notice.replaceChildren(
+        node('b', 'Войдите в Playne'),
+        node(
+          'span',
+          guestResult
+            ? 'Сохраните последний заезд, чтобы проехать против своего призрака.'
+            : 'Здесь будут ваши результаты и повторы. История доступна только вам.',
+        ),
+      );
+      return;
+    }
     try {
       const data = await request('leaderboard?page=' + page + (personal ? '&mine=1' : ''));
       if (turn !== change || !board.open) return;
@@ -192,15 +215,18 @@ export function createOnline(menu) {
       $('entries').scrollTop = 0;
     } catch (error) {
       if (turn !== change) return;
-      if (error.status === 401 && personal) return load(1, false);
+      if (error.status === 401 && personal) {
+        accountView(null, null);
+        return load(1, true);
+      }
       problem(error.status === 409 ? error.message : 'Таблица не загрузилась. Проверьте подключение.', () =>
         load(),
       );
     }
   }
   function open(personal = false) {
-    if (board.open || !['menu', 'finished'].includes(document.body.dataset.state)) return;
-    board.showModal();
+    if (!['menu', 'finished'].includes(document.body.dataset.state)) return;
+    if (!board.open) board.showModal();
     load(1, personal);
   }
   $('leaders').onclick = $('afterLeaders').onclick = () => open();
@@ -218,18 +244,39 @@ export function createOnline(menu) {
     if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) board.close();
   });
 
+  const ghostId = route.searchParams.get('ghost');
+  const restored =
+    route.searchParams.has('auth') && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(ghostId)
+      ? getGhost(ghostId).catch(() => null)
+      : null;
+
+  function visitTab() {
+    if (!['#history', '#leaders'].includes(location.hash)) return false;
+    const personal = location.hash === '#history';
+    history.replaceState(null, '', location.pathname);
+    open(personal);
+    return true;
+  }
   async function ready() {
     const data = await initial;
     const claim = route.searchParams.get('claim');
     const auth = route.searchParams.get('auth');
-    if (auth || route.hash === '#leaders' || route.hash === '#history') {
-      history.replaceState(null, '', route.pathname);
-      if (auth === 'cancelled' && claim) {
-        guestResult = claim;
-        accountView(null);
-      }
-      if ((auth === 'success' && claim && data?.nickname) || route.hash === '#history') open(true);
-      else if (route.hash === '#leaders' || (claim && auth === 'cancelled')) open();
+    if (auth === 'cancelled' && claim) {
+      guestResult = claim;
+      accountView(null);
+    }
+    window.addEventListener('hashchange', visitTab);
+    if (visitTab() || !auth) return;
+    history.replaceState(null, '', route.pathname);
+    if (route.searchParams.get('view') === 'history' || (auth === 'success' && claim && data?.nickname)) {
+      open(true);
+    } else if (claim && auth === 'cancelled') {
+      open();
+    } else if (restored) {
+      const ghost = await restored;
+      if (lastRun || change || board.open) return;
+      if (ghost) choose(ghost);
+      else open();
     }
   }
 
@@ -270,7 +317,7 @@ export function createOnline(menu) {
         guestResult = result.id;
         accountView(null);
         const save = node('a', 'Войти и сохранить заезд');
-        save.href = login(guestResult);
+        save.href = login('?claim=' + guestResult);
         status.replaceChildren(save);
       }
     } catch (error) {

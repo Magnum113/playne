@@ -13,6 +13,12 @@ const slower = "A".repeat(1200) + "B".repeat(6137);
 it("ограничивает адрес возврата на трассу после входа", () => {
   expect(safeReturn("/race")).toBe("/race/");
   expect(safeReturn("/race/")).toBe("/race/");
+  expect(safeReturn("/race/?view=history")).toBe("/race/?view=history");
+  const ghost = "/race/?ghost=aa553623-ba09-4308-87ee-dae849194fa2";
+  expect(safeReturn(ghost)).toBe(ghost);
+  expect(safeReturn(ghost + "&view=history")).toBe("/account/");
+  expect(safeReturn("/race/?view=//example.org")).toBe("/account/");
+  expect(safeReturn("/race/?ghost=abc")).toBe("/account/");
   expect(safeReturn("/race/?return=//example.org")).toBe("/account/");
   expect(safeReturn("/race/?claim=abc")).toBe("/account/");
 });
