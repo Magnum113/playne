@@ -60,6 +60,20 @@ class StreetAO extends GTAOPass {
     super.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
   }
 }
+// Снежная трасса сохраняет собственную экспозицию, цвет теней и свечение.
+const snowGrade = `
+  vec3 grade(vec3 rgb, float r) {
+    vec3 glare = texture2D(b0,uv_).rgb*.30 + texture2D(b1,uv_).rgb*.26
+      + texture2D(b2,uv_).rgb*.20 + texture2D(b3,uv_).rgb*.14 + texture2D(b4,uv_).rgb*.10;
+    vec3 x = (rgb + glare*.55)*ex*vec3(1.01,1.015,.965);
+    x *= .78*(1.-.42*smoothstep(.10,.60,r));
+    vec3 c = clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
+    float l = dot(c,vec3(.2126,.7152,.0722));
+    c = mix(vec3(l),c,1.10);
+    c += vec3(-.014,0.,.016)*(1.-smoothstep(0.,.45,l)) + vec3(.028,.006,-.026)*smoothstep(.35,.95,l);
+    return mix(c,c*c*(3.-2.*c),.34);
+  }`;
+
 export function chain(renderer, W, H, scene, camera, city) {
   const mobile = matchMedia('(pointer:coarse)').matches;
   // Один проход размытия для всего поля. Последнее место зарезервировано для SC.
@@ -190,6 +204,9 @@ export function chain(renderer, W, H, scene, camera, city) {
       sunD: U.sunD,
       sunPower: U.sunC,
       bounds: { value: Array.from({ length: count }, () => new THREE.Vector2(1, 2.12)) },
+      // В ралли и порту предыдущее положение для размытия рассчитывается
+      // из физики заново. Для совмещения кадров нужна именно снятая матрица.
+      pVP: { value: new THREE.Matrix4() },
       history: { value: mb.texture },
       feedback: { value: 0 },
       t: { value: sc.texture },
@@ -201,10 +218,8 @@ export function chain(renderer, W, H, scene, camera, city) {
     uniform vec3 me, sunD, sunPower;
     uniform vec2 bounds[${count}];
     uniform mat4 cars[${count}];
-    #ifdef CIRCUIT
-      uniform sampler2D history;
-      uniform float feedback;
-    #endif
+    uniform sampler2D history;
+    uniform float feedback;
     void main() {
       vec4 pixel = texture2D(t, uv_);
       vec3 c = pixel.rgb;
@@ -248,21 +263,19 @@ export function chain(renderer, W, H, scene, camera, city) {
       }
       if (pixel.a < .001) isCar = ${count + 1}.0;
       float logD = log2(far + 1.);
-      #ifdef CIRCUIT
-        // Сопоставляем только дальние неподвижные поверхности. Отрицательная
-        // глубина в истории отмечает машину, в том числе уехавшую из кадра.
-        if (isCar < .5 && far > 12. && far < 510. && feedback > 0.) {
-          vec4 old = pVP * vec4(wp, 1.);
-          vec2 uv = old.xy / max(.001, old.w) * .5 + .5;
-          vec2 motion = uv - uv_;
-          vec4 prev = textureLod(history, uv, 0.);
-          float onScreen = step(max(abs(uv.x - .5), abs(uv.y - .5)), .499) * step(.001, old.w);
-          float sameSurface = 1. - smoothstep(.06, .25, abs(prev.a - logD));
-          float stable = 1. - smoothstep(.00017, .0014, dot(motion, motion));
-          float weight = feedback * smoothstep(12., 36., far) * onScreen * stable * sameSurface;
-          c = mix(c, min(prev.rgb, 1.9 * c + .12), weight);
-        }
-      #endif
+      // Сопоставляем только дальние неподвижные поверхности. Отрицательная
+      // глубина в истории отмечает машину, в том числе уехавшую из кадра.
+      if (isCar < .5 && far > 12. && far < 510. && feedback > 0.) {
+        vec4 old = pVP * vec4(wp, 1.);
+        vec2 uv = old.xy / max(.001, old.w) * .5 + .5;
+        vec2 motion = uv - uv_;
+        vec4 prev = textureLod(history, uv, 0.);
+        float onScreen = step(max(abs(uv.x - .5), abs(uv.y - .5)), .499) * step(.001, old.w);
+        float sameSurface = 1. - smoothstep(.06, .25, abs(prev.a - logD));
+        float stable = 1. - smoothstep(.00017, .0014, dot(motion, motion));
+        float weight = feedback * smoothstep(12., 36., far) * onScreen * stable * sameSurface;
+        c = mix(c, min(prev.rgb, 1.9 * c + .12), weight);
+      }
       gl_FragColor = vec4(min(c, vec3(60.)), logD + 100. * isCar);
     }`,
   );
@@ -291,9 +304,7 @@ export function chain(renderer, W, H, scene, camera, city) {
       vec4 c0 = texture2D(t, uv_);
       float me = floor(c0.a / 100.0);
       float depth = mod(c0.a, 100.);
-      #ifdef CIRCUIT
-        if (me > .5) depth = -depth;
-      #endif
+      if (me > .5) depth = -depth;
       if (me > ${count}.5) { gl_FragColor = vec4(c0.rgb, depth); return; }
       vec4 radial = vec4(0.), tangent = vec4(0.);
       float arc = 0.;
@@ -330,11 +341,9 @@ export function chain(renderer, W, H, scene, camera, city) {
       vec3 s = vec3(0.);
       float w = 0., j = fract(ign(gl_FragCoord.xy) + fr * .6180340);
       int taps = BLUR_TAPS;
-      #ifdef CIRCUIT
-        // На коротком пути повторные чтения одного пикселя не дают деталей.
-        // Для колёс и длинных следов сохраняем все 16 выборок.
-        if (arc == 0.) taps = int(clamp(ceil(max(shift.x, shift.y) * 1.25), 4., float(BLUR_TAPS)));
-      #endif
+      // Не читаем один тексель многократно. На колёсах и длинных следах
+      // сохраняем полный набор выборок (9 на снегу, 16 на асфальте).
+      if (arc == 0.) taps = int(clamp(ceil(max(shift.x, shift.y) * 1.25), 4., float(BLUR_TAPS)));
       for (int i = 0; i < taps; i++) {
         float stepTime = (float(i)+j)/float(taps)-.5;
         vec2 u = uv_ - vel * stepTime;
@@ -369,18 +378,36 @@ export function chain(renderer, W, H, scene, camera, city) {
       b3: { value: B[3][0].texture },
       b4: { value: B[4][0].texture },
       px,
-      seed: { value: 0 },
       ex: { value: 1 },
     },
-    city
-      ? NOISE + eveningGrade
-      : `${NOISE} uniform sampler2D t, b0, b1, b2, b3, b4; uniform float seed, ex; uniform vec2 px; vec3 film(vec3 x) { x *= 0.78; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); } vec3 srgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-    void main() { vec2 c = uv_ - 0.5; float r2 = dot(c, c); vec3 x = texture2D(t, uv_).rgb; { vec2 ca = c * r2 * 0.006; x.r = texture2D(t, uv_ + ca).r; x.b = texture2D(t, uv_ - ca).b; } vec3 b = texture2D(b0, uv_).rgb * 0.30 + texture2D(b1, uv_).rgb * 0.26 + texture2D(b2, uv_).rgb * 0.20 + texture2D(b3, uv_).rgb * 0.14 + texture2D(b4, uv_).rgb * 0.10; x += b * 0.55; x *= ex; x = mix(x, x * vec3(1.01, 1.015, 0.965), 1.0); vec3 plain = x / (1.0 + max(x - 0.75, 0.0) * 0.9); vec3 g = film(x * (1.0 - 0.42 * smoothstep(0.10, 0.60, r2))); float l = dot(g, vec3(0.2126, 0.7152, 0.0722)); g = mix(vec3(l), g, 1.10); g += (vec3(-0.014, 0.000, 0.016) * (1.0 - smoothstep(0.0, 0.45, l)) + vec3(0.028, 0.006, -0.026) * smoothstep(0.35, 0.95, l)); g = mix(g, g * g * (3.0 - 2.0 * g), 0.34); vec3 o = srgb(g); float gn = h21(floor(gl_FragCoord.xy) * 0.01373 + fract(seed * 0.6180) * 3.1 + 0.37) + h21(floor(gl_FragCoord.yx) * 0.01171 + fract(seed * 0.7548) * 2.7 + 0.11) - 1.0; o += gn * 0.028 * (1.0 - 0.6 * l); gl_FragColor = vec4(o, 1.0); }`,
+    `${NOISE}
+    uniform sampler2D t, b0, b1, b2, b3, b4;
+    uniform vec2 px;
+    uniform float ex;
+    ${city ? eveningGrade : snowGrade}
+    void main() {
+      vec2 p = uv_ - .5;
+      float r = dot(p,p);
+      // Вблизи сохраняем резкость машины. Вдали три имеющиеся выборки
+      // для цветной каймы сглаживают границы, занимающие доли пикселя.
+      vec4 center = texture2D(t,uv_);
+      float farMix = smoothstep(1.70,4.25,abs(center.a));
+      vec2 shift = ${city ? '.004' : '.006'} * p * r;
+      vec2 delta = mix(shift,px*(center.a < 0. ? .41 : .32),farMix);
+      vec3 plus = texture2D(t,uv_+delta).rgb;
+      vec3 minus = texture2D(t,uv_-delta).rgb;
+      vec3 balanced = min(.5*(plus+minus),1.8*center.rgb+.9);
+      vec3 rgb = mix(vec3(plus.r,center.g,minus.b), .69*balanced+.31*center.rgb, farMix);
+      vec3 c = clamp(grade(rgb,r),0.,1.);
+      vec3 screen = mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
+      // Неподвижный шум в пределах одного уровня яркости убирает полосы в небе.
+      gl_FragColor = vec4(screen + (ign(gl_FragCoord.xy)-.5)/255.,1.);
+    }`,
   );
-  if (circuit) for (const pass of [MX, MB, FN]) pass.m.defines.CIRCUIT = 1;
+  if (circuit) MX.m.defines.CIRCUIT = 1;
   let hasPreviousFrame = false;
-  // Единственная цепочка для обеих трасс. Два штатных HDR-буфера
-  // композитора используем попеременно для смешивания света и размытия.
+  const lastEye = new THREE.Vector3();
+  // После двух обменов HDR-буферов mb хранит прошлый кадр до прохода MB.
   function stage(render, swap = false) {
     const p = new Pass();
     p.render = render;
@@ -458,14 +485,13 @@ export function chain(renderer, W, H, scene, camera, city) {
       );
     },
     draw(frameTime) {
-      if (circuit) {
-        // After the two swaps, mb still holds the preceding frame. Keep the
-        // history short at low FPS and skip cuts, restarts and resized buffers.
-        const continuous = frameTime > 0 && frameTime <= 0.075;
-        MX.u.feedback.value = continuous && hasPreviousFrame ? Math.min(0.57, 0.013 / frameTime) : 0;
-        hasPreviousFrame = continuous;
-      }
+      const continuous = frameTime > 0 && frameTime <= 0.075;
+      const reuse = continuous && hasPreviousFrame && lastEye.distanceToSquared(cam.eye.value) < 144;
+      MX.u.feedback.value = reuse ? Math.min(0.57, 0.013 / frameTime) : 0;
       composer.render();
+      MX.u.pVP.value.copy(cam.VP.value);
+      lastEye.copy(cam.eye.value);
+      hasPreviousFrame = continuous;
     },
   };
 }

@@ -159,7 +159,8 @@ export async function createView(stage, progress) {
   const fill = new THREE.PointLight(0xfff0d7, 0, 9);
   scene.add(fill);
   const hero = newCar(1010, 0, 0);
-  function picture(who, t, dt, hits, menu = false, race) {
+  function picture(who, t, frameTime, hits, menu = false, race) {
+    const dt = Math.max(1 / 120, frameTime);
     damage(race, CARS);
     fill.intensity = menu ? 46 : 0;
     fill.position.set(hero.x - 2.8, hero.y + 3.1, hero.z + 2.6);
@@ -263,13 +264,12 @@ export async function createView(stage, progress) {
     FX.VO.u.dk0.value = Z.dark[0];
     FX.VO.u.dk1.value = Z.dark[1];
     FX.MX.u.me.value.set(me.x, me.gy, me.z);
-    FX.FN.u.seed.value = Math.round(t * 60) % 997;
     dust.o.visible = !menu;
     dust.m.uniforms.dim.value = 1 - 0.62 * dk;
     dust.m.uniforms.lampK.value = 2.2 * dk;
     if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits, race.grid);
     FX.FN.u.ex.value = 0.285 * (1 + 0.85 * dk);
-    shot(sun, ice.visible ? mirror : undefined);
+    shot(sun, ice.visible ? mirror : undefined, menu || film ? 0 : frameTime);
   }
   return {
     warm: () => prepareEffects(CARS.flatMap((car) => car.shell?.prepare() ?? [])),
@@ -293,7 +293,7 @@ export async function createView(stage, progress) {
     },
     render(race, dt, budget) {
       resize(budget, RT);
-      picture(race.sample, race.shot?.time ?? race.time, Math.max(1 / 120, dt), race.hits, false, race);
+      picture(race.sample, race.shot?.time ?? race.time, dt, race.hits, false, race);
     },
   };
 }

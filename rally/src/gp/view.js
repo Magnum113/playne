@@ -497,7 +497,6 @@ export async function makeView(stage, initial, progress) {
     sun.position.copy(target).addScaledVector(dir, 213);
     sun.target.updateMatrixWorld();
     sun.updateMatrixWorld();
-    FX.FN.u.seed.value = Math.round(t * 60) % 997;
     FX.FN.u.ex.value = (menu ? 0.87 : 0.815) * (1 + water * 0.14) * (night ? 1.09 : 1);
     FX.MB.u.amt.value = menu || skipMotion ? 0 : 0.0069 / Math.max(0.001, dt);
     FX.VO.u.gy.value = player.y;

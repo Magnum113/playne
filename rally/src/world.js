@@ -81,7 +81,7 @@ export const tex = async (f, srgb, rep = true) => {
   const t = await ld.loadAsync(A(f));
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 16;
+  t.anisotropy = 8;
   return t;
 };
 // ================================================================ snow
@@ -95,8 +95,17 @@ const SNOW = `
   float r = mix(0.80, 0.66, press); r = mix(r, 0.90, crumb * 0.8); r = mix(r, 0.09 + 0.10 * mid, icy); r = mix(r, 0.85, dirt * (1.0 - icy)); rough = r; occ = under(vW) * mix(1.0, 1.0 - 0.35 * rutK * road, 1.0); { float s_ = -vW.z, e_ = abs(vD) + 1.6 * (vn(vW.xz * 0.55) - 0.5); occ *= mix(1.0, 1.0 - 0.72 * smoothstep(4.6, 8.8, e_) * smoothstep(PINA - 30.0, PINA + 4.0, s_) * (1.0 - smoothstep(PINB - 4.0, PINB + 26.0, s_)), wa); }
   // light that goes into the snow comes out again: thin crests glow against the sun, shaded snow turns blue
   float back = pow(max(dot(-toC, sunD), 0.0), 3.0), thin = clamp(vCrest * 1.5 + 0.55 * (s1.b - 0.42) * (1.0 - 0.8 * road), 0.0, 1.0), wrap = 0.55 + 0.45 * clamp((dot(nW, sunD) + 0.55) / 1.55, 0.0, 1.0); glow += col * (sunC * vec3(1.0, 0.94, 0.74) * 0.25 * (0.30 + 1.7 * back) * thin * wrap + vec3(0.022, 0.055, 0.085) * (0.35 + 0.65 * thin) * (1.0 - 0.6 * road));
-  // single crystals flash
-  vec2 g = q * 42.0; vec2 gi = mod(floor(g), 311.0); float rn = h21(gi); vec3 fl = normalize(vec3(h21(gi + 3.1) - 0.5, 0.75, h21(gi + 7.7) - 0.5)); float dist = length(cameraPosition - vW); glow += sunC * 0.8 * step(0.86, rn) * pow(max(dot(fl, normalize(sunD + toC)), 0.0), 220.0) * (1.0 - smoothstep(9.0, 26.0, dist)) * (1.0 - length(fract(g) - 0.5) * 1.6);`;
+  // Грани отдельных кристаллов различимы только вблизи. На дальнем
+  // участке не вычисляем случайные блики меньше пикселя.
+  float dist = length(cameraPosition-vW);
+  if (dist < 26.) {
+    vec2 g = q * 42.;
+    vec2 gi = mod(floor(g), 311.);
+    float rn = h21(gi);
+    vec3 fl = normalize(vec3(h21(gi+3.1)-.5, .75, h21(gi+7.7)-.5));
+    float shine = pow(max(dot(fl,normalize(sunD+toC)),0.),220.);
+    glow += sunC*.8*step(.86,rn)*shine*(1.-smoothstep(9.,26.,dist))*(1.-length(fract(g)-.5)*1.6);
+  }`;
 
 export function terrain() {
   const lods = [];
@@ -481,16 +490,22 @@ export async function forest(scene, SUN) {
       vert: 'vH = transformed.y;',
       frag: 'float w = fb(vec2(atan(vNW.z, vNW.x) * 5.0, vW.y * 1.6)); col *= 0.55 + 0.9 * w; col = mix(col, vec3(0.86, 0.89, 0.94), smoothstep(0.35, 0.75, vNW.x * 0.7 + 0.3 * w + 0.1)); occ *= mix(1.0, mix(0.12, 0.62, smoothstep(0.5, 11.0, vH)), wa);',
     });
-  {
-    const f = needles.onBeforeCompile;
-    needles.onBeforeCompile = (sh) => {
-      f(sh);
-      sh.fragmentShader = sh.fragmentShader.replace(
-        '#include <alphatest_fragment>',
-        'vec2 dx = dFdx(vMapUv) * vec2(2048.0, 1024.0), dy = dFdy(vMapUv) * vec2(2048.0, 1024.0); float mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); diffuseColor.a *= 1.0 + mip * 0.34;\n#include <alphatest_fragment>',
-      );
-    };
-  }
+  // Та же карта хвои, что на автодромах. Учитываем размер ветки в кадре
+  // до отсечения прозрачности, сохраняя плотность кроны на разных дистанциях.
+  bc.anisotropy = bn.anisotropy = 4;
+  needles.normalScale.setScalar(0.76);
+  const decorate = needles.onBeforeCompile;
+  needles.onBeforeCompile = (sh) => {
+    decorate(sh);
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      `
+      diffuseColor *= texture2D(map,vMapUv,.62);
+      vec2 pixel = fwidth(vMapUv) * vec2(textureSize(map,0));
+      diffuseColor.a *= 1. + clamp(log2(max(pixel.x,pixel.y)),0.,6.)*.31;
+      `,
+    );
+  };
   const SHD = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
     KIND = [
       [11, 0.25],
@@ -705,6 +720,10 @@ export function farForest(f, renderer, scene, sunSide) {
   const q = m.onBeforeCompile;
   m.onBeforeCompile = (sh) => {
     q(sh);
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      'diffuseColor *= texture2D(map,vMapUv,.6);',
+    );
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float kind;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = (vMapUv.x + kind) / 6.0;');

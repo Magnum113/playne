@@ -115,7 +115,7 @@ async function go() {
   acc = 0;
   quality.reset();
   countdown = 3;
-  view.render(race, DT, quality.pixels);
+  view.render(race, 0, quality.pixels);
   await view.warm();
   transition('countdown');
   instruments();
@@ -269,7 +269,7 @@ addEventListener('resize', () => {
     if (!view || state === 'loading' || state === 'staging') return;
     if (state === 'menu') view.menu();
     else {
-      view.render(ending?.film ?? race, DT, quality.pixels);
+      view.render(ending?.film ?? race, 0, quality.pixels);
       if (active()) instruments();
     }
   });

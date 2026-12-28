@@ -74,7 +74,7 @@ export function reliefMap(tracks) {
   const map = new THREE.CanvasTexture(canvas);
   map.flipY = false;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 16;
+  map.anisotropy = tracks ? 8 : 4;
   return map;
 }
 

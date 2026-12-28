@@ -236,7 +236,8 @@ export async function cityView(stage, progress, circuit) {
       }
     }
   }
-  function picture(race, dt) {
+  function picture(race, frameTime) {
+    const dt = Math.max(1 / 120, frameTime);
     const film = race?.shot;
     const t = film?.time ?? race?.time ?? 0;
     const me = race?.cars[0] ?? hero;
@@ -294,7 +295,6 @@ export async function cityView(stage, progress, circuit) {
     sun.position.copy(p).addScaledVector(sunDir, 211);
     sun.target.updateMatrixWorld();
     sun.updateMatrixWorld();
-    FX.FN.u.seed.value = Math.round(t * 60) % 997;
     FX.FN.u.ex.value = (venue?.night ? 0.92 : race ? 0.76 : 0.82) * (1 + 0.42 * tunnel);
     FX.MB.u.amt.value = race ? 0.0065 / Math.max(0.001, dt) : 0;
     FX.VO.u.gy.value = me.gy;
@@ -303,7 +303,7 @@ export async function cityView(stage, progress, circuit) {
     sun.shadow.updateMatrices(sun);
     if (venue) venue.update(me.s);
     else world.near(cam.position, frustum, reflect ? mirror.frustum : null, sun.shadow.getFrustum());
-    shot(sun, reflect, race && !film ? dt : 0);
+    shot(sun, reflect, race && !film ? frameTime : 0);
   }
   return {
     warm: () => prepareEffects(cars.flatMap((car) => car.shell?.prepare() ?? [])),
@@ -314,7 +314,7 @@ export async function cityView(stage, progress, circuit) {
     },
     render(race, dt, budget) {
       resize(budget, mirror?.target);
-      picture(race, Math.max(1 / 120, dt));
+      picture(race, dt);
     },
   };
 }

@@ -90,8 +90,7 @@ function pavement(map, normalMap, tread, grit, FX, visibleWater) {
       uniform float visibleWater;
       varying vec2 metre, coat;
       varying vec3 onRoad;
-      float paintLine(float d, float halfWidth){
-        float aa=clamp(fwidth(d)*.62,.007,.28);
+      float paintLine(float d, float halfWidth, float aa){
         return 1.-smoothstep(halfWidth-aa,halfWidth+aa,abs(d));
       }
     ` +
@@ -120,18 +119,23 @@ function pavement(map, normalMap, tread, grit, FX, visibleWater) {
       float cut=abs(coat.y+.03*chipGrain-.57);
       float seam=(1.-smoothstep(.002,.011,cut))*smoothstep(.19,.62,coat.x+patchTone);
       diffuseColor.rgb*=1.-.4*seam;
-      float edge = paintLine(a-6.94,.09);
-      float dash = paintLine(a-2.27,.065)*(1.-smoothstep(1.43,1.54,abs(mod(s,8.)-4.)));
-      float box = 0.;
-      for(int i=0;i<4;i++) {
-        float ds=s-float(i)*6.4-2.57;
-        float dx=abs(d-(mod(float(i),2.)<.5?2.4:-2.4));
-        box=max(box,paintLine(ds,.082)*step(dx,1.44));
-        box=max(box,paintLine(dx-1.37,.07)*step(-1.22,ds)*step(ds,0.));
+      // Размер пикселя в метрах считаем до разрыва на границе повторения.
+      float footprint=fwidth(s);
+      float ax=clamp(fwidth(d)*.62,.007,.28), az=clamp(footprint*.62,.007,.28);
+      float edge=paintLine(a-6.94,.09,ax);
+      float stripe=paintLine(mod(s,8.)-4.,1.485,az+.055);
+      float dash=paintLine(a-2.27,.065,ax)*mix(stripe,.37125,smoothstep(2.,8.,footprint));
+      float box=0.;
+      if(s<23.) {
+        float slot=clamp(floor(s/6.4),0.,3.);
+        float ds=s-slot*6.4-2.57;
+        float dx=abs(d-(mod(slot,2.)<.5?2.4:-2.4));
+        box=max(paintLine(ds,.082,az)*paintLine(dx,1.44,ax),
+                paintLine(dx-1.37,.07,ax)*paintLine(ds+.61,.61,az));
       }
       float line=max(edge,max(box,dash));
-      float finish=step(min(s,2000.-s),.776)*step(a,7.05);
-      float cell=mod(floor(d/.39)+floor(s/.39),2.);
+      float finish=paintLine(min(s,2000.-s),.776,az)*paintLine(a,7.05,ax);
+      float cell=mix(mod(floor(d/.39)+floor(s/.39),2.),.5,smoothstep(.18,.78,footprint));
       vec3 pigment=mix(vec3(.91,.91,.85),mix(vec3(.012,.017,.024),vec3(.94),cell),finish);
       line=max(line,finish);
       diffuseColor.rgb=mix(diffuseColor.rgb,pigment,line*(.56+.34*chip));
@@ -220,6 +224,7 @@ function architecture() {
         .replace(
           '#include <opaque_fragment>',
           `
+      float blindWidth=fwidth(facade.y)*3.4;
       if(glass>.5) {
         vec3 reflection = inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
         float side = abs(facade.x)>9.31 ? facade.z : facade.x;
@@ -230,7 +235,9 @@ function architecture() {
         float skyline=fract(5.78*sin(floor(street)*76.43))*.33;
         float horizon = smoothstep(.02+skyline,.045+skyline,reflection.y);
         vec3 sky=mix(vec3(.11,.18,.27),vec3(.39,.67,.95),horizon);
+        // Далёкие жалюзи отражают среднюю яркость, когда ламели мельче пикселя.
         float blinds=1.-smoothstep(.007,.027,abs(fract(facade.y*3.4)-.5));
+        blinds=mix(blinds,.034,smoothstep(.03,.52,blindWidth));
         float edge=smoothstep(.35,.47,abs(fract((side+10.55)/3.08)-.5));
         float ends=1.-smoothstep(42.,116.,length(vViewPosition));
         outgoingLight=mix(outgoingLight,outgoingLight+sky*(.14+.24*tint),.82);
