@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
+import { modelAssets } from './model-pack.mjs';
 
 export default defineConfig({
   root: 'src',
+  plugins: [modelAssets()],
   base: './',
   build: {
     target: 'es2022',

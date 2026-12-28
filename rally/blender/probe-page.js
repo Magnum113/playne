@@ -201,7 +201,7 @@ export async function bake(key) {
   c.width = width;
   c.height = height;
   c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), width, height), 0, 0);
-  return { image: c.toDataURL('image/webp', 0.9), count };
+  return { image: c.toDataURL('image/webp', 0.78), count };
 }
 
 // For rough tarmac, integrate a wide lobe over the lower sky and surrounding

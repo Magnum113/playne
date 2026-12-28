@@ -1,7 +1,7 @@
 import { selectDetail } from './rivals.js';
 // The cars: our own model, dirt and snow on it, lamps, and the snow the wheels throw. Every flake is a formula of the road already driven, so any second can be drawn on its own.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { modelReader } from './model-reader.js';
 import { occlusion, shadeMaterial } from './occlusion.js';
 import { vehicleShadows } from './shadows.js';
 import { axles, steering } from './tyres.js';
@@ -39,7 +39,7 @@ const P = {
 };
 import { drivers } from './plan.js';
 export async function loadCar() {
-  const [g, shade] = await Promise.all([new GLTFLoader().loadAsync(A('car.glb')), occlusion('car.glb')]),
+  const [g, shade] = await Promise.all([modelReader().loadAsync(A('car.glb')), occlusion('car.glb')]),
     parts = {};
   g.scene.updateMatrixWorld(true);
   g.scene.traverse((o) => {

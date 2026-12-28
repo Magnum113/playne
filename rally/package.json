@@ -19,6 +19,7 @@
     "three.quarks": "0.18.0"
   },
   "devDependencies": {
+    "meshoptimizer": "1.1.1",
     "vite": "^8.3.0"
   }
 }

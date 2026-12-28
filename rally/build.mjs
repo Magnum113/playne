@@ -1,4 +1,5 @@
 import { build } from 'vite';
+import { modelAssets } from './model-pack.mjs';
 import { resolve } from 'node:path';
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 
@@ -40,6 +41,7 @@ if (!process.argv.includes('--site')) {
   // С теми же исходниками собираем автономную копию для file://.
   const result = await build({
     configFile: false,
+    plugins: [modelAssets(true)],
     root: 'src',
     base: './',
     logLevel: 'warn',

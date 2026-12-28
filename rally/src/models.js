@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { modelReader } from './model-reader.js';
 import { occlusion, shadeMaterial } from './occlusion.js';
 import { A, V } from './world.js';
 import { vehicleShadows } from './shadows.js';
@@ -51,7 +51,7 @@ function liveries(parser) {
 }
 export async function library(filename) {
   const [{ scene }, shade] = await Promise.all([
-    new GLTFLoader().register(liveries).loadAsync(A(filename)),
+    modelReader().register(liveries).loadAsync(A(filename)),
     occlusion(filename),
   ]);
   scene.updateMatrixWorld(true);
