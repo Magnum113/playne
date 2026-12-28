@@ -31,7 +31,11 @@ export async function createView(stage, progress) {
   const [light] = await Promise.all([
     trackLight('snow', W.LEN, (s) => W.V(W.roadX(s), W.surf(0, s), -s)),
     ...Object.entries(textures).map(async ([key, file]) => {
-      U[key].value = await W.tex(file + '.webp', key === 'tRockC');
+      const map = await W.tex(file + '.webp', key === 'tRockC');
+      // Both terrain normals keep their original texel density in RG8.
+      // mountains() reads the snow mask from the unmodified image first.
+      if (key === 'tTrackN' || key === 'tMount') map.format = THREE.RGFormat;
+      U[key].value = map;
     }),
   ]);
   const AZ = 0.37,
@@ -223,6 +227,7 @@ export async function createView(stage, progress) {
     FX.cam.pVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     FX.wheelMotion(CARS);
     pose(t);
+    damage.discs(CARS, cam);
     for (let i = 1; i < CARS.length; i++) CARS[i].detail?.(cam.position, mobile ? 17 : 22);
     if (film) {
       fill.intensity = 42;

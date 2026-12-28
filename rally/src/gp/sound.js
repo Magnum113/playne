@@ -1,4 +1,7 @@
 import { AudioContext } from 'three';
+import { trafficSound } from './traffic.js';
+import { roadside } from '../acoustics.js';
+import { createEffects } from '../combat-audio.js';
 
 // Полевые записи и лицензия в src/assets/gp-engines-LICENSE.txt.
 // Контекст общий с аудиосистемой обычной гонки. В меню звуковых узлов нет.
@@ -10,14 +13,16 @@ const expanded = Float32Array.from(
   (_, i) => (Math.sign(i - 128) * (128 ** (Math.abs(i - 128) / 127) - 1)) / 127,
 );
 
+function unpack(ctx, code, rate) {
+  const bytes = atob(code);
+  const buffer = ctx.createBuffer(1, bytes.length, rate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bytes.length; i++) data[i] = expanded[bytes.charCodeAt(i)];
+  return buffer;
+}
+
 function bank(ctx, engine) {
-  function decode(code) {
-    const bytes = atob(code);
-    const buffer = ctx.createBuffer(1, bytes.length, recordings.rate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bytes.length; i++) data[i] = expanded[bytes.charCodeAt(i)];
-    return buffer;
-  }
+  const decode = (code) => unpack(ctx, code, recordings.rate);
   if (!tools) {
     tools = recordings.tools.map(decode);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -82,7 +87,8 @@ function voice(ctx, engine) {
   }
   const out = gain(master);
   out.gain.setTargetAtTime(0.91, ctx.currentTime, 0.012);
-  const tone = filter(out, 'lowpass', 2200, 0.65);
+  const field = gain(out, 1);
+  const tone = filter(field, 'lowpass', 2200, 0.65);
   const loops = (list) =>
     list.map(({ rpm, buffer }) => {
       const amp = gain(tone);
@@ -91,11 +97,14 @@ function voice(ctx, engine) {
   const drive = loops(motor.drive);
   const coast = loops(motor.coast);
   // Нижний регистр выхлопа сохраняет нерегулярные пульсации прогревочного круга.
-  const exhaust = gain(out);
+  const exhaust = gain(field);
   const pulses = play(motor.drive[0].buffer, filter(exhaust, 'lowpass', 1180, 0.6));
-  const traffic = gain(out);
-  const rivalSample = motor.drive.find((layer) => layer.rpm >= 10000);
-  const rival = play(rivalSample.buffer, filter(traffic, 'lowpass', 2400, 0.6));
+  const traffic = trafficSound(ctx, field, (name) => {
+    const source = bank(ctx, recordings.motors[name] ? name : engine);
+    return source.drive.find((layer) => layer.rpm >= 8400) ?? source.drive.at(-1);
+  });
+  const impacts = createEffects(ctx, field, (code, rate) => unpack(ctx, code, rate));
+  impacts.prepare();
   const wind = gain(out),
     tyres = gain(out),
     electric = gain(out);
@@ -104,6 +113,7 @@ function voice(ctx, engine) {
   const whine = filter(electric, 'bandpass', 1800, 55);
   air.connect(rubber);
   air.connect(whine);
+  const room = roadside(ctx, field, out, air);
 
   // Равномощное смешивание двух соседних записей на тяге и на сбросе.
   function mix(layers, rpm, level, t) {
@@ -136,7 +146,9 @@ function voice(ctx, engine) {
     gas = 0,
     speed = 0,
     skid = 0,
-    near = 0,
+    race,
+    positions,
+    waiting = false,
     pit = false,
     service = 0,
     boost = 0,
@@ -178,12 +190,18 @@ function voice(ctx, engine) {
     tyres.gain.setTargetAtTime(0.95 * skid * clamp(pace * 6), t, 0.03);
     whine.frequency.setTargetAtTime(1410 + 2970 * rev + 270 * boost, t, 0.027);
     electric.gain.setTargetAtTime((0.16 * load + 0.43 * boost) * rev, t, 0.065);
-    traffic.gain.setTargetAtTime(near * (pit ? 0.06 : 0.21), t, 0.09);
-    rival.playbackRate.setTargetAtTime(0.57 + 0.47 * Math.sqrt(pace) + 0.12 * Math.sin(3.4 * t), t, 0.09);
+    if (race) {
+      traffic.update(race.cars, positions, pit, waiting);
+      room.update(race.track, race.me, false, race.water, waiting);
+    }
   }
 
-  function hit(force = 0.3) {
+  function hit(force = 0.3, at, me) {
     const impact = clamp(force > 1 ? force / 26 : force, 0.08, 1);
+    const real = impacts.crash(0.56 * impact, at, at?.wall ? 'Wall' : 'Car', me);
+    // Keep the low thump for our own chassis only. Impacts further away
+    // are already filtered, delayed and panned by the positional mixer.
+    if (at?.other) return;
     const t = ctx.currentTime;
     function burst(type, from, to, level, duration) {
       const amp = gain(out);
@@ -194,13 +212,18 @@ function voice(ctx, engine) {
       const source = play(noise, band, false, 0.92 + 0.16 * Math.random());
       source.stop(t + duration);
     }
-    burst('lowpass', 4700, 65, 1.05, 0.36);
-    burst('bandpass', 260, 74, 1.95, 0.26);
-    burst('bandpass', 5100, 880, 0.58, 0.2 + 0.18 * impact);
+    burst('bandpass', 260, 74, real ? 0.94 : 1.95, 0.26);
+    if (!real) {
+      burst('lowpass', 4700, 65, 1.05, 0.36);
+      burst('bandpass', 5100, 880, 0.58, 0.2 + 0.18 * impact);
+    }
   }
   function stop() {
     const t = ctx.currentTime;
     out.gain.setTargetAtTime(0, t, 0.006);
+    room.dispose();
+    traffic.stop();
+    impacts.stop();
     for (const source of sources) source.stop(t + 0.045);
   }
   return { engine, update, hit, stop };
@@ -221,6 +244,8 @@ export function createSound() {
     loading ??= import('../../sound/gp/field.json')
       .then(({ default: data }) => {
         recordings = data;
+        // No base64 decoding while a new engine comes past at speed.
+        for (const engine of Object.keys(data.motors)) bank(ctx, engine);
       })
       .catch((error) => {
         loading = null;
@@ -246,5 +271,5 @@ export function createSound() {
     }
     current.update(state);
   }
-  return { wake, setEnabled, update, hit: (force) => current?.hit(force), stop };
+  return { wake, setEnabled, update, hit: (force, at, me) => current?.hit(force, at, me), stop };
 }

@@ -76,6 +76,10 @@ const part = (mesh, mat, parent) => {
 };
 
 export function poseGT(car, c, p) {
+  const damage = car.coat?.state;
+  const frontR = damage?.frontSide > 0;
+  const rearR = damage?.rearSide > 0;
+  const left = damage?.flank < 0;
   place(car, {
     x: p.x,
     y: p.y + 0.015,
@@ -86,12 +90,12 @@ export function poseGT(car, c, p) {
     h: p.h + c.yaw,
     st: c.steerAngle,
     dist: c.distance,
-    frontL: c.front * 0.95,
-    frontR: c.front * 0.48,
-    backL: c.rear,
-    backR: c.rear * 0.58,
-    sideL: c.suspension * 0.58,
-    sideR: c.suspension,
+    frontL: c.front * (frontR ? 0.48 : 0.95),
+    frontR: c.front * (frontR ? 0.95 : 0.48),
+    backL: c.rear * (rearR ? 0.58 : 1),
+    backR: c.rear * (rearR ? 1 : 0.58),
+    sideL: c.suspension * (left ? 1 : 0.58),
+    sideR: c.suspension * (left ? 0.58 : 1),
     brake: c.brake > 0.28,
     damage: Math.max(c.front, c.rear),
   });

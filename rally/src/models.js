@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { retainModel } from './model-memory.js';
+import { tyreShader } from './road-detail.js';
 import { modelReader } from './model-reader.js';
 import { occlusion, shadeMaterial } from './occlusion.js';
 import { A, V } from './world.js';
-import { vehicleShadows } from './shadows.js';
+import { vehicleShadows, opaqueShadow } from './shadows.js';
 import { vehicles } from './vehicles.js';
 import { rivalData, selectDetail } from './rivals.js';
 import { bodywork } from './crumple.js';
@@ -88,20 +90,21 @@ export async function gridModel(id, index) {
   return { ...model, reduced };
 }
 
-function frost(material) {
+function frost(material, coat) {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader =
       'varying vec3 localPos;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nlocalPos=position;');
+    shader.uniforms.snowFilm = coat.shared.roadFilm;
     shader.fragmentShader =
-      'varying vec3 localPos;\n' +
+      'varying vec3 localPos; uniform vec4 snowFilm;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         vec2 sc=vec2(localPos.x*.44+localPos.z,localPos.y);
         float noiseCar=fract(sin(dot(floor(sc*vec2(23.,251.)),vec2(91.16,19.1)))*4715.9);
         float frost=1.-smoothstep(.13,.62,localPos.y+noiseCar*.18);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.87,.93,1.),frost*.56);`,
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.87,.93,1.),frost*(.095+snowFilm.x*.46));`,
       );
   };
   material.customProgramCacheKey = () => 'gt-snow';
@@ -112,14 +115,20 @@ export function createVehicle(model, override, winter = false, reflection) {
     lights = [],
     shapes = [],
     materials = new Map();
-  const shell = override ? null : bodywork(model.id, root);
+  const resources = retainModel(model.parts);
+  const shell = override ? null : bodywork(model.id, root, winter);
   let wing;
-  function paint(source, body) {
+  const tyreName = { 1: 'trim', 5: 'livery', 10: 'hardware' }[model.id] ?? 'tyre';
+  function paint(source, body, wheel) {
     const name = source.name.replace('Race_', '').toLowerCase();
-    const key = name + (body ? '-shell' : '');
+    const rubber = wheel && name === tyreName;
+    const key = name + (body ? '-shell' : rubber ? '-tyre' : '');
     if (materials.has(key)) return materials.get(key);
     const m = override ? override(name, body) : source.clone();
     if (!override) {
+      // Only textures owned by this GLB. The environment and light maps
+      // belong to the track and survive changes of car.
+      for (const value of Object.values(source)) if (value?.isTexture) resources.add(value);
       if (name === 'tail' || name === 'lamp') {
         lights.push([m, name === 'tail']);
         m.emissiveIntensity = name === 'tail' ? 3 : 1.75;
@@ -147,9 +156,10 @@ export function createVehicle(model, override, winter = false, reflection) {
         m.envMapIntensity = name === 'glass' ? 0.86 : name === 'trim' || name === 'black' ? 0.19 : 0.38;
       }
       if (body) {
-        if (winter) frost(m);
+        if (winter) frost(m, shell.coat);
         shell.paint(m, name);
       }
+      if (rubber) tyreShader(m, shell.coat);
       shadeMaterial(m);
     }
     materials.set(key, m);
@@ -164,14 +174,20 @@ export function createVehicle(model, override, winter = false, reflection) {
       hub = new THREE.Group();
       group.add(hub);
       group.userData = { radius: origin.y, z: origin.z, s: Math.sign(origin.x), spin: hub };
+      if (shell) shell.coat.radii[origin.z < 0 ? 'x' : 'y'] = origin.y;
       wheels.push(group);
     }
     if (name === 'Wing') wing = group;
     for (const [i, { geometry, material }] of meshes.entries()) {
-      const o = new THREE.Mesh(geometry, paint(material, name === 'Body'));
+      const o = new THREE.Mesh(geometry, paint(material, name === 'Body', name.startsWith('Wheel')));
       const far = model.reduced?.(name, i, geometry);
-      if (far) shapes.push([o, geometry, far]);
+      resources.add(geometry);
+      if (far) {
+        resources.add(far);
+        shapes.push([o, geometry, far]);
+      }
       o.castShadow = o.receiveShadow = !override;
+      if (o.material.map) o.onBeforeShadow = opaqueShadow;
       if (name === 'Body' && shell) o.customDepthMaterial = shell.depth;
       hub.add(o);
     }
@@ -185,13 +201,15 @@ export function createVehicle(model, override, winter = false, reflection) {
       brake.position.set(0, 0, 0);
     }
   }
-  vehicleShadows(root, model.id, shell, wheels);
+  const caster = vehicleShadows(root, model.id, shell, wheels);
+  if (caster) resources.add(caster);
   const { min, max } = new THREE.Box3().setFromObject(root);
   const bounds = new THREE.Vector2(Math.max(max.x, -min.x) + 0.038, Math.max(max.z, -min.z) + 0.06);
   return {
     root,
     wheels,
     wing,
+    coat: shell?.coat,
     shell,
     bounds,
     vehicle: model.id,
@@ -204,7 +222,8 @@ export function createVehicle(model, override, winter = false, reflection) {
     },
     release() {
       shell?.dispose();
-      for (const m of new Set(materials.values())) m.dispose();
+      resources.release();
+      if (!override) for (const m of new Set(materials.values())) m.dispose();
     },
   };
 }

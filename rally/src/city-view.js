@@ -137,7 +137,7 @@ export async function cityView(stage, progress, circuit) {
     ? await (await import('./battle-venue.js')).buildVenue(scene, R, circuit.venue, mobile, sun, fill)
     : null;
   const [world, light] = await Promise.all([
-    venue ? null : harbor(scene, R, FX),
+    venue ? null : harbor(scene, R, FX, effects),
     trackLight(
       circuit?.venue.key ?? 'port',
       circuit?.venue.length ?? LAP,
@@ -252,6 +252,7 @@ export async function cityView(stage, progress, circuit) {
     FX.cam.pVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     FX.wheelMotion(cars);
     pose(t);
+    damage.discs(cars, cam);
     for (let i = 1; i < cars.length; i++) cars[i].detail?.(cam.position, mobile ? 21 : 29);
     FX.wheelMotion(cars, dt);
     ghost(race);

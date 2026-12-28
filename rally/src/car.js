@@ -6,6 +6,7 @@ import { occlusion, shadeMaterial } from './occlusion.js';
 import { vehicleShadows } from './shadows.js';
 import { axles, steering } from './tyres.js';
 import { bodywork } from './crumple.js';
+import { tyreShader } from './road-detail.js';
 import { A, V, U, dress, hash, clamp, LAKE } from './world.js';
 export const WR = 0.335,
   WZ = [1.23, -1.27],
@@ -13,7 +14,7 @@ export const WR = 0.335,
 const CAKE = (
   amount,
 ) => `vec3 nl = normalize(vNL); vec2 uu = abs(nl.z) > max(abs(nl.x), abs(nl.y)) ? vL.xy : abs(nl.x) > abs(nl.y) ? vL.zy + 7.3 : vL.xz + 3.1; float f1 = fb(uu * 5.0 + 2.0), f2 = fb(uu * 26.0), f3 = fb(uu * 90.0); float rear = smoothstep(0.15, 0.85, nl.z) * (1.0 - smoothstep(0.50, 1.22, vL.y)), side = smoothstep(0.3, 0.9, abs(nl.x)) * (1.0 - smoothstep(0.20, 0.72, vL.y)) * 0.8, top = smoothstep(0.55, 0.95, nl.y) * (0.34 + 0.30 * step(vL.y, 0.7)), low = 1.0 - smoothstep(0.12, 0.42, vL.y);
-  float want = clamp(max(max(rear * 0.95, side), max(top, low * 0.85)), 0.0, 1.0) * ${amount.toFixed(2)}, cakeH = f1 * 0.62 + f2 * 0.30 + f3 * 0.08, cake = smoothstep(1.02 - want * 0.95, 1.16 - want * 0.95, cakeH + 0.30) * step(0.02, want), dust = clamp(want * 0.75 + 0.10, 0.0, 0.8) * (0.55 + 0.6 * f2); float run = fb(vec2(uu.x * 16.0, uu.y * 1.7)); dust *= 0.65 + 0.7 * run;
+  float want = clamp(max(max(rear * 0.95, side), max(top, low * 0.85)), 0.0, 1.0) * ${amount.toFixed(2)} * (.27+.83*snowFilm.x), cakeH = f1 * 0.62 + f2 * 0.30 + f3 * 0.08, cake = smoothstep(1.02 - want * 0.95, 1.16 - want * 0.95, cakeH + 0.30) * step(0.02, want), dust = clamp(want * 0.75 + 0.10, 0.0, 0.8) * (0.55 + 0.6 * f2); float run = fb(vec2(uu.x * 16.0, uu.y * 1.7)); dust *= 0.65 + 0.7 * run;
   col = mix(col, vec3(0.52, 0.55, 0.60), dust * 0.55 * (1.0 - cake)); col = mix(col, vec3(0.86, 0.90, 0.95) * (0.86 + 0.2 * f2), cake); vec3 bx = normalize(cross(nW, vec3(0.31, 0.90, 0.20))), by = cross(nW, bx); float e = 0.004; vec2 gr = vec2(fb((uu + vec2(e, 0.0)) * 26.0) - f2, fb((uu + vec2(0.0, e)) * 26.0) - f2) / e * 0.022; nW = normalize(nW - (bx * gr.x + by * gr.y) * (0.25 * dust + cake));`;
 const P = {
   paint: ['#ee7a10', 0.24, 0, 1],
@@ -55,7 +56,7 @@ export function makeCar(parts, paint, id, material, distant) {
     wheels = [],
     mats = [],
     M = {};
-  const shell = material ? null : bodywork(0, root);
+  const shell = material ? null : bodywork(0, root, true);
   const mat = (k, body = false) => {
     if (material) return material(k, body);
     const tag = (body ? 'body-' : 'wheel-') + k;
@@ -70,7 +71,13 @@ export function makeCar(parts, paint, id, material, distant) {
       clearcoatRoughness: 0.1,
       ior: k === 'glass' ? 2.1 : 1.5,
     });
-    m.userData = { r, me, cc, k, u: { rT: { value: r }, on: { value: 1 } } };
+    m.userData = {
+      r,
+      me,
+      cc,
+      k,
+      u: { rT: { value: r }, on: { value: 1 }, snowFilm: shell.coat.shared.roadFilm },
+    };
     const lit =
       k === 'tail'
         ? 'glow += vec3(7.5, 0.30, 0.12) * on * (1.0 - 0.75 * cake);'
@@ -82,11 +89,12 @@ export function makeCar(parts, paint, id, material, distant) {
     dress(m, {
       key: 'car_' + k,
       vary: 'varying vec3 vL, vNL;',
-      varyF: 'varying vec3 vL, vNL; uniform float rT, on;',
+      varyF: 'varying vec3 vL, vNL; uniform float rT, on; uniform vec4 snowFilm;',
       vert: 'vL = transformed; vNL = objectNormal;',
-      frag: `${k === 'glass' ? CAKE(0.4) : k === 'paint' ? CAKE(0.42) + 'float fk = h21(floor(uu * 900.0)); col *= 0.93 + 0.16 * fk;' : k === 'dark' || k === 'stud' ? 'float cake = 0.0, dust = 0.0;' : k === 'rubber' ? 'vec3 nl = vNL; float cake = 0.0, dust = 0.0; float ff = fb(vL.xz * 34.0 + vL.y * 21.0); float rr = length(vL.xz); cake = smoothstep(0.42, 0.62, ff + 0.18 * (1.0 - smoothstep(0.300, 0.327, rr))) * 0.9; col = mix(col, vec3(0.80, 0.84, 0.90), cake);' : /^(white|n\d+)$/.test(k) ? CAKE(0.22) : CAKE(0.42)} rough = mix(0.5, mix(rT, 0.85, max(cake, dust * 0.6)), 1.0); ${lit}`,
+      frag: `${k === 'glass' ? CAKE(0.4) : k === 'paint' ? CAKE(0.42) + 'float fk = h21(floor(uu * 900.0)); col *= 0.93 + 0.16 * fk;' : k === 'dark' || k === 'stud' ? 'float cake = 0.0, dust = 0.0;' : k === 'rubber' ? 'vec3 nl = vNL; float cake = 0.0, dust = 0.0; float ff = fb(vL.xz * 34.0 + vL.y * 21.0); float rr = length(vL.xz); cake = smoothstep(0.42, 0.62, ff + 0.18 * (1.0 - smoothstep(0.300, 0.327, rr))) * (.25+.38*snowFilm.x+.35*snowFilm.w); col = mix(col, vec3(0.80, 0.84, 0.90), cake);' : /^(white|n\d+)$/.test(k) ? CAKE(0.22) : CAKE(0.42)} rough = mix(0.5, mix(rT, 0.85, max(cake, dust * 0.6)), 1.0); ${lit}`,
     });
     if (body) shell.paint(m, k);
+    else if (k === 'rubber' || k === 'stud') tyreShader(m, shell.coat, true);
     if (!k.startsWith('n')) shadeMaterial(m);
     mats.push(m);
     return (M[tag] = m);
@@ -138,6 +146,7 @@ export function makeCar(parts, paint, id, material, distant) {
     mats,
     id,
     shell,
+    coat: shell?.coat,
     finishes: [M['body-paint'], M['body-glass']],
     update: shell?.update,
     detail: selectDetail(root, shapes, studs),
@@ -159,10 +168,11 @@ export function place(c, p) {
     const distance = front ? (side < 0 ? p.rollFL : p.rollFR) : side < 0 ? p.rollRL : p.rollRR;
     w.userData.spin.rotation.x = -(distance ?? p.dist) / radius;
     const movement = front ? (side < 0 ? p.travelFL : p.travelFR) : side < 0 ? p.travelRL : p.travelRR;
-    w.position.y = radius + (movement ?? drop);
+    w.position.y = radius + (movement ?? drop) - (c.coat?.state.compression(side, front) ?? 0);
     if (movement !== undefined) w.rotation.z = -p.q * 0.7 + side * movement * 0.105;
     else w.rotation.z = 0;
   }
+  c.coat?.update(m);
   c.update?.(p);
   // matrix задаётся вручную. Потомки обновятся при отрисовке текущей
   // позы, предыдущая нужна только для размытия в движении.

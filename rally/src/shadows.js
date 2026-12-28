@@ -20,6 +20,13 @@ function caster(parent, geometry, depth) {
   parent.add(mesh);
 }
 
+// Three copies a material's colour map into its shared depth material.
+// A solid wheel needs no alpha mask. Keeping the last livery bound here
+// could upload the previous car's texture again on the next shadow pass.
+export function opaqueShadow(renderer, object, camera, shadowCamera, geometry, depth) {
+  if (!depth.alphaTest && !object.material.alphaHash) depth.map = null;
+}
+
 export function vehicleShadows(root, id, shell, wheels) {
   const body = meshes?.get(vehicles[id].key);
   if (!body || !shell) return;
@@ -34,4 +41,5 @@ export function vehicleShadows(root, id, shell, wheels) {
       for (const part of hub.children) part.castShadow = false;
       caster(hub, tyre);
     }
+  return body;
 }

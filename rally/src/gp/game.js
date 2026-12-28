@@ -2,6 +2,7 @@ import { touchControls } from '../controller.js';
 import * as legacy from '../audio.js';
 import { createSound } from './sound.js';
 import { settings, clamp, sameClass, DT, rounds } from './spec.js';
+import { impactSounds } from './traffic.js';
 import { Prix } from './race.js';
 import { tape } from './replay.js';
 import { makeView } from './view.js';
@@ -118,12 +119,15 @@ document.addEventListener('fullscreenchange', () => {
     .setAttribute('href', full ? '#shrink' : '#expand');
   $('full').setAttribute('aria-label', full ? 'Свернуть' : 'На весь экран');
 });
+function impact(force, pos, listener) {
+  if (race.me.single) audio.hit(force, pos, listener);
+  else legacy.crash(clamp(force / 19), pos, pos.wall ? 'Wall' : 'Car', listener);
+}
 function rev(positions) {
   const c = race.me;
   if (c.single) {
     const boost = c.boost,
       idle = waiting > 0;
-    const near = race.cars.some((q) => q.id && !q.dnf && Math.abs(q.s - c.s) < 16);
     audio.update({
       engine: c.engine,
       rpm: idle ? (keys.has('KeyW') || stick.input.gas ? 8200 : 4400) : c.rpm,
@@ -134,13 +138,17 @@ function rev(positions) {
       pit: c.pitting?.phase === 'stop',
       service: c.service,
       speed: Math.abs(c.v),
-      near: near ? 0.7 : 0,
+      race,
+      positions,
+      waiting: idle,
     });
   } else if (positions?.length) {
     roar.time = race.time;
+    roar.water = race.water;
     for (const c of race.cars) {
       Object.assign(roar.cars[c.id], positions[c.id], {
         bump: 0,
+        pitting: c.pitting,
         rpm: c.rpm / 8300,
         g: c.gear - 1,
         thr: c.gas,
@@ -194,7 +202,14 @@ async function start() {
   const grid = race.cars.map((c) => c.vehicle);
   if (!race.me.single) {
     legacy.prepare(grid);
-    roar = { city: true, time: 0, grid, cars: grid.map(() => ({})), times: grid.map(() => null) };
+    roar = {
+      city: true,
+      track: race.track,
+      time: 0,
+      grid,
+      cars: grid.map(() => ({})),
+      times: grid.map(() => null),
+    };
   }
   await view.select(race, false);
   hud = instruments(race);
@@ -331,11 +346,7 @@ function loop(now) {
   if (state === 'racing') {
     while (accumulator + 1e-8 >= DT && !race.done) {
       race.step(recorder.add(controls()));
-      for (const e of race.events)
-        if (e.kind === 'crash' && e.id === 0) {
-          if (race.me.single) audio.hit(e.impact);
-          else legacy.crash(clamp(e.impact / 19), null, 'Wall');
-        }
+      if (race.events.length && legacy.audible()) impactSounds(race, impact);
       view.tick(race);
       accumulator -= DT;
     }

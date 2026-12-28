@@ -5,6 +5,8 @@ import { prepareShadows } from './shadows.js';
 import { library } from './models.js';
 import { glassShower } from './glass.js';
 import { particleEffects } from './particles.js';
+import { brakeSet } from './brakes.js';
+import { moisture } from './asphalt.js';
 import { crash } from './audio.js';
 import { road } from './circuit.js';
 import { clamp } from './course.js';
@@ -83,12 +85,16 @@ function tearOff(scene, h, car, wing, winter, circuit) {
 }
 
 export async function damageEffects(scene, winter) {
-  await Promise.all([preparePanels(library), prepareShadows(library)]);
+  const [discs] = await Promise.all([
+    brakeSet(scene, library),
+    preparePanels(library),
+    prepareShadows(library),
+  ]);
   const chips = glassShower(scene),
     particles = particleEffects(scene, winter);
   const debris = [];
   let last, seen;
-  return (race, cars) => {
+  function frame(race, cars) {
     chips.clear();
     // Смена камеры после финиша не должна запускать удар и осколки заново.
     if (race !== last && !race?.shot) {
@@ -98,17 +104,24 @@ export async function damageEffects(scene, winter) {
       particles.clear();
     }
     last = race;
+    for (let i = 0; i < cars.length; i++) {
+      const c = race?.cars[i];
+      const edge = winter ? 2.93 : (race?.circuit?.half ?? 7);
+      const rain = c && !winter && !race.circuit ? moisture(c.s, c.d) : 0;
+      cars[i].coat?.state.advance(c, race?.time ?? 0, rain, c ? Math.abs(c.d) - edge : 0, !!race?.shot);
+    }
     if (!race) return;
     const me = race.cars[0];
     for (const h of race.events) {
       const age = Math.max(0, race.time - h.time);
-      if (Math.hypot(me.x - h.x, me.z - h.z) > 112) continue;
+      if ((me.x - h.x) ** 2 + (me.z - h.z) ** 2 > 112 ** 2) continue;
       if (!seen.has(h)) {
         seen.add(h);
         if (age < 0.27) {
           particles.impact(h);
           crash(h.energy, h, h.glass ? 'Glass' : h.kind, me);
           const car = cars[h.i];
+          car.coat?.state.mark(h);
           if (h.detached && car.wing) debris.push(tearOff(scene, h, car, true, winter, race.circuit));
           if (h.bumper && car.shell) debris.push(tearOff(scene, h, car, false, winter, race.circuit));
         }
@@ -124,5 +137,7 @@ export async function damageEffects(scene, winter) {
       } else part.step(age);
     }
     particles.frame(race);
-  };
+  }
+  frame.discs = discs;
+  return frame;
 }

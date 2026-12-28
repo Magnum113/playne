@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { library } from '../models.js';
 import { WHEEL_OFF, WHEEL_ON } from './pit.js';
 import { teams } from './teams.js';
+import { opaqueShadow } from '../shadows.js';
+import { retainModel } from '../model-memory.js';
+import { coating } from '../road-detail.js';
 import { livery, rubber } from './coats.js';
 import { shadeMaterial, unshaded } from '../occlusion.js';
 import { paintSurface, tyreSurface, tireNormals, lampSurface, clearcoatProperties } from './finish.js';
@@ -64,7 +67,7 @@ export function warmTyres(renderer, types) {
 // as the attached one. It gets an independent material, so changing compounds
 // cannot repaint a used wheel already in a mechanic's hands.
 export function spareSet(car, parent) {
-  const state = new THREE.Vector4();
+  const state = new THREE.Vector3();
   const material = tyreSurface(compound('M'), state);
   const wheels = hubs.map((_, i) => {
     const mesh = new THREE.Mesh(car.root.children[i + 1].geometry, material);
@@ -74,8 +77,8 @@ export function spareSet(car, parent) {
   });
   return {
     wheels,
-    fit(code, wear, wet) {
-      state.set(wear, wet, 0, 0);
+    fit(code, wear, wet, grime = 0) {
+      state.set(wear, wet, grime);
       if (material.map.name === code) return;
       material.map = compound(code);
       material.normalMap = tireNormals(material.map);
@@ -87,8 +90,9 @@ export function spareSet(car, parent) {
 // Two complete nose assemblies. Use the same hinge as the rendered car at
 // the hand-off, and keep the discarded wing beside its own mechanic.
 export function spareNose(car, parent, used) {
+  const coat = car.coat;
   const wear = new THREE.Vector2();
-  const surface = new THREE.Vector4();
+  const surface = new THREE.Vector3();
   const material = paintSurface(car.root.children[5].material.map, wear, surface);
   const nose = new THREE.Group();
   const origin = new THREE.Vector3(...frontHinge);
@@ -112,7 +116,7 @@ export function spareNose(car, parent, used) {
       base.rotation.set(damage * 0.11, damage * 0.21, damage * 0.064, 'YXZ');
       flap.rotation.x = -damage * 0.47;
       wear.set(damage, 0);
-      surface.set(0, car.water, used ? car.grime : 0, 0);
+      surface.set(0, car.water, used ? coat.state.dust : 0);
     },
     dispose: () => material.dispose(),
   };
@@ -189,7 +193,7 @@ function rivalShadow(rig) {
   };
   return depth;
 }
-function rivalMaterial(map, rig, tyre, brake) {
+function rivalMaterial(map, rig, tyre, brake, coat) {
   const coating = clearcoatProperties();
   const material = new THREE.MeshStandardMaterial({
     map,
@@ -200,7 +204,12 @@ function rivalMaterial(map, rig, tyre, brake) {
   });
   material.customProgramCacheKey = () => 'gp26-grid';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { gpRig: { value: rig }, gpTyre: tyre, gpBrake: brake });
+    Object.assign(shader.uniforms, {
+      gpRig: { value: rig },
+      gpTyre: tyre,
+      gpBrake: brake,
+      roadFilm: coat.shared.roadFilm,
+    });
     shader.vertexShader =
       `
       uniform mat4 gpRig[10];
@@ -220,6 +229,7 @@ function rivalMaterial(map, rig, tyre, brake) {
       `
       uniform sampler2D gpTyre;
       uniform float gpBrake;
+      uniform vec4 roadFilm;
       varying float partId;
     ` +
       shader.fragmentShader
@@ -231,8 +241,10 @@ function rivalMaterial(map, rig, tyre, brake) {
           totalEmissiveRadiance=vec3(3.2,.033,.011)*gpBrake;
         } else if (partId>.5 && partId<4.5) {
           diffuseColor*=texture2D(gpTyre,vMapUv);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.14,.11,.08),.38*roadFilm.w);
         } else {
           diffuseColor*=texture2D(map,vMapUv);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.115,.09),.21*roadFilm.x);
         }`,
         )
         .replace(
@@ -258,14 +270,22 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
   root.name = team.name + ' ' + team.car + ' #' + number;
   const rig = Array.from({ length: 10 }, () => new THREE.Matrix4());
   const shape = geometry(teamIndex, low);
+  // Only the merged chassis is specific to this team. Wing, wheel, and
+  // lamp geometries are also in use by other teams and the pit crew.
+  const body = low ? shape : shape[0];
+  const resources = retainModel(body);
+  resources.add(body);
   const map = atlas(livery(teamIndex, number, low));
   const tread = { value: compound(tyre) },
     stop = { value: 0 };
   const damage = new THREE.Vector2();
-  const surface = new THREE.Vector4();
-  const paint = low ? rivalMaterial(map, rig, tread, stop) : paintSurface(map, damage, surface);
+  const surface = new THREE.Vector3();
+  const coat = coating(false, true);
+  coat.radii.set(hubs[0][1], hubs[2][1]);
+  const axles = low ? null : hubs.map(() => new THREE.Matrix4());
+  const paint = low ? rivalMaterial(map, rig, tread, stop, coat) : paintSurface(map, damage, surface, coat);
   shadeMaterial(paint);
-  const rubberPaint = low ? null : tyreSurface(tread.value, surface);
+  const rubberPaint = low ? null : tyreSurface(tread.value, surface, coat);
   const lamp = low ? null : lampSurface();
   const depth = low ? rivalShadow(rig) : null;
   if (low) {
@@ -286,6 +306,7 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
     });
   }
 
+  for (const mesh of root.children) if (mesh.material.map) mesh.onBeforeShadow = opaqueShadow;
   const angles = new THREE.Euler(0, 0, 0, 'YXZ');
   const offset = new THREE.Matrix4();
   function hinge(i, origin, pitch, yaw, roll, base) {
@@ -313,7 +334,6 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
     wear = 0,
     wet = 0,
     grime = 0,
-    heat = 0,
   } = {}) {
     if (next && next !== tyre) {
       tyre = next;
@@ -324,35 +344,40 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
       }
     }
     damage.set(front, rear);
-    surface.set(wear, wet, grime, heat);
+    coat.update(root.matrix);
+    if (!front) coat.shared.roadScars.value.y = 0;
+    surface.set(wear, wet, grime);
     const chassis = rig[0];
     chassis.makeRotationFromEuler(angles.set(pitch, 0, roll));
     const lifted = service >= WHEEL_OFF && service < WHEEL_ON;
     for (let i = 1; i <= 4; i++) {
-      if (lifted || i === wheel) {
-        hide(i);
-        continue;
-      }
       const [x, y, z] = hubs[i - 1];
       // +руль уводит нос в +X. Аналогично зеркальной установке колеса
       // меняем знак его локального вращения на внутренней стороне машины.
       const turn = (i < 3 ? -steer : 0) + (x < 0 ? Math.PI : 0);
       rig[i]
         .makeRotationFromEuler(angles.set((x < 0 ? distance : -distance) / y, turn, 0))
-        .setPosition(x, y, z);
+        .setPosition(x, y - (low ? 0 : coat.state.compression(x, i < 3)), z);
+      if (axles) {
+        if (i === wheel) axles[i - 1] = null;
+        else (axles[i - 1] ??= new THREE.Matrix4()).copy(rig[i]);
+      }
+      if (lifted || i === wheel) hide(i);
     }
+    const noseSide = coat.state.frontSide || 1,
+      tailSide = coat.state.rearSide || 1;
     if (changeNose || front >= 0.85) {
       hide(5);
       hide(6);
     } else {
-      hinge(5, frontHinge, front * 0.11, front * 0.21, front * 0.064, 0);
+      hinge(5, frontHinge, front * 0.11, front * 0.21 * noseSide, front * 0.064 * noseSide, 0);
       hinge(6, frontHinge, flap * 0.29 - front * 0.47, 0, 0, 5);
     }
     if (rear >= 0.85) {
       hide(7);
       hide(8);
     } else {
-      hinge(7, rearHinge, rear * 0.26, -rear * 0.19, -rear * 0.26, 0);
+      hinge(7, rearHinge, rear * 0.26, -rear * 0.19 * tailSide, -rear * 0.26 * tailSide, 0);
       hinge(8, rearHinge, aero * 0.61 - rear * 0.33, 0, 0, 7);
     }
     rig[9].copy(chassis);
@@ -369,10 +394,13 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
   update();
   return {
     root,
+    coat,
+    axles,
     finishes: [paint],
     update,
     dispose() {
       root.removeFromParent();
+      resources.release();
       map.dispose();
       paint.dispose();
       depth?.dispose();

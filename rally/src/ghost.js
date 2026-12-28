@@ -74,7 +74,10 @@ function makeGhost(parts, model) {
     car,
     fade,
     source: model,
-    release: () => [body, glass, beam, dark, rubber, hub].forEach((m) => m.dispose()),
+    release() {
+      car.release?.();
+      for (const m of [body, glass, beam, dark, rubber, hub]) m.dispose();
+    },
   };
 }
 
@@ -99,7 +102,14 @@ export function createGhost(scene, parts, camera) {
   function ghost(race, small) {
     const p = race?.ghostPose;
     if (model) model.car.root.visible = false;
-    if (!p) return;
+    if (!p) {
+      if (model && !race?.ghost) {
+        model.car.root.removeFromParent();
+        model.release();
+        model = null;
+      }
+      return;
+    }
     if (!race.time) side = -1;
     const player = race.cars[0],
       gap = progress(p) - progress(player);

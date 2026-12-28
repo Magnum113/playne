@@ -9,6 +9,50 @@ import { library } from './models.js';
 import { boulevard, leafy } from './foliage.js';
 import layout from './city-layout.json' with { type: 'json' };
 
+// Draw the original panorama only where the depth buffer is still empty.
+// Assigning an equirectangular image to scene.background makes Three create
+// a second six-face target and its depth renderbuffers. The PMREM below is
+// independent and still supplies filtered lighting for every PBR material.
+function panorama(scene, hdr, rotation) {
+  const intensity = { value: scene.backgroundIntensity };
+  const transform = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationY(-rotation));
+  const material = new THREE.ShaderMaterial({
+    uniforms: { skyMap: { value: hdr }, skyRotation: { value: transform }, intensity },
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    allowOverride: false,
+    vertexShader: `
+      varying vec3 skyDirection;
+      uniform mat3 skyRotation;
+      void main() {
+        skyDirection = skyRotation * position;
+        vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.);
+        gl_Position = p.xyww;
+      }`,
+    fragmentShader: `
+      #include <common>
+      varying vec3 skyDirection;
+      uniform sampler2D skyMap;
+      uniform float intensity;
+      void main() {
+        vec2 uv = equirectUv(normalize(skyDirection));
+        gl_FragColor = vec4(texture2D(skyMap, uv).rgb * intensity, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const dome = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+  dome.name = 'Panorama';
+  dome.frustumCulled = false;
+  dome.renderOrder = 999;
+  dome.layers.enableAll();
+  dome.onBeforeRender = () => {
+    intensity.value = scene.backgroundIntensity;
+  };
+  scene.add(dome);
+}
+
 // Belfast Sunset. В исходной панораме центр солнца лежит на u=0.609375.
 // У неба и отражений одинаковый азимут, включая локальный зонд для машин.
 export async function evening(scene, renderer, circuit = false) {
@@ -17,9 +61,8 @@ export async function evening(scene, renderer, circuit = false) {
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   const sun = U.sunD.value;
   const rotation = 0.109375 * 2 * Math.PI - Math.atan2(sun.z, sun.x);
-  scene.background = hdr;
-  scene.backgroundRotation.y = rotation;
   scene.backgroundIntensity = 1.02;
+  panorama(scene, hdr, rotation);
   const generator = new THREE.PMREMGenerator(renderer);
   scene.environment = generator.fromEquirectangular(hdr).texture;
   generator.dispose();
@@ -387,7 +430,7 @@ function stone(grit) {
   return m;
 }
 
-export async function harbor(scene, renderer, FX) {
+export async function harbor(scene, renderer, FX, warmup = scene) {
   const [parts, map, normals, trees, foliage] = await Promise.all([
     library('harbor.glb'),
     tex('asphalt.webp', true),
@@ -466,7 +509,10 @@ export async function harbor(scene, renderer, FX) {
     const o = new THREE.Mesh(meshes[key], m);
     o.castShadow = ['Bridge', 'Tunnel', 'Cliffs'].includes(key);
     o.receiveShadow = true;
-    scene.add(o);
+    // The first bend exposes these three materials at once. Prime them
+    // with the actual race lights and then restore normal frustum culling.
+    const parent = m === concrete ? scene : warmup;
+    parent.add(o);
   }
   // Собираем один список видимых экземпляров на тип, а не на квартал.
   // В отражениях видны и верхушки, вышедшие за границу основной камеры.

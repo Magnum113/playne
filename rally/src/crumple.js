@@ -1,3 +1,4 @@
+import { coating, coatShader } from './road-detail.js';
 import * as THREE from 'three';
 import { separated } from './panels.js';
 import { vehicles } from './vehicles.js';
@@ -80,16 +81,6 @@ const heater = `
   float backGlass=smoothstep(.35,.8,shellPos.z)*(1.-smoothstep(.62,.85,abs(shellPos.x)));
   outgoingLight=mix(outgoingLight,vec3(.21,.125,.076),.32*line*backGlass*(1.-panelHit));
 `;
-const crack = `
-  float stress=clamp(2.4*panelHit,0.,1.);
-  vec2 uv=vec2(shellPos.x+abs(shellPos.z)*.81,shellPos.y)*vec2(2.2,2.6);
-  vec2 q=fract(uv)-.5;
-  float ray=sin(atan(q.y,q.x)*6.+length(q)*5.);
-  float chips=(1.-smoothstep(.018,.085,abs(ray)))*(1.-smoothstep(.25,.55,length(q)));
-  float ring=1.-smoothstep(.01,.023,abs(length(q)-.18-.036*sin(uv.x*33.+uv.y*13.)));
-  outgoingLight=mix(outgoingLight,vec3(.70,.82,.89),max(chips,ring)*stress*.91);
-`;
-
 let parts;
 export async function preparePanels(library) {
   parts = new Map((await library('crash.glb')).map((part) => [part.name, part]));
@@ -131,7 +122,8 @@ export function panelShape(id) {
   }
   return { uniforms, update, header, deform, cut };
 }
-export function bodywork(id, root) {
+export function bodywork(id, root, winter = false) {
+  const coat = coating(winter);
   const key = vehicles[id].key;
   const [front, back] = fit[key];
   const shape = panelShape(id);
@@ -159,6 +151,7 @@ export function bodywork(id, root) {
     const cache = m.customProgramCacheKey();
     const isGlass = ['glass', 'lens', 'clear'].includes(name);
     const lamp = ['tail', 'lamp', 'red', 'amber'].includes(name);
+    const exterior = ['paint', 'livery', 'white', 'black', 'trim', 'flap'].includes(name);
     m.onBeforeCompile = function (sh, renderer) {
       previous.call(this, sh, renderer);
       patchShape(sh);
@@ -169,14 +162,16 @@ export function bodywork(id, root) {
         );
       const shade =
         (name === 'glass' ? heater : '') +
-        (isGlass ? crack : metal) +
+        (isGlass ? '' : metal) +
         (lamp ? 'outgoingLight*=1.-.994*smoothstep(.22,.47,panelHit);' : '');
       sh.fragmentShader = sh.fragmentShader.replace(
         '#include <opaque_fragment>',
         shade + '\n#include <opaque_fragment>',
       );
+      if (isGlass || exterior) coatShader(sh, coat, { glass: isGlass });
     };
-    m.customProgramCacheKey = () => cache + '-dent-' + (isGlass || lamp ? name : 'paint');
+    m.customProgramCacheKey = () =>
+      cache + '-dent-' + (isGlass || lamp ? name : exterior ? 'body' : 'hardware') + Number(winter);
   }
   function update(p) {
     shape.update(p);
@@ -224,5 +219,5 @@ export function bodywork(id, root) {
     for (const { frame } of spares.values()) for (const child of frame.children) child.material.dispose();
     spares.clear();
   }
-  return { paint, update, prepare, detached, depth, dispose };
+  return { paint, update, prepare, detached, depth, dispose, coat };
 }

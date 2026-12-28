@@ -154,7 +154,7 @@ export function pitCrew(box, track, model, shape, suit) {
     const working = ready * (1 - ease(u, 0.8, 1));
     bulbs.material.color.setRGB(...(leaving ? [0.05, 4.4, 1.1] : [5, 0.022, 0.018]));
     gantry.rotation.y = -track.pitSide * Math.PI * 0.48 * ease(pit.release, 0.18, 1.04);
-    old.fit(pit.previous, pit.wear, car.water);
+    old.fit(pit.previous, pit.wear, car.water, model.coat.state.dust);
     fresh.fit(pit.type, 0, car.water);
     for (const mesh of batches) mesh.count = 0;
     for (let i = 0; i < 4; i++) {

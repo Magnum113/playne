@@ -40,7 +40,7 @@ export default defineConfig({
             {
               name: 'course-data',
               includeDependenciesRecursively: false,
-              test: /\/src\/(battle-course|gp\/(tracks|spec|pickers|pit|teams|venues|routes))\.js(on)?$/,
+              test: /\/src\/(battle-course|gp\/(tracks|spec|pickers|pit|teams|routes))\.js(on)?$/,
             },
             {
               name: 'venue',

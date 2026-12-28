@@ -1,4 +1,6 @@
 import { createEffects } from './combat-audio.js';
+import { relativeMotor, roadside } from './acoustics.js';
+import { moisture } from './asphalt.js';
 import { motors, sampleRate, motorRPM, revFraction } from './motors.js';
 import { AudioListener, PositionalAudio } from 'three';
 import { clamp, sm } from './course.js';
@@ -12,7 +14,7 @@ const expanded = Float32Array.from({ length: 256 }, (_, i) => {
   return (Math.sign(x) * (128 ** Math.abs(x) - 1)) / 127;
 });
 let ctx, out, listener, noise, road, rumble, scrub, tyre, preview, crashBus;
-let effects, enginesBus;
+let effects, enginesBus, field, air, room;
 let lastLanding = 0;
 let active = null;
 let engines = [];
@@ -33,9 +35,7 @@ function decode(id) {
   if (!buffers.has(id)) {
     const load = banks['../sound/recordings/' + motors[id].key + '.json'];
     const pending = load()
-      .then((bank) =>
-        bank.map(([rpm, code]) => ({ rpm, buffer: unpack(code, sampleRate) })),
-      )
+      .then((bank) => bank.map(([rpm, code]) => ({ rpm, buffer: unpack(code, sampleRate) })))
       .catch((error) => {
         buffers.delete(id);
         console.warn('Не загрузился звук мотора', motors[id].key, error);
@@ -83,8 +83,9 @@ function startAudio() {
       limit.release.value = 0.17;
       limit.connect(ctx.destination);
       out = gain(limit);
-      enginesBus = gain(out, 1);
-      effects = createEffects(ctx, out, unpack);
+      field = gain(out, 1);
+      enginesBus = gain(field, 1);
+      effects = createEffects(ctx, field, unpack);
       listener.gain.disconnect();
       listener.gain.connect(enginesBus);
       // Система координат смещается вместе с пилотом, слушатель всегда в нуле.
@@ -94,6 +95,7 @@ function startAudio() {
       const data = noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
       const source = ctx.createBufferSource();
+      air = source;
       source.buffer = noise;
       source.loop = true;
       road = gain(out);
@@ -128,6 +130,7 @@ export function silence() {
   if (!ctx) return;
   set(out.gain, 0, ctx.currentTime, 0.009);
   effects.stop();
+  room?.silence();
   set(enginesBus.gain, 1, ctx.currentTime);
   for (const voice of engines) voice?.stop();
   engines = [];
@@ -206,6 +209,7 @@ export function beep(start = false) {
 function voice(id, index, recordings) {
   const spec = motors[id];
   const spatial = index > 0 ? positioned(4.5, 1.15) : null;
+  const fieldPos = {};
   const bus = gain(spatial?.input ?? enginesBus);
   const tone = filter(bus, 'lowpass', 2200, 0.65);
   // Положительные обороты — разгон, отрицательные — накат. Последний
@@ -272,12 +276,9 @@ function voice(id, index, recordings) {
     let doppler = 1,
       fade = 1;
     if (spatial) {
-      const dx = c.x - me.x,
-        dz = c.z - me.z,
-        dist = Math.hypot(dx, dz);
-      fade = 1 - sm(dist, 44, 86);
-      const vel = ((c.vx - me.vx) * dx + (c.vz - me.vz) * dz) / Math.max(1, dist);
-      doppler = clamp(335 / (335 + vel), 0.85, 1.16);
+      relativeMotor(me, c, fieldPos);
+      fade = 1 - sm(fieldPos.distance, 44, 86);
+      doppler = fieldPos.rate;
       spatial.move(me, c.x, c.y + 0.44, c.z);
     }
     const gas = waiting ? 0 : c.thr;
@@ -301,7 +302,7 @@ function voice(id, index, recordings) {
     mix(0, roll, rpm, Math.sqrt(1 - coast), t);
     mix(roll, loopGains.length, rpm, Math.sqrt(coast), t);
     const cutoff = 760 + (1950 + spec.brightness * 4550) * (0.23 + 0.77 * load) * (0.42 + 0.75 * rev);
-    set(tone.frequency, cutoff, t, 0.043);
+    set(tone.frequency, spatial ? Math.min(cutoff, fieldPos.filter) : cutoff, t, 0.043);
     if (turbo) {
       set(turbo.frequency, 1250 + rev * 2960, t, 0.136);
       set(spool.gain, 0.009 * spec.turbo * load * sm(rev, 0.27, 0.87), t, 0.099);
@@ -335,7 +336,7 @@ export function crash(force, at, kind, me) {
   if (!ctx || !enabled || kind === 'Blast') return;
   if (effects.crash(force, at, kind, me)) return;
   const channel = crashBus[hitIndex++ % crashBus.length];
-  const dest = at && me ? channel.input : out;
+  const dest = at && me ? channel.input : field;
   if (at && me) channel.move(me, at.x, at.y + 0.44, at.z);
   const level = clamp(0.15 + force * 1.76, 0.14, 1);
   burst(dest, 'lowpass', 2400 + force * 4400, 90, 0.98, level, 0.31);
@@ -430,6 +431,10 @@ export function rev(race, waiting) {
       });
     });
   }
+  const track = race.track || race.circuit?.venue;
+  const water = race.water ?? (race.city && !track ? moisture(me.s, me.d) : 0);
+  room ??= roadside(ctx, field, out, air);
+  room.update(track, me, !race.city, water, waiting);
   if (race.battle) {
     if (!waiting && !effects.battle(race, me)) fallbackBattleSounds(race, me);
     set(enginesBus.gain, effects.engineLevel(), t, 0.051);

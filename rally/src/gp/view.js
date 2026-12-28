@@ -4,7 +4,8 @@ import { nightSky, lightsAtNight } from './districts.js';
 import { graphics } from '../graphics.js';
 import { trackLight } from '../track-light.js';
 import { evening, harbor } from '../harbor.js';
-import { createVehicle, gridModel } from '../models.js';
+import { createVehicle, gridModel, library } from '../models.js';
+import { brakeSet } from '../brakes.js';
 import { V, U } from '../world.js';
 import { resolution } from '../resolution.js';
 import { loadCars, createCar, warmTyres, hubs as hubPositions } from './cars.js';
@@ -94,8 +95,7 @@ function applyPose(car, c, p, t, weather, menu = false) {
     pitch: c.acc * 0.00062,
     wear: c.service >= 0.57 ? 0 : c.wear,
     wet: weather,
-    grime: c.grime,
-    heat: c.heat,
+    grime: car.coat.state.dust,
     brake: weather > 0.16 && Math.sin(t * 21) > 0.1 ? 1 : c.brake,
   });
 }
@@ -223,12 +223,13 @@ export async function makeView(stage, initial, progress) {
   cam.far = 2400;
   cam.near = 0.102;
   await progress(14, track.name);
-  const [world, parts, light] = await Promise.all([
+  const [world, parts, light, discs] = await Promise.all([
     city
-      ? harbor(scene, R, FX)
+      ? harbor(scene, R, FX, effects)
       : makeTrack(scene, track, { mobile, team: Math.max(0, initial.me.vehicle - 11) }),
     equipment(),
     trackLight(track.key, track.length, (s) => sample(track, s), night),
+    brakeSet(effects, library),
     !city && evening(scene, R, night ? nightSky : true),
     initial.me.single && loadCars(),
   ]);
@@ -316,9 +317,13 @@ export async function makeView(stage, initial, progress) {
     }
     if (!menu && r.formula && !pit) {
       pit = await paddock(effects, track, r.me.team, models[0]);
+      // Compile exactly the paint and glass used on deployment. Attaching
+      // the probes on the first crash would invalidate both warmed shaders.
+      light?.(pit.pace, r.me.s, r.water);
       warmTyres(R, types);
     }
     world.setTeam?.(Math.max(0, r.me.vehicle - 11));
+    for (const model of models) model.coat?.state.reset();
     current = r;
     lastTime = shake = 0;
     lastS = NaN;
@@ -519,6 +524,7 @@ export async function makeView(stage, initial, progress) {
     const mirror = reflect ? reflection.mirror.frustum : null;
     if (city) world.near(cam.position, frustum, mirror, sun.shadow.getFrustum());
     else world.update(s, frustum, mirror, sun.shadow.getFrustum());
+    discs(models, cam);
     shot(sun, reflect, menu || film || skipMotion ? 0 : dt);
     tags(menu || film ? null : r, models, ghost);
     if (!menu && dt && !film && r.tick) budget.sample(dt, innerWidth * innerHeight * devicePixelRatio ** 2);
@@ -542,10 +548,11 @@ export async function makeView(stage, initial, progress) {
     tick(r) {
       // Visual state lives outside the timing model. A tyre change clears
       // rubber wear while dust on the sidepods slowly washes off in rain.
-      const c = r.me;
-      c.grime = clamp((c.grime || 0) * (1 - r.water * 0.0018) + (c.off > 0 ? 0.006 : c.skid * 0.00024));
-      const hot = ease(-c.acc, 13, 38) * ease(c.v, 19, 53);
-      c.heat = mix(c.heat || 0, hot, hot > (c.heat || 0) ? 0.086 : 0.014);
+      for (let i = 0; i < models.length; i++) {
+        const c = r.cars[i];
+        models[i].coat.state.advance(c, r.time, r.water, c.off > 0 ? 1 : 0);
+      }
+      for (const e of r.events) if (e.kind === 'crash') models[e.id]?.coat.state.mark(e);
       wheels.tick(r);
       particles.tick(r);
       for (const e of r.events) if (e.kind === 'crash' && !e.id) shake = clamp(e.impact * 0.013, 0, 0.41);

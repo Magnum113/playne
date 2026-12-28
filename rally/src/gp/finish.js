@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coatShader, flexShader } from '../road-detail.js';
 
 // Одна таблица параметров для всех ливрей и уровней детализации. Совпадает с
 // индексами цветов в formula26.py. Каналы R/G/B — лак, шероховатость, металл.
@@ -152,7 +153,7 @@ export function tireNormals(tex) {
 export function clearcoatProperties() {
   return (shell ??= properties(false));
 }
-export function paintSurface(map, damage, surface) {
+export function paintSurface(map, damage, surface, coat) {
   clearcoatProperties();
   grain ??= fibres();
   const paint = new THREE.MeshPhysicalMaterial({
@@ -166,7 +167,7 @@ export function paintSurface(map, damage, surface) {
     clearcoatRoughness: 0.11,
     normalMap: grain,
   });
-  paint.customProgramCacheKey = () => 'gp26-coat';
+  paint.customProgramCacheKey = () => (coat ? 'gp26-coat-contacts' : 'gp26-coat');
   paint.onBeforeCompile = (shader) => {
     shader.uniforms.gpHit = { value: damage };
     shader.uniforms.surfaceState = { value: surface };
@@ -174,7 +175,7 @@ export function paintSurface(map, damage, surface) {
       'varying vec3 gpPos;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngpPos=position;');
     shader.fragmentShader =
-      'varying vec3 gpPos; uniform vec2 gpHit; uniform vec4 surfaceState;\n' +
+      'varying vec3 gpPos; uniform vec2 gpHit; uniform vec3 surfaceState;\n' +
       shader.fragmentShader
         .replace(
           '#include <normal_fragment_maps>',
@@ -208,10 +209,27 @@ export function paintSurface(map, damage, surface) {
         #include <opaque_fragment>
       `,
         );
+    if (coat) {
+      coatShader(shader, coat, { formula: true });
+      shader.vertexShader =
+        'uniform vec4 roadScars;\n' +
+        shader.vertexShader.replace(
+          'gpPos=position;',
+          `
+        gpPos=position;
+        vec2 endDamage=mix(roadScars.xy,roadScars.zw,step(0.,position.z));
+        float wing=smoothstep(1.69,2.13,abs(position.z));
+        float bend=wing*endDamage.y*smoothstep(.22,.85,abs(position.x))*
+          smoothstep(-.5,.4,position.x*endDamage.x);
+        transformed.z-=sign(position.z)*bend*(.12+.05*sin(25.*position.x));
+        transformed.y+=bend*(.074+.059*sin(10.*position.z));
+      `,
+        );
+    }
   };
   return paint;
 }
-export function tyreSurface(map, surface) {
+export function tyreSurface(map, surface, coat) {
   wheel ??= properties(true);
   const tyre = new THREE.MeshStandardMaterial({
     map,
@@ -221,11 +239,11 @@ export function tyreSurface(map, surface) {
     metalness: 1,
     metalnessMap: wheel,
   });
-  tyre.customProgramCacheKey = () => 'gp-rubber-temperature';
+  tyre.customProgramCacheKey = () => (coat ? 'gp-rubber-contact' : 'gp-rubber-temperature');
   tyre.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceState = { value: surface };
     shader.fragmentShader =
-      'uniform vec4 surfaceState;\n' +
+      'uniform vec3 surfaceState;\n' +
       shader.fragmentShader.replace(
         '#include <roughnessmap_fragment>',
         `
@@ -246,11 +264,31 @@ export function tyreSurface(map, surface) {
            roughnessFactor=mix(.76+.14*shoulders-.107*swept,.65,pickup);
            roughnessFactor=mix(roughnessFactor,.49,surfaceState.y*.91);
          }
-         if(abs(atlas.x-449.)<2. && atlas.y>412.) {
-           totalEmissiveRadiance+=vec3(3.65,.53,.043)*surfaceState.w*surfaceState.w;
-         }
        `,
       );
+    if (coat) {
+      flexShader(shader, coat);
+      shader.uniforms.wearMask = coat.shared.wearMask;
+      shader.uniforms.roadFilm = coat.shared.roadFilm;
+      shader.fragmentShader =
+        'uniform sampler2D wearMask; uniform vec4 roadFilm;\n' +
+        shader.fragmentShader.replace(
+          '#include <lights_physical_fragment>',
+          `
+        if(vMapUv.x>.711 && vMapUv.y<.775){
+          vec2 uv=vec2((vMapUv.x-.725)*3.8,vMapUv.y*1.325);
+          vec3 grain=texture2D(wearMask,uv*vec2(.73,2.)).rgb;
+          float edge=smoothstep(.26,.495,abs(uv.x-.5));
+          float balls=smoothstep(.52,.81,grain.r)*edge*roadFilm.z;
+          float sand=roadFilm.w*clamp(grain.r+balls+.24*edge,0.,1.);
+          diffuseColor.rgb*=1.+balls*1.8;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.182,.106,.064),sand*.81);
+          roughnessFactor=mix(roughnessFactor,.91,balls);
+        }
+        #include <lights_physical_fragment>
+      `,
+        );
+    }
   };
   return tyre;
 }
