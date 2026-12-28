@@ -42,14 +42,15 @@ export function planarReflection(renderer, scene, camera, surface) {
     reflected.projectionMatrixInverse.copy(P).invert();
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(P, reflected.matrixWorldInverse));
   }
-  function render() {
+  function render(view = reflected) {
+    const visible = surface.visible;
     surface.visible = false;
     try {
       renderer.setRenderTarget(target);
       renderer.setClearColor(0, 1);
-      renderer.render(scene, reflected);
+      renderer.render(scene, view);
     } finally {
-      surface.visible = true;
+      surface.visible = visible ?? true;
     }
   }
   return {

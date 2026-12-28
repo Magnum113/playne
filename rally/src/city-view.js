@@ -160,6 +160,8 @@ export async function cityView(stage, progress, circuit) {
   const mirror = world ? planarReflection(R, scene, cam, world.strip) : null;
   const frustum = new THREE.Frustum(),
     vp = new THREE.Matrix4();
+  let wetReflection;
+  const seesSpray = (bounds) => frustum.intersectsSphere(bounds) || wetReflection?.intersectsSphere(bounds);
   function visiblePuddles(s) {
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     if (!world.focusWater(cam.position, frustum)) return;
@@ -256,10 +258,6 @@ export async function cityView(stage, progress, circuit) {
     for (let i = 1; i < cars.length; i++) cars[i].detail?.(cam.position, mobile ? 21 : 29);
     FX.wheelMotion(cars, dt);
     ghost(race);
-    if (trail)
-      trail.o.visible =
-        !!race &&
-        trail.set(race.sample, cars.length, t, cam.position, mobile ? 0.39 : 0.77, noLandings, race.grid) > 0;
     U.time.value = t;
     cars.forEach((car, i) => {
       const inv = FX.MX.u.cars.value[i];
@@ -292,6 +290,20 @@ export async function cityView(stage, progress, circuit) {
     FX.VO.u.gy.value = me.gy;
     FX.MX.u.me.value.set(me.x, me.gy, me.z);
     const reflect = world ? visiblePuddles(me.s) : null;
+    wetReflection = reflect ? mirror.frustum : null;
+    if (trail)
+      trail.o.visible =
+        !!race &&
+        trail.set(
+          race.sample,
+          cars.length,
+          t,
+          cam.position,
+          mobile ? 0.39 : 0.77,
+          noLandings,
+          race.grid,
+          seesSpray,
+        ) > 0;
     sun.shadow.updateMatrices(sun);
     if (venue) {
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
@@ -300,7 +312,7 @@ export async function cityView(stage, progress, circuit) {
     shot(sun, reflect, race && !film ? frameTime : 0);
   }
   return {
-    warm: () => prepareEffects(cars.flatMap((car) => car.shell?.prepare() ?? [])),
+    warm: () => prepareEffects(damage.prepare(cars), mirror, venue?.surfaces),
     select,
     menu() {
       resize(mobile ? 1200000 : 2410000, mirror?.target);

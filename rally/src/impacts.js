@@ -70,12 +70,15 @@ export function impacts(scene, city) {
     let shake = 0;
     for (const hit of race?.hits || []) {
       const { time, energy, i, kind, sign } = hit;
+      const types = fragments[kind];
+      // Only a player impact shakes the camera. Other cars already emit
+      // their own glass and metal in damageEffects.
+      if (i && !types) continue;
       const age = Math.max(0, t - time);
       const p = (race.circuit?.road ?? road)(hit.s, hit.d);
       v.set(p.x, p.y, p.z);
       if (eye.distanceToSquared(v) > 128 ** 2) continue;
       if (!i) shake += energy * Math.exp(-age * 8);
-      const types = fragments[kind];
       if (!types) continue;
       const count = kind === 'Window' ? 8 : kind === 'Crate' ? 15 : kind === 'Cone' ? 3 : 9;
       const seed = time * 478.41 + i * 41;
@@ -116,7 +119,17 @@ export function impacts(scene, city) {
 
 function tyres(scene) {
   const geo = new THREE.BufferGeometry();
-  const coords = new THREE.BufferAttribute(new Float32Array(4 * 2 * 32 * 6 * 3), 3);
+  // Every tyre segment is a quad. Keep the same two triangles but write
+  // their shared corners once, even when four cars drift at the same time.
+  const segments = 4 * 2 * 32;
+  const coords = new THREE.BufferAttribute(new Float32Array(segments * 4 * 3), 3);
+  coords.setUsage(THREE.DynamicDrawUsage);
+  const indices = new Uint16Array(segments * 6);
+  for (let j = 0; j < segments; j++) {
+    const k = j * 4;
+    indices.set([k, k + 2, k + 3, k, k + 3, k + 1], j * 6);
+  }
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.setAttribute('position', coords);
   const marks = new THREE.Mesh(
     geo,
@@ -147,17 +160,15 @@ function tyres(scene) {
     touchRL: 0,
     touchRR: 0,
   }));
+  let n;
+  function edge(c, side, sin, cos) {
+    const x = side * track;
+    const floor = (side < 0 ? c.floorRL : c.floorRR) + 0.029;
+    coords.setXYZ(n++, c.x + (x - 0.115) * cos - sin * back, floor, c.z + sin * (x - 0.115) + cos * back);
+    coords.setXYZ(n++, c.x + (x + 0.115) * cos - sin * back, floor, c.z + sin * (x + 0.115) + cos * back);
+  }
   return (race) => {
-    let n = 0;
-    const point = (c, side, edge) => {
-      const x = side * track + edge * 0.115;
-      coords.setXYZ(
-        n++,
-        c.x + x * Math.cos(c.h) - Math.sin(c.h) * back,
-        (side < 0 ? c.floorRL : c.floorRR) + 0.029,
-        c.z + Math.sin(c.h) * x + Math.cos(c.h) * back,
-      );
-    };
+    n = 0;
     if (race)
       for (let i = 0; i < 4; i++) {
         [, back, , track] = axles[race.grid[i]];
@@ -165,22 +176,22 @@ function tyres(scene) {
         for (let j = 1; j <= 32; j++) {
           const b = race.sample(i, race.time - j * 0.04, trail[j & 1]);
           if (a.air < 0.03 && b.air < 0.03 && a.skid > 0.15 && Math.hypot(a.x - b.x, a.z - b.z) > 0.05) {
-            for (const d of [-1, 1]) {
+            const sa = Math.sin(a.h),
+              ca = Math.cos(a.h),
+              sb = Math.sin(b.h),
+              cb = Math.cos(b.h);
+            for (let d = -1; d <= 1; d += 2) {
               if (d < 0 ? Math.min(a.touchRL, b.touchRL) < 0.5 : Math.min(a.touchRR, b.touchRR) < 0.5)
                 continue;
-              point(a, d, -1);
-              point(b, d, -1);
-              point(b, d, 1);
-              point(a, d, -1);
-              point(b, d, 1);
-              point(a, d, 1);
+              edge(a, d, sa, ca);
+              edge(b, d, sb, cb);
             }
           }
           a = b;
         }
       }
     marks.visible = n > 0;
-    geo.setDrawRange(0, n);
+    geo.setDrawRange(0, (n / 4) * 6);
     if (n) {
       coords.clearUpdateRanges();
       coords.addUpdateRange(0, n * 3);

@@ -8,7 +8,8 @@ import { spray } from '../car.js';
 import { axles } from '../tyres.js';
 import { pitDistance, pitPath, BOX } from './pit.js';
 import { clamp, ease, mod, sample, port } from './spec.js';
-import { onPitApron } from './tracks.js';
+import { trajectories } from './trajectories.js';
+import { onPitApron, roadHeight } from './tracks.js';
 
 const fracZ = (s) => mod(s + 350, 1200) - 350;
 function drying(s) {
@@ -108,10 +109,11 @@ export function rolling(scene, track, world, mobile) {
   const trail = spray(scene, portCity ? moisture : grass, 11);
   const history = 96;
   const raw = { cars: [], sample: read, grid: [], hits: [] };
-  function read(i, t, to) {
+  // Consumers only read this tick. Spray and skid marks can share the
+  // record without copying the entire car into each temporary sample.
+  function read(i, t) {
     const index = Math.max(0, Math.min(active.tick, Math.round(t * 60)));
-    const o = records[i][index % history] ?? raw.cars[i];
-    return to ? Object.assign(to, o) : o;
+    return records[i][index % history] ?? raw.cars[i];
   }
   function tick(r) {
     if (active !== r) {
@@ -174,13 +176,13 @@ export function rolling(scene, track, world, mobile) {
   }
   return {
     tick,
-    render(r, eye) {
+    render(r, eye, visible) {
       if (r && active !== r) tick(r);
       if (course) course(r ? raw : null, eye);
       trail.o.visible =
         !!r &&
         r.time > 0 &&
-        trail.set(read, r.cars.length, r.time, eye, mobile ? 0.39 : 0.76, bursts, grid) > 0;
+        trail.set(read, r.cars.length, r.time, eye, mobile ? 0.39 : 0.76, bursts, grid, visible) > 0;
       return raw.cars;
     },
   };
@@ -263,6 +265,8 @@ export function debris(scene, track, parts) {
   sparks.visible = false;
   scene.add(sparks);
   const events = [];
+  const paths = trajectories();
+  const floor = track === port ? (s) => sample(track, s).y : (s) => roadHeight(track, s);
   const hue = new THREE.Color();
   // Only upload the ranges used by visible particles this frame.
   function upload(attribute, count) {
@@ -274,12 +278,16 @@ export function debris(scene, track, parts) {
   function tick(r) {
     if (active !== r) {
       active = r;
+      for (const event of events) paths.release(event);
       events.length = 0;
     }
     // A scrape only emits short-lived sparks. It must not flush persistent
     // bodywork from the pool when the field runs over the same kerb.
     let alive = 0;
-    for (const event of events) if (r.time - event.born < (event.skid ? 0.48 : 3.54)) events[alive++] = event;
+    for (const event of events) {
+      if (r.time - event.born < (event.skid ? 0.48 : 3.54)) events[alive++] = event;
+      else paths.release(event);
+    }
     events.length = alive;
     for (const event of r.events)
       if (event.kind === 'crash') {
@@ -313,7 +321,7 @@ export function debris(scene, track, parts) {
             pose: sample(track, c.s, c.d),
           });
         }
-    if (events.length > 64) events.splice(0, events.length - 64);
+    if (events.length > 64) for (const e of events.splice(0, events.length - 64)) paths.release(e);
   }
   function frame(r, eye) {
     let n = 0;
@@ -323,35 +331,29 @@ export function debris(scene, track, parts) {
         const p = event.pose;
         if (eye.distanceToSquared(p) > 140 ** 2) continue;
         const age = Math.max(0, r.time - event.born);
-        const sx = Math.sin(p.h),
-          sz = -Math.cos(p.h),
-          side = event.side || 1;
-        const shift = event.skid ? -1.26 : event.location === 'rear' ? -2.03 : 1.9;
-        const startX = p.x + sx * shift - sz * side * (event.skid ? 0.42 : 0.74);
-        const startZ = p.z + sz * shift + sx * side * (event.skid ? 0.42 : 0.74);
+        const path = paths.get(event);
+        const { sparks: streaks, chips, x: startX, z: startZ } = path;
         if (age < 0.47)
-          for (let k = 0; k < (event.skid ? 9 : 35) && n + 2 <= coords.count; k++) {
-            const w = k * 13.8 + event.s;
-            const burn = 0.18 + hash(w) * 0.29;
-            if (age > burn) continue;
-            const along = event.v * (0.21 + hash(w + 4) * 0.38);
-            const sideways = (hash(w + 1) - 0.5) * (event.skid ? 2 : 11);
-            const vx = along * sx - sideways * sz,
-              vz = along * sz + sideways * sx,
-              vy = hash(w + 7) * (event.skid ? 1.7 : 4);
+          for (let k = 0; k < path.n && n + 2 <= coords.count; k++) {
+            const offset = k * 5;
+            if (age > streaks[offset]) continue;
+            const vx = streaks[offset + 1],
+              vy = streaks[offset + 2],
+              vz = streaks[offset + 3];
             for (let j = 0; j < 2; j++) {
               const a = Math.max(0, age - 0.019 * j);
               coords.setXYZ(
                 n++,
                 startX + vx * a,
-                p.y + 0.065 + p.grade * along * a + Math.max(0, a * vy - 4.9 * a * a),
+                p.y + 0.065 + streaks[offset + 4] * a + Math.max(0, a * vy - 4.9 * a * a),
                 startZ + vz * a,
               );
             }
           }
         if (event.skid) continue;
         hue.set(event.color);
-        const count = Math.floor(2 + event.impact * 0.63);
+        const count = path.count;
+        const scale = 1 - ease(age, 2.95, 3.54);
         for (let j = 0; j < count; j++) {
           const type = j === 0 && event.wheel ? 2 : j < 2 && event.part ? 1 : 0;
           const set = objects[type];
@@ -359,26 +361,24 @@ export function debris(scene, track, parts) {
             if (type === 0) break;
             continue;
           }
-          const seed = j * 31.92 + event.s;
-          const vy = 1.44 + hash(seed) * 4;
+          const offset = j * 5,
+            vy = chips[offset];
           const drop = vy * 0.2038;
           const bounce = clamp(age - drop, 0, 0.47 * drop);
-          const dx = (hash(seed + 14) - 0.5) * 7.5;
-          const dz = event.v * (0.36 + 0.32 * hash(seed + 1));
           const elapsed = Math.min(drop, age) + 0.63 * bounce + 0.21 * clamp(age - drop * 1.47, 0, 1.1);
-          const x = startX + (sx * dz - sz * dx) * elapsed,
-            z = startZ + (sz * dz + sx * dx) * elapsed;
+          const x = startX + chips[offset + 1] * elapsed,
+            z = startZ + chips[offset + 3] * elapsed;
           const y =
-            sample(track, event.s + shift + dz * elapsed).y +
+            floor(path.s + chips[offset + 2] * elapsed) +
             (type === 2 ? 0.35 : 0.052) +
             Math.max(0, age * (vy - 4.905 * age), bounce * (vy * 0.47 - 4.905 * bounce));
           temp.position.set(x, y, z);
           temp.rotation.set(
-            elapsed * (5 + 19 * hash(seed + 2)),
+            elapsed * chips[offset + 4],
             -p.h + elapsed * 4.8,
             elapsed * (type === 2 ? 0.39 : 7),
           );
-          temp.scale.setScalar(1 - ease(age, 2.95, 3.54));
+          temp.scale.setScalar(scale);
           temp.updateMatrix();
           for (const row of set) {
             if (row.material.name === 'Uniform') row.setColorAt(row.count, hue);

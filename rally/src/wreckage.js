@@ -1,7 +1,7 @@
-import * as THREE from 'three';
-import { World, Body, Vec3, Box } from 'cannon-es';
+import { warmContacts } from './tyres.js';
+import { debrisRig } from './debris-rig.js';
 import { preparePanels } from './crumple.js';
-import { prepareShadows } from './shadows.js';
+import { prepareShadows, solidPart } from './shadows.js';
 import { library } from './models.js';
 import { glassShower } from './glass.js';
 import { particleEffects } from './particles.js';
@@ -9,80 +9,6 @@ import { brakeSet } from './brakes.js';
 import { moisture } from './asphalt.js';
 import { crash } from './audio.js';
 import { road } from './circuit.js';
-import { clamp } from './course.js';
-
-// У отделившихся частей есть собственные масса, скорость и момент инерции.
-// Их трёхмерная физика визуальная и не меняет серверное время или траекторию.
-function tearOff(scene, h, car, wing, winter, circuit) {
-  const part = wing
-    ? { frame: car.wing.clone(true), offset: car.wing.position }
-    : car.shell.detached(h.bumper);
-  const object = part.frame;
-  // A reused bumper was already tumbling and shrinking on the previous lap.
-  // Compute its local hit box before applying the new world transform.
-  if (!wing) {
-    object.position.set(0, 0, 0);
-    object.quaternion.identity();
-    object.scale.setScalar(1);
-  }
-  const origin = new THREE.Vector3(h.originX, h.y, h.originZ);
-  const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(h.p, -h.h, h.q, 'YXZ'));
-  const position = part.offset.clone().applyQuaternion(rotation).add(origin);
-  const world = new World({ gravity: new Vec3(0, -13.7, 0), allowSleep: true });
-  const ground = new Body({
-    shape: new Box(new Vec3(100, 0.5, 100)),
-    position: new Vec3(origin.x, h.y - 0.52, origin.z),
-  });
-  world.defaultContactMaterial.friction = 0.56;
-  world.defaultContactMaterial.restitution = 0.29;
-  world.addBody(ground);
-  if (!winter && h.kind === 'Wall') {
-    const side = Math.sign(h.d);
-    const p = circuit ? circuit.road(h.s, side * circuit.wall(h.s, side)) : road(h.s, side * 9.13);
-    const barrier = new Body({
-      shape: new Box(new Vec3(0.14, 0.41, 18)),
-      position: new Vec3(p.x, p.y + 0.41, p.z),
-    });
-    barrier.quaternion.setFromEuler(0, -p.angle, 0);
-    world.addBody(barrier);
-  }
-  const size = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3()).multiplyScalar(0.46);
-  const body = new Body({
-    mass: wing ? 4 : 8,
-    position: new Vec3(position.x, position.y, position.z),
-    shape: new Box(new Vec3(Math.max(0.12, size.x), Math.max(0.05, size.y), Math.max(0.055, size.z))),
-    angularDamping: 0.21,
-    linearDamping: 0.52,
-  });
-  body.quaternion.copy(rotation);
-  const kick = (h.sign || 1) * (wing ? 4.7 : 3.85);
-  body.velocity.set(
-    h.vx * 0.57 - kick * Math.cos(h.h),
-    wing ? 6.75 : 3.78,
-    h.vz * 0.57 - kick * Math.sin(h.h),
-  );
-  body.angularVelocity.set(wing ? 8.3 : 5.7, kick * 1.1, kick * 1.6);
-  world.addBody(body);
-  scene.add(object);
-  let frame = 0;
-  return {
-    hit: h,
-    step(age) {
-      const target = Math.min(270, Math.round(age * 120));
-      while (frame < target) {
-        world.step(1 / 120);
-        frame++;
-      }
-      object.position.copy(body.position);
-      object.quaternion.copy(body.quaternion);
-      object.scale.setScalar(1 - clamp((age - 1.82) / 0.4));
-    },
-    dispose() {
-      scene.remove(object);
-      part.release?.();
-    },
-  };
-}
 
 export async function damageEffects(scene, winter) {
   const [discs] = await Promise.all([
@@ -93,12 +19,65 @@ export async function damageEffects(scene, winter) {
   const chips = glassShower(scene),
     particles = particleEffects(scene, winter);
   const debris = [];
+  const flights = new WeakMap();
+  function makePart(car, side) {
+    const wing = side === 'wing';
+    const { frame, offset } = wing
+      ? { frame: car.wing.clone(true), offset: car.wing.position }
+      : car.shell.detached(side);
+    frame.visible = true;
+    if (!wing) {
+      frame.position.set(0, 0, 0);
+      frame.quaternion.identity();
+      frame.scale.setScalar(1);
+    }
+    frame.children.forEach(solidPart);
+    return { rig: debrisRig(frame, wing, winter), offset };
+  }
+  function prepare(cars) {
+    warmContacts();
+    const spares = [];
+    for (const car of cars) {
+      if (!car.shell) continue;
+      spares.push(...car.shell.prepare());
+      if (!flights.has(car)) {
+        const set = { nose: makePart(car, 'nose'), tail: makePart(car, 'tail') };
+        if (car.wing) set.wing = makePart(car, 'wing');
+        flights.set(car, set);
+      }
+    }
+    return spares;
+  }
+  function launch(h, car, side, circuit) {
+    if (!flights.has(car)) prepare([car]);
+    const set = flights.get(car);
+    let part = set[side];
+    if (!part) return;
+    // A repair pickup can restore a panel while the first one is still
+    // airborne. The replacement needs its own body and local bounds.
+    // The wing may also have switched geometry since the grid preview.
+    const frame = part.rig.object;
+    if (
+      frame.parent ||
+      (side === 'wing' && frame.children.some((m, i) => m.geometry !== car.wing.children[i].geometry))
+    ) {
+      part = set[side] = makePart(car, side);
+    }
+    let wall;
+    if (!winter && h.kind === 'Wall') {
+      const sign = Math.sign(h.d);
+      wall = circuit ? circuit.road(h.s, sign * circuit.wall(h.s, sign)) : road(h.s, sign * 9.13);
+    }
+    part.rig.launch(h, part.offset, wall);
+    scene.add(part.rig.object);
+    debris.push({ hit: h, rig: part.rig });
+  }
   let last, seen;
   function frame(race, cars) {
     chips.clear();
     // Смена камеры после финиша не должна запускать удар и осколки заново.
     if (race !== last && !race?.shot) {
-      for (const part of debris) part.dispose();
+      for (const part of debris) scene.remove(part.rig.object);
       debris.length = 0;
       seen = new WeakSet();
       particles.clear();
@@ -111,6 +90,14 @@ export async function damageEffects(scene, winter) {
       cars[i].coat?.state.advance(c, race?.time ?? 0, rain, c ? Math.abs(c.d) - edge : 0, !!race?.shot);
     }
     if (!race) return;
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const part = debris[i],
+        age = race.time - part.hit.time;
+      if (age >= 2.22 || !race.events.includes(part.hit)) {
+        scene.remove(part.rig.object);
+        debris.splice(i, 1);
+      }
+    }
     const me = race.cars[0];
     for (const h of race.events) {
       const age = Math.max(0, race.time - h.time);
@@ -122,22 +109,16 @@ export async function damageEffects(scene, winter) {
           crash(h.energy, h, h.glass ? 'Glass' : h.kind, me);
           const car = cars[h.i];
           car.coat?.state.mark(h);
-          if (h.detached && car.wing) debris.push(tearOff(scene, h, car, true, winter, race.circuit));
-          if (h.bumper && car.shell) debris.push(tearOff(scene, h, car, false, winter, race.circuit));
+          if (h.detached && car.wing) launch(h, car, 'wing', race.circuit);
+          if (h.bumper && car.shell) launch(h, car, h.bumper, race.circuit);
         }
       }
       if (h.glass || h.kind === 'Window') chips.show(h, age);
     }
-    for (let i = debris.length - 1; i >= 0; i--) {
-      const part = debris[i],
-        age = race.time - part.hit.time;
-      if (age >= 2.22 || !race.events.includes(part.hit)) {
-        part.dispose();
-        debris.splice(i, 1);
-      } else part.step(age);
-    }
+    for (const part of debris) part.rig.step(race.time - part.hit.time);
     particles.frame(race);
   }
+  frame.prepare = prepare;
   frame.discs = discs;
   return frame;
 }

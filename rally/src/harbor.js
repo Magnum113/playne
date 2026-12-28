@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { V, A, U, tex, batch } from './world.js';
+import { V, A, U, tex, batch, stationary } from './world.js';
 import { road } from './circuit.js';
 import { tarmac, reliefMap, poolVisibility } from './asphalt.js';
 import { tunnelLining } from './tunnel.js';
@@ -311,7 +311,7 @@ function architecture() {
   return m;
 }
 
-function panel(text, accent = false, arrow = 0) {
+function makePanel(text, accent, arrow) {
   const c = document.createElement('canvas'),
     ctx = c.getContext('2d');
   c.width = arrow ? 384 : 1536;
@@ -353,6 +353,14 @@ function panel(text, accent = false, arrow = 0) {
 }
 
 function signage(scene) {
+  // Gates and shopfronts share several 1536px signs. Build, upload and
+  // generate the mip chain once per distinct design, before the race.
+  const signs = new Map();
+  function panel(text, accent = false, arrow = 0) {
+    const key = [text, accent, arrow].join('|');
+    if (!signs.has(key)) signs.set(key, makePanel(text, accent, arrow));
+    return signs.get(key);
+  }
   const marks = ['PLAYNE', 'ПОРТ АВРОРА', 'МАРИНА', 'PLAYNE', 'МОСТ', 'ФИНИШ'];
   const plane = new THREE.PlaneGeometry(19.95, 2.38);
   layout.Gate.forEach(([x, y, z, a], i) => {
@@ -360,7 +368,7 @@ function signage(scene) {
     sign.position.set(x, y + 7.46, z);
     sign.rotation.y = a;
     sign.translateZ(0.662);
-    scene.add(sign);
+    scene.add(stationary(sign));
   });
   const arrows = [panel('', false, -1), panel('', false, 1)];
   const turnGeometry = new THREE.PlaneGeometry(4.4, 1.97);
@@ -373,14 +381,14 @@ function signage(scene) {
     sign.position.set(x, y + 3.79, z);
     sign.rotation.y = a;
     sign.translateZ(0.322);
-    scene.add(sign);
+    scene.add(stationary(sign));
   });
   const at = (s, d, h, geo, mat, rot) => {
     const r = road(s, d),
       o = new THREE.Mesh(geo, mat);
     o.position.set(r.x, r.y + h, r.z);
     o.rotation.y = rot - r.angle;
-    scene.add(o);
+    scene.add(stationary(o));
   };
   for (const [s, d] of [
     [145, 1],
@@ -456,7 +464,7 @@ export async function harbor(scene, renderer, FX, warmup = scene) {
     pools = poolVisibility();
   const roadMaterial = pavement(map, normals, reliefMap(true), grit, FX, visibleWater);
   const { strip, focus } = tarmac(roadMaterial);
-  scene.add(strip);
+  scene.add(stationary(strip));
   const lamp = common.clone();
   lamp.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace(
@@ -528,6 +536,9 @@ export async function harbor(scene, renderer, FX, warmup = scene) {
     count,
   );
   blocks.castShadow = true;
+  // Do not share depth state with textured props entering the sun frustum.
+  // The building proxy only ever needs a solid instanced shadow.
+  blocks.customDepthMaterial = new THREE.MeshDepthMaterial();
   blocks.geometry.setDrawRange(0, 0);
   blocks.onBeforeShadow = () => blocks.geometry.setDrawRange(0, Infinity);
   blocks.onAfterShadow = () => blocks.geometry.setDrawRange(0, 0);
@@ -543,7 +554,8 @@ export async function harbor(scene, renderer, FX, warmup = scene) {
       o.castShadow = !hotel && key !== 'Boat';
       o.receiveShadow = true;
       o.name = name;
-      scene.add(o);
+      // The first bend brings several facades into the reflection at once.
+      (hotel ? warmup : scene).add(stationary(o));
       return batch(o);
     }
     const close = group(key),
@@ -569,7 +581,7 @@ export async function harbor(scene, renderer, FX, warmup = scene) {
     });
     groups.push({ instances, close, far, shadows: !hotel && key !== 'Boat' });
   }
-  signage(scene);
+  signage(warmup);
   return {
     common,
     meshes,

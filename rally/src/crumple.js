@@ -1,5 +1,7 @@
 import { coating, coatShader } from './road-detail.js';
 import * as THREE from 'three';
+import { solidPart } from './shadows.js';
+import { panelMeshes } from './panel-batch.js';
 import { separated } from './panels.js';
 import { vehicles } from './vehicles.js';
 import fit from './crash-fit.json' with { type: 'json' };
@@ -85,6 +87,8 @@ let parts;
 export async function preparePanels(library) {
   parts = new Map((await library('crash.glb')).map((part) => [part.name, part]));
   if (!parts.has('Mount') || parts.size !== 23) throw Error('Неполная модель кузовных деталей');
+  const mount = parts.get('Mount');
+  mount.meshes = panelMeshes(mount.meshes);
 }
 
 function support(parent, limits, dir) {
@@ -94,6 +98,7 @@ function support(parent, limits, dir) {
   for (const { geometry, material } of part.meshes) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = mesh.receiveShadow = true;
+    solidPart(mesh);
     frame.add(mesh);
   }
   frame.position.set(0, low, dir * (cut - 0.183));
@@ -144,6 +149,7 @@ export function bodywork(id, root, winter = false) {
   const paints = new Map();
   let mounts, mountSample;
   const spares = new Map();
+  const packed = [];
   function paint(m, name) {
     if (paints.has(name)) return;
     paints.set(name, m);
@@ -187,7 +193,7 @@ export function bodywork(id, root, winter = false) {
     if (ready) return { frame: ready.frame.parent ? ready.frame.clone() : ready.frame, offset: ready.offset };
     const part = parts.get(key + '_' + side);
     const frame = new THREE.Group();
-    for (const { geometry, material } of part.meshes) {
+    const surfaces = part.meshes.map(({ geometry, material }) => {
       const name = material.name.replace('Kit_', '');
       const source = paints.get(name);
       const m = material.clone();
@@ -198,8 +204,13 @@ export function bodywork(id, root, winter = false) {
         m.metalness = source.metalness * 0.78;
       }
       m.side = THREE.DoubleSide;
-      const mesh = new THREE.Mesh(geometry, m);
+      return { geometry, material: m };
+    });
+    for (const { geometry, material, packed: joined } of panelMeshes(surfaces)) {
+      if (joined) packed.push(geometry);
+      const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = mesh.receiveShadow = true;
+      solidPart(mesh);
       frame.add(mesh);
     }
     ready = { frame, offset: part.origin };
@@ -211,12 +222,17 @@ export function bodywork(id, root, winter = false) {
   function prepare(detachable = true) {
     if (!parts) return [];
     mounts ??= [support(root, front, -1), support(root, back, 1)];
-    mountSample ??= mounts[0].clone();
+    if (!mountSample) {
+      mountSample = mounts[0].clone();
+      mountSample.children.forEach(solidPart);
+    }
     return detachable ? [mountSample, detached('nose').frame, detached('tail').frame] : [mountSample];
   }
   function dispose() {
     depth.dispose();
     for (const { frame } of spares.values()) for (const child of frame.children) child.material.dispose();
+    for (const geometry of packed) geometry.dispose();
+    packed.length = 0;
     spares.clear();
   }
   return { paint, update, prepare, detached, depth, dispose, coat };

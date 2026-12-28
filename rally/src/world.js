@@ -71,12 +71,15 @@ export function dress(m, { vary = '', varyF = '', vert = '', frag = '', key }) {
   m.customProgramCacheKey = () => key;
   return m;
 }
-const files = import.meta.glob(['./assets/*.{webp,png,glb,hdr}', '!./assets/light-*.webp'], {
-  eager: true,
-  query: '?url',
-  import: 'default',
-});
-export const A = (name) => files['./assets/' + name];
+let files;
+export function A(name) {
+  files ??= import.meta.glob(['./assets/*.{webp,png,glb,hdr}', '!./assets/light-*.webp'], {
+    eager: true,
+    query: '?url',
+    import: 'default',
+  });
+  return files['./assets/' + name];
+}
 const ld = new THREE.TextureLoader();
 export const tex = async (f, srgb, rep = true) => {
   const t = await ld.loadAsync(A(f));
@@ -156,10 +159,13 @@ function distantTerrain(sections, root, material) {
     const base = k * vertices.length;
     for (let i = 0; i < vertices.length; i++) {
       const v = vertices[i];
-      for (let j = 0; j < 3; j++) {
-        position[3 * (base + i) + j] = source.position.array[v * 3 + j];
-        detail[3 * (base + i) + j] = source.dd.data.array[v * 3 + j];
-      }
+      const dest = 3 * (base + i);
+      position[dest] = source.position.getX(v);
+      position[dest + 1] = source.position.getY(v);
+      position[dest + 2] = source.position.getZ(v);
+      detail[dest] = source.dd.getX(v);
+      detail[dest + 1] = source.crest.getX(v);
+      detail[dest + 2] = source.iz.getX(v);
       for (let j = 0; j < 4; j++) normal[4 * (base + i) + j] = source.normal.array[v * 4 + j];
     }
     for (let j = 0; j < pattern.length; j++) indices[k * pattern.length + j] = base + pattern[j];
@@ -179,6 +185,16 @@ function distantTerrain(sections, root, material) {
     mesh.visible = first >= 0;
     if (mesh.visible) geo.setDrawRange(first * sample.length, indices.length - first * sample.length);
   };
+}
+
+// Static scenery still changes its visible instances, LOD and draw ranges.
+// Its object transforms stay fixed while the cameras and cars move.
+export function stationary(root) {
+  root.traverse((node) => {
+    if (node.matrixAutoUpdate) node.updateMatrix();
+    node.matrixAutoUpdate = false;
+  });
+  return root;
 }
 
 export function terrain() {
@@ -211,13 +227,23 @@ export function terrain() {
     const per = Math.round(72 / ds),
       R = Math.floor((LEN + 30) / per / ds) * per + 1,
       C = d.length,
+      centers = new Float64Array(R),
       H = new Float32Array(R * C);
     for (let i = 0, k = 0; i < R; i++) {
       const s = i * ds - 30;
+      centers[i] = roadX(s);
       for (let j = 0; j < C; j++, k++) {
         H[k] = ground(d[j], s) - low;
       }
     }
+    const M = (per + 1) * C,
+      N = M + 2 * C,
+      Index = N <= 65535 ? Uint16Array : Uint32Array;
+    // Each 72 m section has the same lateral coordinates, including
+    // both skirts. Most sections also have an identical zero ice mask.
+    const distances = new THREE.BufferAttribute(new Float32Array(N), 1);
+    const dry = new THREE.BufferAttribute(new Float32Array(N), 1);
+    for (let k = 0; k < N; k += C) distances.array.set(d, k);
     const I = [];
     for (let i = 0; i < per; i++)
       for (let j = 0; j < C - 1; j++) {
@@ -250,9 +276,8 @@ export function terrain() {
           J.push(a, b, e, b, f, e);
         }
       skirt(J, c);
-      return new THREE.BufferAttribute(new Uint32Array(J), 1);
+      return new THREE.BufferAttribute(new Index(J), 1);
     };
-    const M = (per + 1) * C;
     function skirt(dest, columns) {
       for (const [r, b] of [
         [0, M],
@@ -273,7 +298,7 @@ export function terrain() {
       I,
       d.map((_, i) => i),
     );
-    const ix = new THREE.BufferAttribute(new Uint32Array(I), 1),
+    const ix = new THREE.BufferAttribute(new Index(I), 1),
       // Keep the side slopes overlapping the road. Coarsen only the fine
       // central strip beyond the last detailed trees. All levels share vertices.
       nets = [ix, net(2), net(4), ...(low ? [] : [net(8), net(12)])],
@@ -284,24 +309,29 @@ export function terrain() {
           j1 = Math.min(C - 1, j + 1),
           dx = d[j1] - d[j0],
           gx = (A[i * C + j1] - A[i * C + j0]) / dx,
-          sl = (roadX(i1 * ds - 30) - roadX(i0 * ds - 30)) / ((i1 - i0) * ds),
+          sl = (centers[i1] - centers[i0]) / ((i1 - i0) * ds),
           gs = (A[i1 * C + j] - A[i0 * C + j]) / ((i1 - i0) * ds) - gx * sl,
           l = Math.hypot(gx, 1, gs);
         return [-gx / l, 1 / l, gs / l];
       };
     for (let c = 0; c + per < R; c += per) {
-      const N = (per + 1) * C + 2 * C,
-        P = new Float32Array(N * 3),
-        n1 = new Int8Array(N * 4),
-        X = new Float32Array(N * 3);
-      for (let i = 0, k = 0; i <= per; i++)
+      const P = new Float32Array(N * 4),
+        n1 = new Int8Array(N * 4);
+      let ice = dry;
+      for (let i = 0, k = 0; i <= per; i++) {
+        const s = (c + i) * ds - 30,
+          offset = centers[c + i],
+          frost = zone(s, Z.ice, 12);
+        if (frost) {
+          if (ice === dry) ice = new THREE.BufferAttribute(new Float32Array(N), 1);
+          ice.array.fill(frost, k, k + C);
+        }
         for (let j = 0; j < C; j++, k++) {
           const g = (c + i) * C + j,
-            s = (c + i) * ds - 30,
             y = H[g];
-          P[k * 3] = d[j] + roadX(s);
-          P[k * 3 + 1] = y;
-          P[k * 3 + 2] = -s;
+          P[k * 4] = d[j] + offset;
+          P[k * 4 + 1] = y;
+          P[k * 4 + 2] = -s;
           const a = nrm(H, c + i, j);
           for (let q = 0; q < 3; q++) {
             n1[k * 4 + q] = a[q] * 127;
@@ -309,11 +339,10 @@ export function terrain() {
           const u = Math.max(0, c + i - 3) * C + j,
             v = Math.min(R - 1, c + i + 3) * C + j,
             w = Math.min(2, j, C - 1 - j);
-          X[k * 3] = d[j];
           const u2 = Math.max(0, c + i - 7) * C + j,
             v2 = Math.min(R - 1, c + i + 7) * C + j,
             w2 = Math.min(5, j, C - 1 - j);
-          X[k * 3 + 1] =
+          P[k * 4 + 3] =
             clamp(
               Math.max(
                 (y - 0.25 * (H[u] + H[v] + H[g - w] + H[g + w])) * (low ? 1.5 : 9),
@@ -322,30 +351,25 @@ export function terrain() {
               0,
               1,
             ) * (low ? 0.4 * sm(Math.abs(d[j]), 14, 30) : 1 - sm(Math.abs(d[j]), 8, 14));
-          X[k * 3 + 2] = zone(s, Z.ice, 12);
         }
+      }
       for (const [r, b] of [
         [0, M],
         [per * C, M + C],
-      ])
-        for (let j = 0; j < C; j++) {
-          const p = r + j,
-            q = b + j;
-          for (let e = 0; e < 3; e++) P[q * 3 + e] = P[p * 3 + e];
-          P[q * 3 + 1] -= 0.45;
-          for (let e = 0; e < 4; e++) {
-            n1[q * 4 + e] = n1[p * 4 + e];
-            if (e < 3) X[q * 3 + e] = X[p * 3 + e];
-          }
-        }
+      ]) {
+        P.copyWithin(b * 4, r * 4, (r + C) * 4);
+        n1.copyWithin(b * 4, r * 4, (r + C) * 4);
+        if (ice !== dry) ice.array.copyWithin(b, r, r + C);
+        for (let j = 0; j < C; j++) P[(b + j) * 4 + 1] -= 0.45;
+      }
       const g = new THREE.BufferGeometry(),
-        ib = new THREE.InterleavedBuffer(X, 3);
+        ib = new THREE.InterleavedBuffer(P, 4);
       g.setIndex(ix);
-      g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0));
       g.setAttribute('normal', new THREE.BufferAttribute(n1, 4, true));
-      ['dd', 'crest', 'iz'].forEach((k, q) =>
-        g.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, 1, q)),
-      );
+      g.setAttribute('dd', distances);
+      g.setAttribute('crest', new THREE.InterleavedBufferAttribute(ib, 1, 3));
+      g.setAttribute('iz', ice);
       g.computeBoundingSphere();
       g.boundingSphere.radius += 3;
       const o = new THREE.Mesh(g, m);
@@ -393,7 +417,7 @@ export function terrain() {
       if (o.geometry !== G[k]) o.geometry = G[k];
     }
   };
-  return root;
+  return stationary(root);
 }
 // ================================================================ the frozen lake
 export function lake() {
@@ -781,7 +805,7 @@ export async function forest(scene) {
       c.R.add(b, shadow);
     });
   });
-  scene.add(real);
+  scene.add(stationary(real));
   farForest(cell, trees);
   return {
     real,
@@ -904,6 +928,8 @@ export function rocks(scene) {
           p.setXYZ(i, v.x, v.y * 0.82, v.z);
         }
         g.computeVertexNormals();
+        // Triplanar rock shading samples world coordinates only.
+        g.deleteAttribute('uv');
         return g;
       }),
     // Сохраняем исходную сетку у камеры. Для мелких силуэтов вдали
@@ -945,7 +971,7 @@ export function rocks(scene) {
     });
     groups.push({ rocks, batches });
   });
-  scene.add(real);
+  scene.add(stationary(real));
   return {
     real,
     near(eye, view) {

@@ -156,6 +156,7 @@ export function districts(track, venue, root, terrain, place, random) {
     const surface = new THREE.Mesh(geo, mat);
     surface.receiveShadow = true;
     root.add(surface);
+    return surface;
   }
 }
 

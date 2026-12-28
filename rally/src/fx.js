@@ -1,6 +1,7 @@
 // The picture chain after the 3D drawing: gaps get dark, lamps shine through fog, speed blurs, and the film look. Everything runs live in the game.
 import * as THREE from 'three';
 import { lightFormat } from './hdr.js';
+import { bins, vehicleCoverage } from './vehicle-coverage.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -200,9 +201,11 @@ export function chain(renderer, W, H, scene, camera, city) {
   if (city) VO.m.defines.FOG_STEPS = mobile ? 16 : 30;
   if (circuit) VO.m.defines.CIRCUIT = 1;
   const hubs = { value: Array.from({ length: count * 4 }, () => new THREE.Vector4()) };
+  const projectCars = vehicleCoverage();
   const MX = pass(
     {
       ...cam,
+      cover: { value: null },
       cars: transforms,
       hubs,
       me: { value: new THREE.Vector3() },
@@ -221,6 +224,7 @@ export function chain(renderer, W, H, scene, camera, city) {
     `${POS}
     uniform sampler2D t, a, v;
     uniform vec3 me, sunD, sunPower;
+    uniform ivec2 cover[${bins}];
     uniform vec2 bounds[${count}];
     uniform mat4 cars[${count}];
     #ifdef CIRCUIT
@@ -264,7 +268,10 @@ export function chain(renderer, W, H, scene, camera, city) {
       vec4 f = texture2D(v, uv_);
       c = c * f.a + f.rgb;
       float isCar = 0.;
-      if (far < 120.) for (int i = 0; i < ${count}; i++) {
+      ivec2 bin = min(ivec2(uv_ * ${bins}.), ivec2(${bins - 1}));
+      int mask = cover[bin.x].x & cover[bin.y].y;
+      if (mask != 0 && far < 120.) for (int i = 0; i < ${count}; i++) {
+        if ((mask & (1 << i)) == 0) continue;
         vec3 l = (cars[i] * vec4(wp, 1.)).xyz;
         if (abs(l.x) < bounds[i].x && l.y > .05 && l.y < 1.95 && abs(l.z) < bounds[i].y)
           isCar = float(i + 1);
@@ -536,6 +543,7 @@ export function chain(renderer, W, H, scene, camera, city) {
       const continuous = frameTime > 0 && frameTime <= 0.075;
       const reuse = continuous && hasPreviousFrame && lastEye.distanceToSquared(cam.eye.value) < 144;
       MX.u.feedback.value = reuse ? Math.min(0.57, 0.013 / frameTime) : 0;
+      MX.u.cover.value = projectCars(cam.VP.value, transforms.value, MX.u.bounds.value, circuit);
       composer.render();
       MX.u.pVP.value.copy(cam.VP.value);
       lastEye.copy(cam.eye.value);

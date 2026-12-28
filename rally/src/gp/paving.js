@@ -7,7 +7,9 @@ import { ease } from './spec.js';
 // every eighth row. Only a handful of reusable dense grids live on the GPU.
 const LENGTH = 40,
   STEP = 0.4,
-  SIZE = 256;
+  SIZE = 256,
+  // position.xyz, normal.xyz, uv.xy, lane.xyz
+  STRIDE = 11;
 let heights;
 function buildNoise() {
   if (heights) return;
@@ -20,8 +22,7 @@ function noise(x, z) {
     v = Math.floor(z * 6) & 255;
   return heights[u + SIZE * v];
 }
-function grid(rows, cols, dynamic) {
-  const geometry = new THREE.BufferGeometry();
+function triangles(rows, cols) {
   const indices = new Uint16Array((rows - 1) * (cols - 1) * 6);
   for (let i = 0, k = 0; i < rows - 1; i++)
     for (let j = 0; j < cols - 1; j++) {
@@ -33,18 +34,7 @@ function grid(rows, cols, dynamic) {
       indices[k++] = a + cols + 1;
       indices[k++] = a + cols;
     }
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-  for (const [name, n] of [
-    ['position', 3],
-    ['normal', 3],
-    ['uv', 2],
-    ['lane', 3],
-  ]) {
-    const attr = new THREE.BufferAttribute(new Float32Array(rows * cols * n), n);
-    if (dynamic) attr.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute(name, attr);
-  }
-  return geometry;
+  return new THREE.BufferAttribute(indices, 1);
 }
 export function paving(track, venue, outside, root, material, mobile) {
   buildNoise();
@@ -69,13 +59,31 @@ export function paving(track, venue, outside, root, material, mobile) {
   }
   const sparse = section(false),
     fine = section(true);
-  function fill(geometry, patch, detail) {
-    const { position, normal, uv, lane } = geometry.attributes;
+  // The topology is immutable for a given resolution. Share its index
+  // buffer across patches and transfer the four vertex attributes together.
+  const patterns = new Map();
+  function grid(rows, cols, dynamic) {
+    const key = rows + '/' + cols;
+    if (!patterns.has(key)) patterns.set(key, triangles(rows, cols));
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(patterns.get(key));
+    const vertices = new THREE.InterleavedBuffer(new Float32Array(rows * cols * STRIDE), STRIDE);
+    if (dynamic) vertices.setUsage(THREE.DynamicDrawUsage);
+    for (const [name, n, start] of [
+      ['position', 3, 0],
+      ['normal', 3, 3],
+      ['uv', 2, 6],
+      ['lane', 3, 8],
+    ])
+      geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(vertices, n, start));
+    return geometry;
+  }
+  function fill(data, patch, detail, start = 0, stop = Infinity) {
     const columns = detail ? fine : sparse;
-    const n = columns.length,
-      rows = position.count / n;
-    let at = 0;
-    for (let i = 0; i < rows; i++) {
+    const width = columns.length * STRIDE;
+    const end = Math.min(stop, data.length / width);
+    let at = start * width;
+    for (let i = start; i < end; i++) {
       const s = Math.min(patch.end, patch.start + i * STEP * (detail ? 1 : 8));
       const p = point(track, s),
         cos = Math.cos(p.h),
@@ -87,7 +95,7 @@ export function paving(track, venue, outside, root, material, mobile) {
       // Let the inside tyre brush the apex. A gentler bend on a straight
       // avoids two permanently parallel black lines down the tarmac.
       const bend = Math.tanh(sharp);
-      const drift = Math.sin(s * .036) * .32 + Math.sin(s * .079) * .12;
+      const drift = Math.sin(s * 0.036) * 0.32 + Math.sin(s * 0.079) * 0.12;
       const racingLine = bend * (half - 1.26) + drift * (1 - Math.abs(bend));
       let shade = 1;
       for (const gate of bridges) {
@@ -97,7 +105,9 @@ export function paving(track, venue, outside, root, material, mobile) {
       if (key === 'suzuka' && Math.abs(s - 2320) < 15) shade *= 0.48 + 0.52 * ease(Math.abs(s - 2320), 4, 15);
       // Shared patch edges stay flat to prevent cracks between the two grids.
       const detailWeight = detail ? ease(Math.min(s - patch.start, patch.end - s), 0, 1.7) : 0;
-      for (let j = 0; j < n; j++, at++) {
+      const ripple = 0.013 * Math.sin(s * 9.85);
+      const bendStrength = Math.min(1, Math.abs(sharp));
+      for (let j = 0; j < columns.length; j++, at += STRIDE) {
         let d = columns[j];
         const side = d < 0 ? -1 : 1;
         const max = side < 0 ? left : right;
@@ -118,26 +128,36 @@ export function paving(track, venue, outside, root, material, mobile) {
         const apron = side === pitSide ? 1 - pit : 1;
         const curb = q > 0.05 && q < 1.17;
         const gravel = ease(q, 2.7, 3.8);
-        const vibrate = curb ? 0.046 + detailWeight * (0.013 * Math.sin(s * 9.85) + 0.017 * grain) : 0;
+        const vibrate = curb ? 0.046 + detailWeight * (ripple + 0.017 * grain) : 0;
         const bank = detailWeight * gravel * (0.16 * grain + 0.14 * ease(q, 4.2, 10));
         const rise = detailWeight * 0.014 * grain + apron * (bank + vibrate);
-        position.setXYZ(at, x, p.y + rise, z);
-        uv.setXY(at, d, s);
-        const wall = .68 + .32 * ease(max - q, 0, 1.65);
-        lane.setXYZ(at, racingLine, Math.min(1, Math.abs(sharp)), shade * wall);
+        data[at] = x;
+        data[at + 1] = p.y + rise;
+        data[at + 2] = z;
+        data[at + 6] = d;
+        data[at + 7] = s;
+        const wall = 0.68 + 0.32 * ease(max - q, 0, 1.65);
+        data[at + 8] = racingLine;
+        data[at + 9] = bendStrength;
+        data[at + 10] = shade * wall;
       }
-      // Combined longitudinal grade and cross-slope. Keep the track normal
-      // continuous at changes in row density, including crests and pit entry.
-      for (let j = at - n; j < at; j++) {
-        const a = Math.max(at - n, j - 1),
-          b = Math.min(at - 1, j + 1);
-        const skew = (position.getY(b) - position.getY(a)) / Math.max(0.05, uv.getX(b) - uv.getX(a));
+      // Use the rounded heights and UVs from this row, including its
+      // shoulder vertices, for the same normals at every grid boundary.
+      for (let j = at - width; j < at; j += STRIDE) {
+        const a = Math.max(at - width, j - STRIDE),
+          b = Math.min(at - STRIDE, j + STRIDE);
+        const skew = (data[b + 1] - data[a + 1]) / Math.max(0.05, data[b + 6] - data[a + 6]);
         const norm = 1 / Math.sqrt(1 + skew * skew + p.grade * p.grade);
-        normal.setXYZ(j, (-sin * p.grade - cos * skew) * norm, norm, (cos * p.grade - sin * skew) * norm);
+        data[j + 3] = (-sin * p.grade - cos * skew) * norm;
+        data[j + 4] = norm;
+        data[j + 5] = (cos * p.grade - sin * skew) * norm;
       }
     }
-    for (const attr of Object.values(geometry.attributes)) attr.needsUpdate = true;
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(patch.p.x, patch.p.y, patch.p.z), 51);
+  }
+  function finish(geometry, patch) {
+    geometry.attributes.position.data.needsUpdate = true;
+    geometry.boundingSphere ??= new THREE.Sphere(new THREE.Vector3(), 51);
+    geometry.boundingSphere.center.copy(patch.p);
   }
   const patches = [],
     slots = [];
@@ -145,32 +165,70 @@ export function paving(track, venue, outside, root, material, mobile) {
     const end = Math.min(start + LENGTH, length + offset);
     const patch = { start, end, p: point(track, (start + end) / 2), near: false };
     const far = grid(Math.ceil((end - start) / (STEP * 8)) + 1, sparse.length, false);
-    fill(far, patch, false);
+    fill(far.attributes.position.data.array, patch, false);
+    finish(far, patch);
     const mesh = new THREE.Mesh(far, material);
     mesh.receiveShadow = true;
     root.add(mesh);
     Object.assign(patch, { far, mesh });
     patches.push(patch);
   }
+  const ahead = mobile ? 71 : 99,
+    behind = mobile ? 33 : 47;
+  const denseRows = Math.round(LENGTH / STEP) + 1;
+  const acquire = () => slots.pop() ?? grid(denseRows, fine.length, true);
+  // Keep the preview on the CPU. Swapping equal-sized arrays lets the
+  // renderer reuse the previous GPU slot and vertex bindings.
+  let preview = new Float32Array(denseRows * fine.length * STRIDE);
+  let upcoming,
+    ready = 0;
   return {
     meshes: patches.map((p) => p.mesh),
     update(s) {
       const p = point(track, s);
+      let next,
+        distance = Infinity;
       for (const patch of patches) {
         const range = pitProgress(track, (patch.start + patch.end) * 0.5 - s);
         patch.mesh.visible = (p.x - patch.p.x) ** 2 + (p.z - patch.p.z) ** 2 < (mobile ? 498 : 614) ** 2;
-        patch.near = range > -(mobile ? 33 : 47) && range < (mobile ? 71 : 99);
+        patch.near = range > -behind && range < ahead;
+        if (range >= ahead && range < distance) {
+          next = patch;
+          distance = range;
+        }
         if (!patch.near && patch.mesh.geometry !== patch.far) {
           slots.push(patch.mesh.geometry);
           patch.mesh.geometry = patch.far;
         }
       }
+      // Never show a partially filled grid. Finish immediately after a jump
+      // or a slow frame, and discard stale work if the driver reversed.
       for (const patch of patches)
         if (patch.near && patch.mesh.geometry === patch.far) {
-          const close = slots.pop() ?? grid(101, fine.length, true);
-          fill(close, patch, true);
+          const close = acquire();
+          const buffer = close.attributes.position.data;
+          if (patch === upcoming) {
+            if (ready < denseRows) fill(preview, patch, true, ready);
+            const spare = buffer.array;
+            buffer.array = preview;
+            preview = spare;
+          } else fill(buffer.array, patch, true);
+          finish(close, patch);
           patch.mesh.geometry = close;
         }
+      if (next !== upcoming) {
+        upcoming = next;
+        ready = 0;
+      }
+    },
+    // Visibility is refreshed in nine-metre steps, but preparing a strip
+    // needs a small budget on every frame, including on the starting grid.
+    prepare() {
+      if (upcoming && ready < denseRows) {
+        const end = Math.min(denseRows, ready + 8);
+        fill(preview, upcoming, true, ready, end);
+        ready = end;
+      }
     },
     dispose() {
       for (const g of slots) g.dispose();

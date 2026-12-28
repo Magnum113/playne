@@ -412,6 +412,8 @@ export async function makeView(stage, initial, progress) {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
   }
+  let wetReflection;
+  const seesSpray = (bounds) => frustum.intersectsSphere(bounds) || wetReflection?.intersectsSphere(bounds);
   function picture(r, dt = 0, menu = false, film = null) {
     if (!models.length) return;
     resize(menu ? (mobile ? 960000 : 2300000) : budget.pixels, reflection.target);
@@ -513,7 +515,6 @@ export async function makeView(stage, initial, progress) {
     FX.cam.pVP.value.copy(lastCam);
     lastCam.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     if (skipMotion) FX.cam.pVP.value.copy(lastCam);
-    const cars = wheels.render(menu ? null : r, cam.position);
     drops(water, c.v);
     markers(menu ? null : r);
     guidance(menu ? null : r);
@@ -522,6 +523,8 @@ export async function makeView(stage, initial, progress) {
     const reflect = reflection.prepare(s, c.d, water, menu, frustum);
     sun.shadow.updateMatrices(sun);
     const mirror = reflect ? reflection.mirror.frustum : null;
+    wetReflection = mirror;
+    const cars = wheels.render(menu ? null : r, cam.position, seesSpray);
     if (city) world.near(cam.position, frustum, mirror, sun.shadow.getFrustum());
     else world.update(s, frustum, mirror, sun.shadow.getFrustum());
     discs(models, cam);
@@ -537,7 +540,12 @@ export async function makeView(stage, initial, progress) {
   picture(initial, 0, true);
   return {
     select,
-    warm: () => prepareEffects(models.flatMap((m) => m.shell?.prepare(false) ?? [])),
+    warm: () =>
+      prepareEffects(
+        models.flatMap((m) => m.shell?.prepare(false) ?? []),
+        reflection.mirror,
+        world.surfaces,
+      ),
     lights: (n) => world.setLights?.(n),
     menu: (r) => picture(r, 0, true),
     render: (r, dt, film) => picture(r, dt, false, film),

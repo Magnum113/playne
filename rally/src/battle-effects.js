@@ -1,3 +1,4 @@
+import { cloudShape } from './cloud-shape.js';
 import * as T from 'three';
 import { HZ } from './race.js';
 import { sm, rnd } from './course.js';
@@ -7,17 +8,18 @@ import { exhaustHeight, exhaustZ, plume } from './battle-body.js';
 // горячего газа и снопов искр нужно только по одному вызову на слой.
 function plumes(scene, fire, max) {
   const geo = new T.InstancedBufferGeometry();
-  const quad = new T.PlaneGeometry(1, 1);
+  const quad = cloudShape();
   geo.index = quad.index;
   geo.setAttribute('position', quad.attributes.position);
-  const buffer = (name, n) => {
-    const attr = new T.InstancedBufferAttribute(new Float32Array(max * n), n);
-    geo.setAttribute(name, attr.setUsage(T.DynamicDrawUsage));
-    return attr;
-  };
-  const location = buffer('origin', 4),
-    shade = buffer('shade', 4),
-    state = buffer('state', 2);
+  const stride = 10;
+  const stream = new T.InstancedInterleavedBuffer(new Float32Array(max * stride), stride);
+  stream.setUsage(T.DynamicDrawUsage);
+  const location = new T.InterleavedBufferAttribute(stream, 4, 0);
+  const shade = new T.InterleavedBufferAttribute(stream, 4, 4);
+  const state = new T.InterleavedBufferAttribute(stream, 2, 8);
+  geo.setAttribute('origin', location);
+  geo.setAttribute('shade', shade);
+  geo.setAttribute('state', state);
   const mat = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -51,14 +53,19 @@ function plumes(scene, fire, max) {
       }
       void main() {
         float d=dot(uv0,uv0);
-        if(d>1.) discard;
+        if(d>=1.) {gl_FragColor=vec4(0.);return;}
         float a=1.-d;
         if(flow.x<0.) {
           gl_FragColor=vec4(tint.rgb,tint.a*a*a*a);
           return;
         }
         vec2 p=uv0*3.54+vec2(flow.x,flow.y);
-        float n=noise2(p)*.56+noise2(p*2.08-flow.y)*.31+noise2(p*5.13)*.13;
+        // The remaining layers are non-negative. Skip them if this
+        // fragment is already certain to have zero opacity.
+        float n=noise2(p)*.56;
+        if(1.36-d*1.52-1.11*n<=0.) {gl_FragColor=vec4(0.);return;}
+        n+=noise2(p*2.08-flow.y)*.31;
+        n+=noise2(p*5.13)*.13;
         float body=clamp(1.36-d*1.52-1.11*n,0.,1.);
         gl_FragColor=vec4(tint.rgb*(.54+n),tint.a*a*body);
       }`,
@@ -80,11 +87,9 @@ function plumes(scene, fire, max) {
       mesh.visible = count > 0;
       if (count) {
         geo.instanceCount = count;
-        for (const a of [location, shade, state]) {
-          a.clearUpdateRanges();
-          a.addUpdateRange(0, count * a.itemSize);
-          a.needsUpdate = true;
-        }
+        stream.clearUpdateRanges();
+        stream.addUpdateRange(0, count * stride);
+        stream.needsUpdate = true;
       }
       count = 0;
     },

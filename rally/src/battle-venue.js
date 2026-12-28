@@ -41,6 +41,7 @@ export async function buildVenue(scene, renderer, track, mobile, sun, fill) {
     dir,
     night,
     roadMaterial: world.roadMaterial,
+    surfaces: world.surfaces,
     update(s, frustum, sun) {
       world.update(s, frustum, null, sun);
       lamps?.(s);

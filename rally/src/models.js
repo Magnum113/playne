@@ -4,7 +4,7 @@ import { tyreShader } from './road-detail.js';
 import { modelReader } from './model-reader.js';
 import { occlusion, shadeMaterial } from './occlusion.js';
 import { A, V } from './world.js';
-import { vehicleShadows, opaqueShadow } from './shadows.js';
+import { vehicleShadows, opaqueShadow, solidPart } from './shadows.js';
 import { vehicles } from './vehicles.js';
 import { rivalData, selectDetail } from './rivals.js';
 import { bodywork } from './crumple.js';
@@ -189,6 +189,7 @@ export function createVehicle(model, override, winter = false, reflection) {
       o.castShadow = o.receiveShadow = !override;
       if (o.material.map) o.onBeforeShadow = opaqueShadow;
       if (name === 'Body' && shell) o.customDepthMaterial = shell.depth;
+      else if (!override) solidPart(o);
       hub.add(o);
     }
     root.add(group);

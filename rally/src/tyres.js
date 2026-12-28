@@ -74,6 +74,18 @@ export function dynamics(boundaries, loop, cars, models, impact) {
   return { world, bodies };
 }
 
+// Exercise both polygon and guard-rail contacts once during scene setup.
+// This isolated world has no race listeners, history, audio or network state.
+let primed = false;
+export function warmContacts() {
+  if (primed) return;
+  const cars = [0, 1, 2].map((i) => ({ x: i * 0.06, z: -i * 4.48, h: 0 }));
+  const { world, bodies } = dynamics([[Vec2(-5, -11.16), Vec2(5, -11.16)]], false, cars, [1, 1, 1], () => {});
+  for (let i = 0; i < bodies.length; i++) bodies[i].setLinearVelocity(Vec2(0, -31 + i * 11));
+  for (let step = 0; step < 3; step++) world.step(DT, 6, 3);
+  primed = true;
+}
+
 export function steerLimit(v, city) {
   return 0.078 + Math.atan(2.59 / (5.4 + (v * v) / (city ? 33 : 18)));
 }

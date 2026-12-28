@@ -76,9 +76,9 @@ const fragmentShader = `
   }`;
 export function glassShower(scene) {
   const shapes = [-0.53, 0, 0.53].map((x, i) => split(x, 19, 531 + 17 * i));
-  // Первый комплект готовим на старте, чтобы компиляция шейдера
-  // не задерживала кадр первого разбитого стекла.
-  const pool = shapes.map(pane);
+  // Все четыре окна могут разбиться в одном кадре. Геометрия общая,
+  // у каждого осколочного поля своё время и направление удара.
+  const pool = Array.from({ length: 12 }, (_, i) => pane(shapes[i % shapes.length]));
   let used = 0;
   function pane(geo) {
     const o = new THREE.Mesh(
@@ -104,8 +104,7 @@ export function glassShower(scene) {
     return o;
   }
   function one(geo, x, y, z, yaw, age, ground, vx, vz, small) {
-    if (used >= 12) return;
-    if (used === pool.length) pool.push(pane(geo));
+    if (used === pool.length) return;
     const o = pool[used++];
     o.geometry = geo;
     o.position.set(x, y, z);

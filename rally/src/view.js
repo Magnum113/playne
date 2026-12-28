@@ -54,7 +54,7 @@ export async function createView(stage, progress) {
   await progress(48, 'Зимний лес');
   const visible = W.visibility();
   const trees = await W.forest(scene),
-    stones = W.rocks(scene);
+    stones = W.rocks(effects);
   await progress(62, 'Горный перевал');
   const peaks = await W.mountains(scene);
   const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.68, 0.44), 17.5);
@@ -136,7 +136,8 @@ export async function createView(stage, progress) {
       roll: -q.q * 0.25 - q.st * 0.1,
     };
   }
-  const { draw: mirror, target: RT, planePoint } = planarReflection(R, scene, cam, ice);
+  const reflection = planarReflection(R, scene, cam, ice);
+  const { draw: mirror, target: RT, planePoint } = reflection;
   planePoint.y = LAKE.y;
   // The reflection target is half-size, blurred and viewed at grazing angles.
   // Lower only the reflected terrain mesh, never its on-screen counterpart.
@@ -293,12 +294,12 @@ export async function createView(stage, progress) {
     dust.o.visible = !menu;
     dust.m.uniforms.dim.value = 1 - 0.62 * dk;
     dust.m.uniforms.lampK.value = 2.2 * dk;
-    if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits, race.grid);
+    if (!menu) dust.set(who, NC, t, cam.position, 0.32, hits, race.grid, visible.includes);
     FX.FN.u.ex.value = 0.285 * (1 + 0.85 * dk);
     shot(sun, U.iceMix.value > 0 ? lakeMirror : undefined, menu || film ? 0 : frameTime);
   }
   return {
-    warm: () => prepareEffects(CARS.flatMap((car) => car.shell?.prepare() ?? [])),
+    warm: () => prepareEffects(damage.prepare(CARS), reflection, [ice]),
     async select(id, lineup = [id]) {
       const models = await Promise.all(lineup.map((key, i) => (key ? gridModel(key, i) : null)));
       models.forEach((model, i) => {

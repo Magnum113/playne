@@ -27,6 +27,18 @@ export function opaqueShadow(renderer, object, camera, shadowCamera, geometry, d
   if (!depth.alphaTest && !object.material.alphaHash) depth.map = null;
 }
 
+// Keep opaque parts on one non-instanced depth program. The renderer’s
+// default depth material is also used for masked scenery and instancing,
+// which can otherwise require new vertex bindings during the first crash.
+let panelDepth;
+export function solidPart(mesh) {
+  const m = mesh.material;
+  if (!m || mesh.customDepthMaterial || m.alphaTest || m.alphaHash || m.displacementMap) return;
+  panelDepth ??= new THREE.MeshDepthMaterial();
+  mesh.customDepthMaterial = panelDepth;
+  mesh.onBeforeShadow = opaqueShadow;
+}
+
 export function vehicleShadows(root, id, shell, wheels) {
   const body = meshes?.get(vehicles[id].key);
   if (!body || !shell) return;

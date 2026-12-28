@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { library, getModel, createVehicle } from '../models.js';
+import { solidPart } from '../shadows.js';
 import { preparePanels } from '../crumple.js';
 import { place } from '../car.js';
 import { sample } from './spec.js';
@@ -122,7 +123,7 @@ export async function paddock(scene, track, team, player) {
   beacon.position.set(0, 1.274, 0.13);
   for (const m of parts.get('Beacon')) {
     const mat = m.material.clone();
-    part(m.geometry, mat, beacon);
+    solidPart(part(m.geometry, mat, beacon));
     if (mat.name === 'Amber' || mat.name === 'Signal') flash.push(mat);
   }
   // Changing the light count recompiles every PBR material on the circuit.

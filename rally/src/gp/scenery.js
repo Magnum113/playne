@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { shadeMaterial } from '../occlusion.js';
 import { library } from '../models.js';
 import { boulevard, leafy } from '../foliage.js';
-import { tex, U, batch as streamInstances } from '../world.js';
+import { tex, U, batch as streamInstances, stationary } from '../world.js';
 import {
   point,
   barrier,
@@ -479,7 +479,7 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
       place('Highrise', p, 0.5 + random(), random() * 0.81);
     }
   }
-  districts(track, venue, root, terrain, place, random);
+  const shore = districts(track, venue, root, terrain, place, random);
   const occupied = (s, side) => {
     const bay = venue.water;
     if (underCover(track, s) || (bay && side === bay[2] && s >= bay[0] - 24 && s <= bay[1] + 24)) return true;
@@ -635,6 +635,8 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
   cloth.geometry.setAttribute('cloth', new THREE.Float32BufferAttribute(wind, 4));
 
   const batches = [];
+  const samples = new Map();
+  if (shore) samples.set(shore.material, shore);
   for (const part of parts) {
     const items = plans.get(part.name);
     if (palm && part.name === 'Palm') part.meshes[0].geometry = mobile ? palms.PalmLow : palms.Palm;
@@ -689,6 +691,14 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
       const moving = items.length > 12 || nearTree || forest;
       batch.frustumCulled = !moving;
       root.add(batch);
+      // Trees, rock faces and landmarks have their own surface programs.
+      // Choose a small representative instead of warming every building.
+      const sample = samples.get(finish);
+      if (
+        finish !== body &&
+        (!sample || geometry.attributes.position.count < sample.geometry.attributes.position.count)
+      )
+        samples.set(finish, batch);
       if (moving) {
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
         batches.push({
@@ -703,7 +713,7 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
       } else items.forEach((v, i) => batch.setMatrixAt(i, v));
     }
   }
-  scene.add(root);
+  scene.add(stationary(root));
   let last = -Infinity;
   function update(s, main, mirror, sun) {
     // Refresh the coarse shortlist on movement. Test the camera every
@@ -733,6 +743,7 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
         }
       }
     }
+    pavement.prepare();
     for (const { items, bounds, stream, nearby, shadows } of batches) {
       for (let k = 0; k < nearby.length; k++) {
         const i = nearby[k],
@@ -766,5 +777,5 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
       mat.dispose();
     }
   }
-  return { update, dispose, roadMaterial, roadMeshes, setTeam, setLights };
+  return { update, dispose, roadMaterial, roadMeshes, setTeam, setLights, surfaces: [...samples.values()] };
 }

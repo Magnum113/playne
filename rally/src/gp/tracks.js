@@ -59,6 +59,16 @@ function profile(track) {
 export const tracks = calendar.map((info) => ({ ...info, length: routes[info.key].length }));
 
 export function point(track, s, d = 0) {
+  return interpolate(track, s, d, false);
+}
+
+// Летящим осколкам нужна только высота. Для них можно пропустить
+// вычисление курса, бокового смещения и создание объекта точки.
+export function roadHeight(track, s) {
+  return interpolate(track, s, 0, true);
+}
+
+function interpolate(track, s, d, heightOnly) {
   const path = profile(track);
   const a = wrap(s, track.length);
   const i = Math.floor(a * 0.25);
@@ -70,10 +80,12 @@ export function point(track, s, d = 0) {
   const k = ds * t * (1 - t),
     v = k * (1 - t),
     w = -k * t;
+  const y = lerp(p.y, q.y, u) + v * p.grade + w * q.grade;
+  if (heightOnly) return y;
   const h = lerp(p.h, q.h, u) + v * p.curvature + w * q.curvature;
   return {
     x: lerp(p.x, q.x, u) + v * p.dx + w * q.dx + d * Math.cos(h),
-    y: lerp(p.y, q.y, u) + v * p.grade + w * q.grade,
+    y,
     z: lerp(p.z, q.z, u) + v * p.dz + w * q.dz + d * Math.sin(h),
     h,
     grade: lerp(p.grade, q.grade, t),
