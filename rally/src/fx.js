@@ -275,7 +275,9 @@ export function chain(renderer, W, H, scene, camera, city) {
       cwp: { value: Array.from({length:count},() => new THREE.Matrix4()) },
       // По четыре колеса у каждой машины. xyz — центр, w — квадрат радиуса.
       hubs: { value: Array.from({ length: count * 4 }, () => new THREE.Vector4()) },
-      spin: { value: Array.from({ length: count * 4 }, () => new THREE.Vector3()) },
+      // xy — ось, z — угол за выдержку. w ограничивает размытие внешней
+      // стороной открытого колеса (−1 слева, +1 справа, 0 для обычных машин).
+      spin: { value: Array.from({ length: count * 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
       amt: { value: 0.45 },
     },
     `${NOISE} ${POS}
@@ -283,7 +285,7 @@ export function chain(renderer, W, H, scene, camera, city) {
     uniform float fr, amt;
     uniform mat4 cars[${count}], cwp[${count}];
     uniform vec4 hubs[${count*4}];
-    uniform vec3 spin[${count*4}];
+    uniform vec4 spin[${count*4}];
     void main() {
       vec3 p = wpos(uv_), q = p;
       vec4 c0 = texture2D(t, uv_);
@@ -305,7 +307,8 @@ export function chain(renderer, W, H, scene, camera, city) {
         vec3 axis = vec3(spin[k].x, 0., -spin[k].y);
         float lateral = dot(v,axis);
         vec3 r = v - lateral * axis;
-        if (abs(lateral) < .202 && dot(r,r) < hubs[k].w && abs(spin[k].z) > .035) {
+        if (abs(lateral) < .202 && lateral * spin[k].w >= 0. &&
+            dot(r,r) < hubs[k].w && abs(spin[k].z) > .035) {
           arc = spin[k].z;
           radial = VP * vec4(r * mat3(cars[i]), 0.);
           tangent = VP * vec4(cross(axis,r) * mat3(cars[i]), 0.);
@@ -432,6 +435,7 @@ export function chain(renderer, W, H, scene, camera, city) {
               Math.cos(wheel.rotation.y),
               Math.sin(wheel.rotation.y),
               THREE.MathUtils.clamp(angle, -2.35, 2.35),
+              0,
             );
             const p = wheel.position;
             MB.u.hubs.value[slot].set(p.x, p.y, p.z, (radius * 0.94) ** 2);

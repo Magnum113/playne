@@ -112,7 +112,9 @@ function motion(FX, car, c, idx, dt) {
       const pos = hubPositions[i];
       yaw = i < 2 ? -c.steerAngle : 0;
       radius = pos[1];
-      hubs.value[slot].set(...pos, radius * radius);
+      // На слике вращается рисунок боковины, а блик на протекторе остаётся
+      // на месте. Ограничиваем дугу диском и надписями на внешней стороне.
+      hubs.value[slot].set(...pos, (radius * 0.94) ** 2);
     } else {
       const wheel = car.wheels.find((w) => +!!(w.position.x > 0) + 2 * (w.position.z > 0) === i);
       if (!wheel) continue;
@@ -120,7 +122,12 @@ function motion(FX, car, c, idx, dt) {
       radius = wheel.userData.radius;
       hubs.value[slot].set(wheel.position.x, wheel.position.y, wheel.position.z, radius * radius);
     }
-    spin.value[slot].set(Math.cos(yaw), Math.sin(yaw), dt ? clamp((-c.v * 0.011) / radius, -2.35, 2.35) : 0);
+    spin.value[slot].set(
+      Math.cos(yaw),
+      Math.sin(yaw),
+      dt ? clamp((-c.v * 0.011) / radius, -2.35, 2.35) : 0,
+      c.single ? Math.sign(hubPositions[i][0]) : 0,
+    );
   }
   FX.MX.u.bounds.value[idx].set(c.single ? 1.03 : 1.04, c.single ? 2.74 : 2.41);
 }
