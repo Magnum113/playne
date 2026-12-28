@@ -71,7 +71,7 @@ export function dress(m, { vary = '', varyF = '', vert = '', frag = '', key }) {
   m.customProgramCacheKey = () => key;
   return m;
 }
-const files = import.meta.glob('./assets/*.{webp,png,glb,hdr}', {
+const files = import.meta.glob(['./assets/*.{webp,png,glb,hdr}', '!./assets/light-*.webp'], {
   eager: true,
   query: '?url',
   import: 'default',

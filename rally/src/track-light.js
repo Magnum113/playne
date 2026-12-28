@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { A } from './world.js';
 import {
   PROBE_EDGE,
   PROBE_COLUMNS,
@@ -70,10 +69,15 @@ function apply(material, uniforms) {
   material.needsUpdate = true;
 }
 
+// Decode a single panorama even when several tracks share a cached bundle.
+const panoramas = import.meta.glob('./assets/light-*.webp', { query: '?url&inline', import: 'default' });
+
 export async function trackLight(key, length, at, night = false) {
-  const path = A('light-' + key + '.webp');
-  if (!path) return;
-  const texture = await new THREE.TextureLoader().loadAsync(path).catch(() => null);
+  const load = panoramas['./assets/light-' + key + '.webp'];
+  if (!load) return;
+  const texture = await load()
+    .then((url) => new THREE.TextureLoader().loadAsync(url))
+    .catch(() => null);
   if (!texture) return;
   const { width, height } = texture.image;
   const count = probeCount(length);

@@ -21,6 +21,11 @@ if (!process.argv.includes('--offline')) {
   });
   await writeFile(resolve(outDir, 'LICENSES.txt'), credits);
   if (playne) {
+    // Match ops/naglaz/naglaz-deploy.sh before uploading a release.
+    const assets = await readdir(resolve(outDir, 'assets'));
+    const extra = assets.find((name) => !/^[\w-]+-[\w-]{8}\.(js|css|glb|hdr|webp|png|woff2)$/.test(name));
+    if (extra) throw Error('Формат файла не поддерживается на Playne — ' + extra);
+    if (assets.length > 96) throw Error(`У гонок ${assets.length} файлов. На Playne доступно до 96.`);
     const entry = resolve(outDir, 'index.html');
     const page = await readFile(entry, 'utf8');
     await writeFile(
