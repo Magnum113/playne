@@ -84,7 +84,7 @@ export function getModel(id) {
 
 export async function gridModel(id, index) {
   if (!index) return getModel(id);
-  const [model, reduced] = await Promise.all([getModel(id), rivalData(vehicles[id].key, A('rivals.bin'))]);
+  const [model, reduced] = await Promise.all([getModel(id), rivalData(vehicles[id].key)]);
   return { ...model, reduced };
 }
 

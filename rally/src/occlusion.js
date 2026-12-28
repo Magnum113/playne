@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { A } from './world.js';
 import { readTable } from './baked-data.js';
 
 // One optional file, shared by every loader. Each model retains only one
 // normalized byte per vertex. A missing or stale bake leaves the model lit.
+const loadShade = () => import('./assets/shade.bin?url&inline');
 let table;
 export async function occlusion(name) {
-  const data = await (table ??= readTable(A('shade.bin')).catch(() => null));
+  const data = await (table ??= readTable(loadShade).catch(() => null));
   const parts = data?.index[name];
   return (key, geometry, primitive = 0) => {
     const span = parts?.[key]?.[primitive];

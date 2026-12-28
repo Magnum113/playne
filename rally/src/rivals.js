@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { readTable } from './baked-data.js';
 
+const loadRivals = () => import('./assets/rivals.bin?url&inline');
 let archive;
 const reduced = new WeakMap();
 
 // Only a grid with road car rivals needs the secondary index buffers.
-export async function rivalData(key, url) {
-  const data = await (archive ??= readTable(url).catch(() => null));
+export async function rivalData(key, load = loadRivals) {
+  const data = await (archive ??= readTable(load).catch(() => null));
   const parts = data?.index[key];
   if (!parts) return;
   return (name, i, geometry) => {

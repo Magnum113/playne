@@ -13,7 +13,7 @@ import { rivalData, selectDetail } from '../src/rivals.js';
 import { vehicles } from '../src/vehicles.js';
 
 const asset = (key) => readFileSync(new URL('../src/assets/' + key, import.meta.url));
-const file = (key) => 'data:application/octet-stream;base64,' + asset(key).toString('base64');
+const file = (key) => () => ({ default: 'data:application/octet-stream;base64,' + asset(key).toString('base64') });
 const routes = [{ key: 'snow', length: LEN }, { key: 'port', length: LAP }, ...tracks];
 
 function dimensions(key) {
@@ -100,6 +100,7 @@ test('Запечённое затенение совпадает с вершин
   }
   assert.equal(end, values.length);
   assert.equal(await readTable(null), undefined);
+  assert.equal(await readTable(() => ({ default: './missing.bin' })), undefined);
 });
 
 test('Дальние колёса и кузова ссылаются только на вершины своей модели', async () => {
