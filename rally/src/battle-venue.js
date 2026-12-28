@@ -40,8 +40,9 @@ export async function buildVenue(scene, renderer, track, mobile, sun, fill) {
   return {
     dir,
     night,
-    update(s) {
-      world.update(s);
+    roadMaterial: world.roadMaterial,
+    update(s, frustum, sun) {
+      world.update(s, frustum, null, sun);
       lamps?.(s);
     },
   };

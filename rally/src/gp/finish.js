@@ -9,7 +9,7 @@ function data(bytes, n, h = n) {
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 16;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -231,14 +231,19 @@ export function tyreSurface(map, surface) {
         `
          #include <roughnessmap_fragment>
          vec2 atlas=vMapUv*512.;
+         float resolved=1.-smoothstep(.91,2.77,fwidth(atlas.x));
          if (atlas.x>364. && atlas.y<397.) {
            float face=abs(atlas.x-438.)/66.;
-           float band=sin(3.43*atlas.x+1.23*sin(atlas.y*.049));
+           float band=sin(1.48*atlas.x+1.23*sin(atlas.y*.049))*resolved;
            float peel=smoothstep(.48,.97,.59*band+.31*cos(atlas.x*.91)+.42*sin(atlas.y*.162));
            float pickup=clamp(surfaceState.x,0.,1.)*(.29+peel*.76+.36*smoothstep(.6,.95,face));
-           diffuseColor.rgb*=1.+pickup*1.35;
+           // Scuffed, warm rubber loses the smooth mould finish at the
+           // shoulders. The bands follow the tread even while it rotates.
+           float shoulders=smoothstep(.62,.98,face);
+           float swept=.5+.25*cos(atlas.x*.425)+.17*band;
+           diffuseColor.rgb*=(1.+pickup*1.35)*(.85+.42*swept+.29*shoulders);
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.155,.105,.069),surfaceState.z*(.08+.24*peel));
-           roughnessFactor=mix(.91,.67,pickup);
+           roughnessFactor=mix(.76+.14*shoulders-.107*swept,.65,pickup);
            roughnessFactor=mix(roughnessFactor,.49,surfaceState.y*.91);
          }
          if(abs(atlas.x-449.)<2. && atlas.y>412.) {

@@ -84,7 +84,11 @@ export function paving(track, venue, outside, root, material, mobile) {
         right = outside(s, 1) - half;
       const pit = pitApron(track, s);
       const sharp = point(track, s + 12).curvature * 133;
-      const racingLine = Math.tanh(sharp) * (half - 2.13);
+      // Let the inside tyre brush the apex. A gentler bend on a straight
+      // avoids two permanently parallel black lines down the tarmac.
+      const bend = Math.tanh(sharp);
+      const drift = Math.sin(s * .036) * .32 + Math.sin(s * .079) * .12;
+      const racingLine = bend * (half - 1.26) + drift * (1 - Math.abs(bend));
       let shade = 1;
       for (const gate of bridges) {
         const dist = Math.abs(s - gate - 2.7);
@@ -119,7 +123,8 @@ export function paving(track, venue, outside, root, material, mobile) {
         const rise = detailWeight * 0.014 * grain + apron * (bank + vibrate);
         position.setXYZ(at, x, p.y + rise, z);
         uv.setXY(at, d, s);
-        lane.setXYZ(at, racingLine, Math.min(1, Math.abs(sharp)), shade);
+        const wall = .68 + .32 * ease(max - q, 0, 1.65);
+        lane.setXYZ(at, racingLine, Math.min(1, Math.abs(sharp)), shade * wall);
       }
       // Combined longitudinal grade and cross-slope. Keep the track normal
       // continuous at changes in row density, including crests and pit entry.

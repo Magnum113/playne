@@ -74,8 +74,11 @@ export function raceSurface(track, asphalt, maps, venue) {
       float delta = d-vLane.x;
       vec4 tireTile = texture2D(gpTire,vec2(delta/6.4+.5,s/9.6));
       vec4 grainTile = texture2D(gpGrain,gpPos.xz/2.5);
-      float tyre = tireTile.b * (1.-smoothstep(1.7,2.4,abs(delta))) +
-        .36*paint(delta,1.72,.32);
+      float rubberLine = abs(delta)-.83;
+      float driven = paint(delta,1.56,.7);
+      float scrub = paint(rubberLine+(.5-tireTile.a)*.17,.40,.32);
+      float stress = .27+.73*vLane.y;
+      float tyre = tireTile.b*driven*.81 + .31*driven + scrub*stress*(.46+.43*tireTile.a);
       float pooled = texture2D(gpGrain,vec2(d*.027,s*.0057)).a +
         .14*texture2D(gpGrain,vec2(d*.092,s*.024)).a;
       float pond = smoothstep(.651,.783,pooled)*(1.-smoothstep(-.4,.2,q));
@@ -83,8 +86,14 @@ export function raceSurface(track, asphalt, maps, venue) {
       float tread = paint(abs(abs(d)-2.65)-.83,.19,.12);
       float groove = smoothstep(.7,1.,vLane.y);
       vec3 color = (.68*paving + .012)*vec3(.78,.93,1.16);
-      color *= (.91 + 1.1*rubber)*(1. - (.19+.17*groove)*tyre - .14*tread);
-      color *= 1. - .12*paint(abs(d)-3.83,.028,.022);
+      // Lighter aggregate off line, polished tyre bands on the racing line,
+      // and the thin joint between adjacent paver runs.
+      float seam = paint(abs(d)-3.83,.034,.018+aax);
+      float nearRoad=1.-smoothstep(.19,1.36,footprint);
+      float chips=smoothstep(.57,.84,grainTile.b)*nearRoad;
+      float debris=smoothstep(-2.2,-.18,q)*(.56+.44*groove);
+      color *= (.97+1.24*rubber)*(1.-(.31+.09*groove)*tyre-.14*tread);
+      color *= 1.-.33*seam-.36*chips*debris+.21*(grainTile.a-.5);
       float l = d * ${track.pitSide.toFixed(1)};
       float roadSide = ${(track.width * 0.5).toFixed(2)};
       float gate = smoothstep(${-track.pitIn - 40}.,${-track.pitIn}.,s)*(1.-smoothstep(${track.pitOut}.,${track.pitOut + 40}.,s));
@@ -107,7 +116,8 @@ export function raceSurface(track, asphalt, maps, venue) {
           : ''
       }
       shoulder = mix(shoulder,border,1.-smoothstep(1.14-aax,1.16+aax,q));
-      shoulder *= .96 + .04*cos(s*10.)*(1.-smoothstep(.13,.62,footprint));
+      float rib=sin(s*10.)*nearRoad;
+      shoulder *= (.94+.06*rib)*(1.-.24*scrub*groove-.35*chips);
       color = mix(color,shoulder*grit, (1.-pit)*smoothstep(-aax,aax,q));
       color = mix(color,white*grit,paint(q+.12,.102,aax)*(1.-pit*.67));
       if (s > -89. && s < 3. && q < -.18) {
@@ -136,7 +146,7 @@ export function raceSurface(track, asphalt, maps, venue) {
         color = mix(color,abs(ds)<8. ? green : vec3(.92,.56,.11),pitch*paint(ds,106.,aay));
         color = mix(color,green,paint(ds,.098,aay)*paint(dx,1.36,aax));
       }
-      float faded = mix(.94,1.04,tireTile.a);
+      float faded = mix(.93,1.06,tireTile.a);
       diffuseColor.rgb *= color*vLane.z*faded;
       /* GP_PUDDLES */
     `,
@@ -145,7 +155,7 @@ export function raceSurface(track, asphalt, maps, venue) {
           '#include <roughnessmap_fragment>',
           `
       #include <roughnessmap_fragment>
-      float wear = clamp(tyre*.57 + .2*tread,0.,1.);
+      float wear = clamp(tyre*.62 + .22*tread,0.,1.);
       roughnessFactor = clamp(roughnessFactor + (grainTile.a-.57)*.21 - wear*.32 - curb*.15,.12,.98);
       roughnessFactor = mix(roughnessFactor,.85,verge);
       roughnessFactor = mix(roughnessFactor,.08,pond*wet);
@@ -161,7 +171,7 @@ export function raceSurface(track, asphalt, maps, venue) {
       vec3 tangent = normalize(dpdx*ddy.y-dpdy*ddx.y);
       vec3 axis = normalize(cross(normal,tangent));
       vec2 ramp = (tireTile.rg-.5)*vec2(.55,.29)+(grainTile.rg-.5)*.045;
-      ramp.y += curb*.073*sin(s*10.);
+      ramp.y += curb*.073*rib;
       ramp = mix(ramp,(grainTile.rg-.5)*.64,verge)*(1.-.91*wet*pond);
       normal = normalize(normal + tangent*ramp.x + axis*ramp.y);
     `,
@@ -179,8 +189,10 @@ export function raceSurface(track, asphalt, maps, venue) {
           ? `
         float lampPool=pow(.5+.5*cos(s*.153247),2.);
         float shoulders=smoothstep(.35,6.7,abs(d));
-        outgoingLight*=.84+lampPool*(.45+.84*shoulders);
-        outgoingLight+=vec3(.025,.038,.061)*lampPool;
+        outgoingLight*=.79+lampPool*(.48+.92*shoulders);
+        float spill=lampPool*(.62+wear)*(.62+.57*grainTile.a);
+        outgoingLight+=vec3(.052,.073,.105)*spill;
+        outgoingLight+=stripe1*.085*shoulders*shoulders*(.38+.62*lampPool);
       `
           : track.key === 'monaco'
             ? `

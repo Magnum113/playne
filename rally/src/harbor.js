@@ -2,15 +2,18 @@ import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { V, A, U, tex, batch } from './world.js';
 import { road } from './circuit.js';
-import { tarmac, reliefMap } from './asphalt.js';
+import { tarmac, reliefMap, poolVisibility } from './asphalt.js';
+import { tunnelLining } from './tunnel.js';
+import { shadeMaterial } from './occlusion.js';
 import { library } from './models.js';
+import { boulevard, leafy } from './foliage.js';
 import layout from './city-layout.json' with { type: 'json' };
 
 // Belfast Sunset. В исходной панораме центр солнца лежит на u=0.609375.
 // У неба и отражений одинаковый азимут, включая локальный зонд для машин.
 export async function evening(scene, renderer, circuit = false) {
   const hdr = await new HDRLoader().loadAsync(A('lagoon.hdr'));
-  if(typeof circuit==='function')circuit(hdr);
+  if (typeof circuit === 'function') circuit(hdr);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   const sun = U.sunD.value;
   const rotation = 0.109375 * 2 * Math.PI - Math.atan2(sun.z, sun.x);
@@ -141,7 +144,10 @@ function pavement(map, normalMap, tread, grit, FX, visibleWater) {
       diffuseColor.rgb=mix(diffuseColor.rgb,pigment,line*(.56+.34*chip));
       float tunnel=smoothstep(584.,600.,s)*(1.-smoothstep(719.,731.,s));
       diffuseColor.rgb*=mix(vec3(1.),vec3(.53,.67,.85)*(.9+.15*cos(s*.7854)),tunnel);
-      diffuseColor.rgb*=1.-wet*.48;
+      float aggregate=1.-smoothstep(.12,.52,footprint);
+      float darkEdge=1.-smoothstep(.02,.34,abs(a-7.03));
+      diffuseColor.rgb*=(1.-wet*.48)*(1.-.36*darkEdge-.25*gutter+
+        aggregate*(.31*chipGrain-.2*smoothstep(.72,.93,gravel.b)*line));
       float contact=1.;
       if(length(vViewPosition)<90.) for(int i=0;i<4;i++){
         vec3 local=(cars[i]*vec4(onRoad,1.)).xyz;
@@ -188,6 +194,15 @@ function pavement(map, normalMap, tread, grit, FX, visibleWater) {
           +.25*(texture2D(wetImage,st+wobble+stepUV).rgb+texture2D(wetImage,st+wobble-stepUV).rgb);
         float weight=mix(.11,.96,glossy)*fade*wet;
         outgoingLight=mix(outgoingLight,reflected,weight);
+      }
+      if (tunnel > .001) {
+        float beam=abs(a-4.68);
+        float over=.64+.36*cos((s-3.)*.785398);
+        float sideLight=exp2(-abs(8.7-a)*1.68);
+        float reflectedGlow=exp2(-beam*beam*.84)*over;
+        outgoingLight*=1.-tunnel*(.27+.32*gutter);
+        outgoingLight+=tunnel*((.9+chipGrain)*vec3(.079,.067,.042)*reflectedGlow
+          +vec3(.012,.148,.23)*sideLight);
       }
       outgoingLight*=contact*(1.-.56*rubber*(1.-line));
       #include <opaque_fragment>`,
@@ -344,55 +359,6 @@ function signage(scene) {
   }
 }
 
-// Узкие края зелени пропускают контровой свет. Вершины сравниваем
-// с соседями всего один раз на общей геометрии, до инстансинга.
-function canopy(meshes) {
-  for (const key of ['Tree', 'Palm', 'TreeLow', 'PalmLow']) {
-    const g = meshes[key],
-      p = g.attributes.position;
-    const rise = new Float32Array(p.count),
-      count = new Uint16Array(p.count);
-    const idx = g.index?.array;
-    for (let i = 0; i < (idx?.length ?? p.count); i += 3) {
-      for (let j = 0; j < 3; j++) {
-        const a = idx ? idx[i + j] : i + j,
-          b = idx ? idx[i + ((j + 1) % 3)] : i + ((j + 1) % 3);
-        const dy = p.getY(a) - p.getY(b);
-        rise[a] += dy;
-        rise[b] -= dy;
-        count[a]++;
-        count[b]++;
-      }
-    }
-    for (let j = 0; j < p.count; j++) {
-      const ridge = THREE.MathUtils.clamp((rise[j] / (count[j] || 1)) * 0.72, 0, 1);
-      rise[j] = (key.startsWith('Palm') ? 0.51 : 0.13) + ridge;
-    }
-    g.setAttribute('thin', new THREE.BufferAttribute(rise, 1));
-  }
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.83 });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.sunD = U.sunD;
-    sh.vertexShader =
-      'attribute float thin;varying float edgeGlow;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n edgeGlow=thin;');
-    sh.fragmentShader =
-      'uniform vec3 sunD;varying float edgeGlow;\n' +
-      sh.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-        float blade=smoothstep(.96,1.15,diffuseColor.g/max(.001,diffuseColor.r));
-        float viewSun=max(dot(-normalize(vViewPosition),mat3(viewMatrix)*sunD),0.);
-        float scatter=viewSun*viewSun*viewSun;
-        vec3 transmitted=mix(vec3(.008,.015,.03),vec3(.23,.167,.048),scatter);
-        outgoingLight+=blade*edgeGlow*transmitted;
-        #include <opaque_fragment>`,
-      );
-  };
-  m.customProgramCacheKey = () => 'canopy';
-  return m;
-}
-
 // Один тайл щебня проецируется по трём осям. На вертикальном срезе
 // скалы и на вершине одинаковый размер зёрен, без полярного растяжения.
 function stone(grit) {
@@ -422,10 +388,12 @@ function stone(grit) {
 }
 
 export async function harbor(scene, renderer, FX) {
-  const [parts, map, normals] = await Promise.all([
+  const [parts, map, normals, trees, foliage] = await Promise.all([
     library('harbor.glb'),
     tex('asphalt.webp', true),
     tex('tarmac.webp', false),
+    boulevard(),
+    tex('leaf.webp', true, false),
     evening(scene, renderer),
     document.fonts.load('900 36px Rally', 'ПОРТ АВРОРА'),
   ]);
@@ -436,11 +404,15 @@ export async function harbor(scene, renderer, FX) {
     roughness: 0.72,
   });
   const glass = architecture();
-  const leaves = canopy(meshes),
+  shadeMaterial(glass);
+  Object.assign(meshes, trees);
+  const leaves = leafy(foliage),
     grit = reliefMap(false),
     rock = stone(grit);
-  const visibleWater = { value: 0 };
-  const { strip, focus } = tarmac(pavement(map, normals, reliefMap(true), grit, FX, visibleWater));
+  const visibleWater = { value: 0 },
+    pools = poolVisibility();
+  const roadMaterial = pavement(map, normals, reliefMap(true), grit, FX, visibleWater);
+  const { strip, focus } = tarmac(roadMaterial);
   scene.add(strip);
   const lamp = common.clone();
   lamp.onBeforeCompile = (sh) => {
@@ -483,7 +455,14 @@ export async function harbor(scene, renderer, FX) {
     color: new THREE.Color(5, 5, 5),
   });
   for (const key of ['Walk', 'Tunnel', 'Neon', 'Quay', 'Bridge', 'Cliffs']) {
-    const m = key === 'Cliffs' ? rock : key === 'Neon' ? light : concrete;
+    const m =
+      key === 'Tunnel'
+        ? tunnelLining(meshes[key], grit)
+        : key === 'Cliffs'
+          ? rock
+          : key === 'Neon'
+            ? light
+            : concrete;
     const o = new THREE.Mesh(meshes[key], m);
     o.castShadow = ['Bridge', 'Tunnel', 'Cliffs'].includes(key);
     o.receiveShadow = true;
@@ -503,6 +482,9 @@ export async function harbor(scene, renderer, FX) {
     count,
   );
   blocks.castShadow = true;
+  blocks.geometry.setDrawRange(0, 0);
+  blocks.onBeforeShadow = () => blocks.geometry.setDrawRange(0, Infinity);
+  blocks.onAfterShadow = () => blocks.geometry.setDrawRange(0, 0);
   blocks.name = 'BuildingShadows';
   scene.add(blocks);
   let block = 0;
@@ -546,7 +528,12 @@ export async function harbor(scene, renderer, FX) {
     common,
     meshes,
     strip,
+    roadMaterial,
     visibleWater,
+    focusWater(eye, frustum) {
+      visibleWater.value = pools(eye, frustum);
+      return visibleWater.value;
+    },
     near(eye, main, mirror, sun) {
       focus(eye);
       for (const { instances, close, far, shadows } of groups) {

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { occlusion, shadeMaterial } from './occlusion.js';
 import { A, V } from './world.js';
 import { vehicleShadows } from './shadows.js';
 import { vehicles } from './vehicles.js';
+import { rivalData, selectDetail } from './rivals.js';
 import { bodywork } from './crumple.js';
 
 const cache = new Map();
@@ -48,7 +50,10 @@ function liveries(parser) {
   };
 }
 export async function library(filename) {
-  const { scene } = await new GLTFLoader().register(liveries).loadAsync(A(filename));
+  const [{ scene }, shade] = await Promise.all([
+    new GLTFLoader().register(liveries).loadAsync(A(filename)),
+    occlusion(filename),
+  ]);
   scene.updateMatrixWorld(true);
   return scene.children.map((part) => {
     const origin = part.getWorldPosition(V(0, 0, 0));
@@ -58,6 +63,7 @@ export async function library(filename) {
       if (!child.isMesh) return;
       const transform = shift.clone().multiply(child.matrixWorld);
       const geometry = inMetres(child.geometry, transform);
+      shade(part.name, geometry, meshes.length);
       meshes.push({ geometry, material: child.material });
     });
     return { name: part.name, origin, meshes };
@@ -74,6 +80,12 @@ export function getModel(id) {
     cache.set(id, request);
   }
   return cache.get(id);
+}
+
+export async function gridModel(id, index) {
+  if (!index) return getModel(id);
+  const [model, reduced] = await Promise.all([getModel(id), rivalData(vehicles[id].key, A('rivals.bin'))]);
+  return { ...model, reduced };
 }
 
 function frost(material) {
@@ -98,6 +110,7 @@ export function createVehicle(model, override, winter = false, reflection) {
   const root = new THREE.Group(),
     wheels = [],
     lights = [],
+    shapes = [],
     materials = new Map();
   const shell = override ? null : bodywork(model.id, root);
   let wing;
@@ -112,7 +125,10 @@ export function createVehicle(model, override, winter = false, reflection) {
         m.emissiveIntensity = name === 'tail' ? 3 : 1.75;
       }
       if (name === 'lens') m.depthWrite = false;
-      if (name === 'glass') m.envMapIntensity = 1.28;
+      if (name === 'glass') {
+        m.metalness = 0.08;
+        m.roughness = 0.075;
+      }
       if (!winter && reflection) {
         if (name === 'paint' || name === 'livery') {
           m.roughness = 0.25;
@@ -126,13 +142,15 @@ export function createVehicle(model, override, winter = false, reflection) {
         }
       }
       if (reflection && ['glass', 'alloy', 'paint', 'livery', 'trim', 'black', 'lens'].includes(name)) {
+        // Broad sky lighting is brighter than the local street cubemap.
         m.envMap = reflection;
-        m.envMapIntensity = name === 'glass' ? 1.13 : 0.93;
+        m.envMapIntensity = name === 'glass' ? 0.86 : name === 'trim' || name === 'black' ? 0.19 : 0.38;
       }
       if (body) {
         if (winter) frost(m);
         shell.paint(m, name);
       }
+      shadeMaterial(m);
     }
     materials.set(key, m);
     return m;
@@ -149,8 +167,10 @@ export function createVehicle(model, override, winter = false, reflection) {
       wheels.push(group);
     }
     if (name === 'Wing') wing = group;
-    for (const { geometry, material } of meshes) {
+    for (const [i, { geometry, material }] of meshes.entries()) {
       const o = new THREE.Mesh(geometry, paint(material, name === 'Body'));
+      const far = model.reduced?.(name, i, geometry);
+      if (far) shapes.push([o, geometry, far]);
       o.castShadow = o.receiveShadow = !override;
       if (name === 'Body' && shell) o.customDepthMaterial = shell.depth;
       hub.add(o);
@@ -175,6 +195,8 @@ export function createVehicle(model, override, winter = false, reflection) {
     shell,
     bounds,
     vehicle: model.id,
+    detail: selectDetail(root, shapes),
+    finishes: ['paint-shell', 'livery-shell', 'glass-shell'].map((name) => materials.get(name)),
     update(p) {
       shell?.update(p);
       if (wing) wing.visible = p.backL === undefined ? (p.damage || 0) < 0.52 : p.backL + p.backR < 0.94;

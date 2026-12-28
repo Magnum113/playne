@@ -1,5 +1,6 @@
 // The picture chain after the 3D drawing: gaps get dark, lamps shine through fog, speed blurs, and the film look. Everything runs live in the game.
 import * as THREE from 'three';
+import { lightFormat } from './hdr.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -65,13 +66,13 @@ const snowGrade = `
   vec3 grade(vec3 rgb, float r) {
     vec3 glare = texture2D(b0,uv_).rgb*.30 + texture2D(b1,uv_).rgb*.26
       + texture2D(b2,uv_).rgb*.20 + texture2D(b3,uv_).rgb*.14 + texture2D(b4,uv_).rgb*.10;
-    vec3 x = (rgb + glare*.55)*ex*vec3(1.01,1.015,.965);
+    vec3 x = (rgb + glare*.38/(1.+.28*glare))*ex*vec3(1.01,1.015,.972);
     x *= .78*(1.-.42*smoothstep(.10,.60,r));
-    vec3 c = clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
+    vec3 c = clamp((x*(2.37*x+.048))/(x*(2.43*x+.71)+.131),0.,1.);
     float l = dot(c,vec3(.2126,.7152,.0722));
     c = mix(vec3(l),c,1.10);
-    c += vec3(-.014,0.,.016)*(1.-smoothstep(0.,.45,l)) + vec3(.028,.006,-.026)*smoothstep(.35,.95,l);
-    return mix(c,c*c*(3.-2.*c),.34);
+    c += vec3(-.007,.002,.013)*(1.-smoothstep(0.,.45,l)) + vec3(.028,.006,-.026)*smoothstep(.35,.95,l);
+    return mix(c,c*c*(3.-2.*c),.24);
   }`;
 
 export function chain(renderer, W, H, scene, camera, city) {
@@ -79,10 +80,14 @@ export function chain(renderer, W, H, scene, camera, city) {
   // Один проход размытия для всего поля. Последнее место зарезервировано для SC.
   const circuit = city === 'circuit';
   const count = circuit ? 12 : 4;
-  const transforms = circuit ? {value:Array.from({length:count},()=>new THREE.Matrix4())} : U.cars;
+  const transforms = circuit ? { value: Array.from({ length: count }, () => new THREE.Matrix4()) } : U.cars;
   const T = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: HF, depthBuffer: false, ...o });
   let hw = Math.ceil(W / 2),
     hh = Math.ceil(H / 2);
+  // Fog has no sharp contours. Keep all ray samples and the same blur
+  // width in screen pixels. Ambient occlusion stays at half resolution.
+  const fogScale = 3;
+  const glowFormat = lightFormat(renderer);
   const sc = new THREE.WebGLRenderTarget(W, H, { type: HF });
   sc.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
   const composer = new EffectComposer(renderer, T(W, H));
@@ -92,14 +97,12 @@ export function chain(renderer, W, H, scene, camera, city) {
     mobile && renderer.extensions.has('EXT_color_buffer_float') ? { format: THREE.RGFormat } : {};
   const ao = T(hw, hh, channels),
     ao2 = T(hw, hh, channels),
-    vo = T(hw, hh),
-    vo2 = T(hw, hh),
+    vo = T(Math.ceil(W / fogScale), Math.ceil(H / fogScale)),
+    vo2 = T(vo.width, vo.height),
     mx = composer.renderTarget1,
     mb = composer.renderTarget2,
-    B = [2, 4, 8, 16, 32].map((k) => [
-      T(Math.ceil(W / k), Math.ceil(H / k)),
-      T(Math.ceil(W / k), Math.ceil(H / k)),
-    ]);
+    B = [2, 4, 8, 16, 32].map((k) => T(Math.ceil(W / k), Math.ceil(H / k), glowFormat)),
+    halo = T(hw, hh, glowFormat);
   const cam = {
       tD: { value: sc.depthTexture },
       iVP: { value: new THREE.Matrix4() },
@@ -196,10 +199,12 @@ export function chain(renderer, W, H, scene, camera, city) {
   );
   if (city) VO.m.defines.FOG_STEPS = mobile ? 16 : 30;
   if (circuit) VO.m.defines.CIRCUIT = 1;
+  const hubs = { value: Array.from({ length: count * 4 }, () => new THREE.Vector4()) };
   const MX = pass(
     {
       ...cam,
       cars: transforms,
+      hubs,
       me: { value: new THREE.Vector3() },
       sunD: U.sunD,
       sunPower: U.sunC,
@@ -218,6 +223,9 @@ export function chain(renderer, W, H, scene, camera, city) {
     uniform vec3 me, sunD, sunPower;
     uniform vec2 bounds[${count}];
     uniform mat4 cars[${count}];
+    #ifdef CIRCUIT
+      uniform vec4 hubs[${count * 4}];
+    #endif
     uniform sampler2D history;
     uniform float feedback;
     void main() {
@@ -248,7 +256,7 @@ export function chain(renderer, W, H, scene, camera, city) {
         else {
           float look = max(0., dot(normalize(wp - eye), sunD));
           float haze = pow(look, 7.) * smoothstep(9., 255., distanceToEye);
-          c = mix(c, vec3(2.1, 1.08, .54), .68 * haze * ${circuit ? 'smoothstep(.65, 9.25, sunPower.r)' : '1.'});
+          c = mix(c, vec3(1.91, 1.09, .66), .43 * haze * ${circuit ? 'smoothstep(.65, 9.25, sunPower.r)' : '1.'});
         }
       #endif
       float o = 1. - oc * oc / (oc + .18) * 1.18;
@@ -260,6 +268,21 @@ export function chain(renderer, W, H, scene, camera, city) {
         vec3 l = (cars[i] * vec4(wp, 1.)).xyz;
         if (abs(l.x) < bounds[i].x && l.y > .05 && l.y < 1.95 && abs(l.z) < bounds[i].y)
           isCar = float(i + 1);
+        #ifdef CIRCUIT
+          // Work on the actual road depth, including banked kerbs. The same
+          // inverse transform and hubs already drive the wheel motion pass.
+          if(abs(l.y+.13)<.25 && abs(l.x)<1.54 && abs(l.z)<3.15) {
+            int k = i*4 + (l.x>0.?1:0) + (l.z>0.?2:0);
+            vec4 hub=hubs[k];
+            vec2 tyre=(l.xz-hub.xz)*vec2(4.2,3.2);
+            vec2 edge=max(abs(l.xz)-bounds[i]*vec2(.55,.57),vec2(0.))*vec2(2.42,1.9);
+            float lift=max(0.,hub.y-l.y-sqrt(hub.w)/.94);
+            float tread=exp2(-dot(tyre,tyre)*1.45-11.*lift);
+            float floorAO=exp2(-dot(edge,edge)*1.45-3.*abs(l.y));
+            float weight=(1.-smoothstep(.03,.12,l.y))*(1.-smoothstep(.23,.38,-l.y));
+            c*=mix(1.,(1.-.72*floorAO)*(1.-.84*tread),weight);
+          }
+        #endif
       }
       if (pixel.a < .001) isCar = ${count + 1}.0;
       float logD = log2(far + 1.);
@@ -285,9 +308,9 @@ export function chain(renderer, W, H, scene, camera, city) {
       ...cam,
       fr,
       cars: transforms,
-      cwp: { value: Array.from({length:count},() => new THREE.Matrix4()) },
+      cwp: { value: Array.from({ length: count }, () => new THREE.Matrix4()) },
       // По четыре колеса у каждой машины. xyz — центр, w — квадрат радиуса.
-      hubs: { value: Array.from({ length: count * 4 }, () => new THREE.Vector4()) },
+      hubs,
       // xy — ось, z — угол за выдержку. w ограничивает размытие внешней
       // стороной открытого колеса (−1 слева, +1 справа, 0 для обычных машин).
       spin: { value: Array.from({ length: count * 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
@@ -297,8 +320,8 @@ export function chain(renderer, W, H, scene, camera, city) {
     uniform sampler2D t;
     uniform float fr, amt;
     uniform mat4 cars[${count}], cwp[${count}];
-    uniform vec4 hubs[${count*4}];
-    uniform vec4 spin[${count*4}];
+    uniform vec4 hubs[${count * 4}];
+    uniform vec4 spin[${count * 4}];
     void main() {
       vec3 p = wpos(uv_), q = p;
       vec4 c0 = texture2D(t, uv_);
@@ -369,14 +392,29 @@ export function chain(renderer, W, H, scene, camera, city) {
     `uniform sampler2D t; void main() { vec3 c = texture2D(t, uv_).rgb; float l = max(c.r, max(c.g, c.b));
       gl_FragColor = vec4(c * smoothstep(${city ? '2.2, 4.65' : '1.7, 3.74'}, l), 1.0); }`,
   );
+  // Brighter lamps keep a full separable Gaussian on the first level.
+  // Lower levels are already band-limited. Sample all four quadrants at
+  // once so each level needs one target and one write on tile-based GPUs.
+  const spread = pass(
+    blur,
+    `uniform sampler2D t;
+    uniform vec2 d;
+    void main() {
+      vec2 p = d * 1.94;
+      vec2 q = p * vec2(-1.,1.);
+      gl_FragColor = .20 * (texture2D(t, uv_)
+        + texture2D(t, uv_+p) + texture2D(t, uv_-p)
+        + texture2D(t, uv_+q) + texture2D(t, uv_-q));
+    }`,
+  );
   const FN = pass(
     {
       t: { value: mb.texture },
-      b0: { value: B[0][0].texture },
-      b1: { value: B[1][0].texture },
-      b2: { value: B[2][0].texture },
-      b3: { value: B[3][0].texture },
-      b4: { value: B[4][0].texture },
+      b0: { value: B[0].texture },
+      b1: { value: B[1].texture },
+      b2: { value: B[2].texture },
+      b3: { value: B[3].texture },
+      b4: { value: B[4].texture },
       px,
       ex: { value: 1 },
     },
@@ -392,12 +430,21 @@ export function chain(renderer, W, H, scene, camera, city) {
       // для цветной каймы сглаживают границы, занимающие доли пикселя.
       vec4 center = texture2D(t,uv_);
       float farMix = smoothstep(1.70,4.25,abs(center.a));
-      vec2 shift = ${city ? '.004' : '.006'} * p * r;
-      vec2 delta = mix(shift,px*(center.a < 0. ? .41 : .32),farMix);
+      float luma = dot(center.rgb,vec3(.2126,.7152,.0722));
+      vec2 grad = vec2(dFdx(luma),dFdy(luma));
+      float jump = dot(grad,grad);
+      vec2 across = grad * inversesqrt(jump+.00001);
+      float edge = smoothstep(.024,.47,jump/((.10+luma)*(.10+luma)));
+      vec2 delta = px * mix(vec2(.43,.43),.64*across,edge);
+      delta = mix(delta,px*(center.a < 0. ? .41 : .32), farMix);
       vec3 plus = texture2D(t,uv_+delta).rgb;
       vec3 minus = texture2D(t,uv_-delta).rgb;
       vec3 balanced = min(.5*(plus+minus),1.8*center.rgb+.9);
-      vec3 rgb = mix(vec3(plus.r,center.g,minus.b), .69*balanced+.31*center.rgb, farMix);
+      // Edge softening and restrained local contrast share the same two
+      // neighbours. Do not sharpen the distant, reprojected picture.
+      vec3 contrast = clamp(center.rgb-balanced,-.085,.085);
+      vec3 closeUp = mix(center.rgb+.54*contrast,.51*balanced+.49*center.rgb,edge);
+      vec3 rgb = mix(max(closeUp,vec3(0.)), .69*balanced+.31*center.rgb, farMix);
       vec3 c = clamp(grade(rgb,r),0.,1.);
       vec3 screen = mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
       // Неподвижный шум в пределах одного уровня яркости убирает полосы в небе.
@@ -422,15 +469,17 @@ export function chain(renderer, W, H, scene, camera, city) {
     });
   stage(() => {
     VO.go(renderer, vo);
-    soften(gaussian, vo, vo2, vo, 1.3);
+    soften(gaussian, vo, vo2, vo, 2.6 / fogScale);
   });
   stage((r, target) => MX.go(r, target), true);
   stage((r, target) => MB.go(r, target), true);
   stage(() => {
-    DN.go(renderer, B[0][0]);
-    for (let i = 0; i < B.length; i++) {
-      const [target, temp] = B[i];
-      soften(gaussian, i ? B[i - 1][0] : target, temp, target, 1.2);
+    DN.go(renderer, B[0]);
+    soften(gaussian, B[0], halo, B[0], 1.2);
+    for (let i = 1; i < B.length; i++) {
+      blur.t.value = B[i - 1].texture;
+      blur.d.value.set(1 / B[i].width, 1 / B[i].height);
+      spread.go(renderer, B[i]);
     }
   });
   stage(() => FN.go(renderer, null));
@@ -479,10 +528,9 @@ export function chain(renderer, W, H, scene, camera, city) {
       px.value.set(1 / W, 1 / H);
       sc.setSize(W, H);
       composer.setSize(W, H);
-      for (const rt of [ao, ao2, vo, vo2]) rt.setSize(hw, hh);
-      B.forEach((pair, i) =>
-        pair.forEach((rt) => rt.setSize(Math.ceil(w / (2 << i)), Math.ceil(h / (2 << i)))),
-      );
+      for (const rt of [ao, ao2, halo]) rt.setSize(hw, hh);
+      for (const rt of [vo, vo2]) rt.setSize(Math.ceil(w / fogScale), Math.ceil(h / fogScale));
+      B.forEach((rt, i) => rt.setSize(Math.ceil(w / (2 << i)), Math.ceil(h / (2 << i))));
     },
     draw(frameTime) {
       const continuous = frameTime > 0 && frameTime <= 0.075;

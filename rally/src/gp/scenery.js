@@ -1,8 +1,10 @@
 import { venues } from './venues.js';
 import { districts, architecture, underCover } from './districts.js';
 import * as THREE from 'three';
+import { shadeMaterial } from '../occlusion.js';
 import { library } from '../models.js';
-import { tex, U } from '../world.js';
+import { boulevard, leafy } from '../foliage.js';
+import { tex, U, batch as streamInstances } from '../world.js';
 import {
   point,
   barrier,
@@ -239,17 +241,20 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
   const venue = venues[key];
   const outside = (s, side) => outerBarrier(track, s, side);
   const divider = pitSide * pitDivider(track);
-  const [parts, asphalt, branch, branchNormal] = await Promise.all([
+  const isConifer = key === 'spa' || key === 'spielberg';
+  const [parts, asphalt, branch, branchNormal, palms, silhouette] = await Promise.all([
     library('gp-tracks.glb'),
     tex('asphalt.webp', true),
-    tex('branch_c.webp', true, false),
-    tex('branch_n.webp', false, false),
+    tex(isConifer ? 'branch_c.webp' : 'leaf.webp', true, false),
+    isConifer && tex('branch_n.webp', false, false),
+    venue.palms && boulevard(),
+    tex(isConifer ? 'stand-needles.webp' : 'stand-crown.webp', true, false),
   ]);
   const root = new THREE.Group();
   root.name = 'GP · ' + track.name;
   let seed = length;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const art = signage(track, random);
+  const art = signage(track, random, mobile);
   const maps = reliefMaps();
   const terrain = landscape(track, venue, root, maps);
   asphalt.anisotropy = 8;
@@ -308,9 +313,11 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
       );
   };
   const stone = stoneMaterial(maps);
-  const canopy = canopyMaterial(branch, key === 'spa' || key === 'spielberg');
-  branch.flipY = branchNormal.flipY = false;
-  const summer = branchMaterial(branch, branchNormal);
+  const canopy = canopyMaterial(silhouette);
+  branch.flipY = false;
+  if (branchNormal) branchNormal.flipY = false;
+  const summer = isConifer ? branchMaterial(branch, branchNormal) : leafy(branch, true);
+  const palm = palms ? leafy(branch) : null;
   const plans = new Map(parts.map((p) => [p.name, []]));
   const frame = new THREE.Object3D();
   function place(name, p, scale = 1, yaw = 0) {
@@ -479,7 +486,6 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
     const r = pitProgress(track, s);
     return abs(r) < 222 || venue.stands.some(([a, k, n]) => side === k && abs(s - a) < 14 * n + 18);
   };
-  const isConifer = key === 'spa' || key === 'spielberg';
   function plant(p, scale) {
     const yaw = random() * PI;
     if (venue.palms) {
@@ -631,6 +637,7 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
   const batches = [];
   for (const part of parts) {
     const items = plans.get(part.name);
+    if (palm && part.name === 'Palm') part.meshes[0].geometry = mobile ? palms.PalmLow : palms.Palm;
     for (const { geometry, material } of part.meshes) {
       material.dispose();
       if (!items.length) {
@@ -638,6 +645,10 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
         continue;
       }
       const forest = part.name === 'Copse';
+      if (forest) {
+        geometry.scale(1.027, 1.096, 1.027);
+        geometry.computeBoundingSphere();
+      }
       const leaves = ['Needles', 'Crown'].includes(part.name);
       const nearTree = leaves || part.name === 'Trunk';
       const finish =
@@ -649,7 +660,10 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
               ? summer
               : forest
                 ? canopy
-                : building(part.name, body);
+                : palm && part.name === 'Palm'
+                  ? palm
+                  : building(part.name, body);
+      if (geometry.attributes.shelter) shadeMaterial(finish);
       const batch = new THREE.InstancedMesh(geometry, finish, items.length);
       batch.castShadow =
         !forest &&
@@ -672,39 +686,66 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
         ].includes(part.name);
       batch.name = part.name;
       batch.receiveShadow = true;
-      const moving = items.length > 12;
+      const moving = items.length > 12 || nearTree || forest;
       batch.frustumCulled = !moving;
-      if (moving) batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      else items.forEach((v, i) => batch.setMatrixAt(i, v));
       root.add(batch);
-      if (moving) batches.push({ batch, items, forest, nearTree });
+      if (moving) {
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        batches.push({
+          items,
+          forest,
+          nearTree,
+          shadows: batch.castShadow,
+          stream: streamInstances(batch),
+          nearby: [],
+          bounds: items.map((m) => geometry.boundingSphere.clone().applyMatrix4(m)),
+        });
+      } else items.forEach((v, i) => batch.setMatrixAt(i, v));
     }
   }
   scene.add(root);
   let last = -Infinity;
-  function update(s) {
-    if (abs(s - last) < 9) return;
-    last = s;
-    pavement.update(s);
-    const p = point(track, s);
-    const limit = mobile ? 455 : 575;
-    for (const { group, center } of sectors)
-      group.visible = (p.x - center.x) ** 2 + (p.z - center.z) ** 2 < (limit + 90) ** 2;
-    const lod = mobile ? 77 : 126;
-    for (const { batch, items, forest, nearTree } of batches) {
-      let n = 0;
-      const r2 = (nearTree ? lod : forest ? limit * 0.91 : limit) ** 2;
-      const min2 = forest ? lod * lod : 0;
-      for (const m of items) {
-        const v = m.elements;
-        const ds = (p.x - v[12]) ** 2 + (p.z - v[14]) ** 2;
-        if (ds >= min2 && ds < r2) batch.setMatrixAt(n++, m);
+  function update(s, main, mirror, sun) {
+    // Refresh the coarse shortlist on movement. Test the camera every
+    // frame, including turns in the garage and the orbit after the finish.
+    if (abs(s - last) >= 9) {
+      last = s;
+      pavement.update(s);
+      const p = point(track, s);
+      const limit = mobile ? 455 : 575;
+      for (const { group, center } of sectors)
+        group.visible = (p.x - center.x) ** 2 + (p.z - center.z) ** 2 < (limit + 90) ** 2;
+      const lod = mobile ? 77 : 126;
+      for (const { items, forest, nearTree, nearby } of batches) {
+        const max2 = (forest ? limit * 0.91 : limit) ** 2;
+        nearby.length = 0;
+        for (let i = 0; i < items.length; i++) {
+          const v = items[i].elements;
+          const ds = (p.x - v[12]) ** 2 + (p.z - v[14]) ** 2;
+          if (ds >= max2) continue;
+          if (nearTree || forest) {
+            // The trunk, crown and matching distant card use the same
+            // transform. A taller tree keeps its branches further away.
+            const cutoff = lod * Math.max(0.83, Math.min(1.16, 0.6 + 0.4 * v[5]));
+            if (nearTree !== ds < cutoff * cutoff) continue;
+          }
+          nearby.push(i);
+        }
       }
-      batch.visible = n > 0;
-      batch.count = n;
-      batch.instanceMatrix.clearUpdateRanges();
-      if (n) batch.instanceMatrix.addUpdateRange(0, n * 16);
-      batch.instanceMatrix.needsUpdate = n > 0;
+    }
+    for (const { items, bounds, stream, nearby, shadows } of batches) {
+      for (let k = 0; k < nearby.length; k++) {
+        const i = nearby[k],
+          sphere = bounds[i];
+        if (
+          !main ||
+          main.intersectsSphere(sphere) ||
+          mirror?.intersectsSphere(sphere) ||
+          (shadows && sun?.intersectsSphere(sphere))
+        )
+          stream.add(i, items[i]);
+      }
+      stream.finish();
     }
   }
   update(0);
@@ -712,7 +753,7 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
     root.removeFromParent();
     maps.dispose();
     pavement.dispose();
-    branchNormal.dispose();
+    if (branchNormal) branchNormal.dispose();
     const materials = new Set([wall, body, mesh, paint, roadMaterial, canopy, summer, signals, stone]);
     root.traverse((o) => {
       if (!o.isMesh) return;

@@ -85,3 +85,29 @@ cd "$work"
 npm install --no-save gltfpack@1.3.0
 blender -b --factory-startup --python-exit-code 1 --python "$script"
 ```
+## Карты света и дальние модели
+
+Для обычной сборки игры достаточно ресурсов из `src/assets`. Команды ниже нужны при изменении моделей, освещения, длины трассы или расположения объектов. Их запускают после сборки основных GLB. Для подготовки панорам используется установленный Chrome, управляемый Playwright, и временный сервер Vite на локальном интерфейсе. Отдельно устанавливать Playwright в игре не требуется.
+
+Из каталога `rally` можно запустить подготовку с переменными `WORK` и `BLENDER` из раздела выше. При использовании Python с установленными `bpy` 4.5 и `numpy` вместо вызовов Blender можно запускать файлы напрямую через Python.
+
+```sh
+export PATH="$WORK/node_modules/.bin:$PATH"
+npm install --prefix "$WORK" --ignore-scripts playwright
+export PLAYWRIGHT_MODULE="$WORK/node_modules/playwright/index.mjs"
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender/boulevard.py
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender/rally_lod.py
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender/occlusion.py
+node blender/rival-indices.mjs
+node blender/bake-probes.mjs Crown Needles Spruce
+node blender/bake-probes.mjs
+npm test
+```
+
+- `boulevard.py` строит деревья и пальмы с двумя уровнями детализации, рендерит атлас листьев в Cycles и сохраняет редактируемую сцену `scenes/boulevard.blend`.
+- `rally_lod.py` упрощает пять самых крупных деталей раллийного автомобиля. `rival-indices.mjs` строит индексы для десяти машин GT через MeshoptSimplifier из поставки Three.js. В `rivals.bin` находятся только разности индексов, без копий вершин, материалов и текстур.
+- `occlusion.py` измеряет видимость полусферы над вершинами с помощью дерева BVH в Blender. Для тонких двусторонних панелей проверяется обратное направление. В `shade.bin` записана таблица по исходным моделям и примитивам. После переупаковки GLB пересоберите и затенение, и индексы, даже если формы не менялись.
+- `bake-probes.mjs Crown Needles Spruce` сохраняет дальние силуэты деревьев. Второй запуск без аргументов проходит по всем 25 трассам. Например, для изменения только порта и Монцы достаточно `node blender/bake-probes.mjs port monza`. Переменная `PROBE_OUTPUT` задаёт каталог для пробной сборки.
+- В `light-<ключ>.webp` каждая сфера занимает квадрат 40 × 40. Справа расположен предфильтрованный горизонт для материала асфальта. Цвета кодируются после извлечения квадратного корня из линейной яркости. В браузере не нужно заново рендерить шесть граней куба. Геометрия проекции и шаг задаются в `src/probe-layout.js`. При их изменении пересоберите все панорамы.
+
+Проверки `test/lighting.mjs` сверяют размеры карт со всеми трассами, переход через финиш, разметку вершин и индексов, переключение геометрии и условия для зеркальной камеры.

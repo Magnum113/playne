@@ -23,6 +23,30 @@ export function moisture(s, d) {
   );
 }
 
+// Only the large pools need a second camera. The asphalt material still
+// shades thin damp patches from the local environment on the dry sections.
+export function poolVisibility() {
+  const pools = [];
+  for (const [a, b] of [
+    [-80, 130],
+    [163, 257],
+    [1176, 1405],
+  ]) {
+    for (let s = a; s < b; s += 16) {
+      const centre = road(s + 8);
+      pools.push(new THREE.Sphere(new THREE.Vector3(centre.x, centre.y, centre.z), 12.5));
+    }
+  }
+  return (eye, frustum) => {
+    let nearest = Infinity;
+    for (const pool of pools) {
+      const d = pool.center.distanceToSquared(eye);
+      if (d < nearest && d < 83 ** 2 && frustum.intersectsSphere(pool)) nearest = d;
+    }
+    return 1 - sm(nearest, 55 ** 2, 83 ** 2);
+  };
+}
+
 export function grainHeight(x, z, d, wet) {
   // У поребрика нет зазора, в лужах рельеф почти ровный.
   return (fbm(x * 1.65, z * 1.65, 4) - 0.5) * 0.046 * (1 - 0.89 * wet) * (1 - sm(Math.abs(d), 5.8, 7.1));

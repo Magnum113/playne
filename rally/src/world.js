@@ -20,6 +20,7 @@ export const U = {
   time: { value: 0 },
   night: { value: 0 },
   tRefl: { value: null },
+  iceMix: { value: 0 },
   RM: { value: new THREE.Matrix4() },
 };
 for (const k of ['tSnow', 'tTrackN', 'tTrackM', 'tRockC', 'tRockN', 'tIce', 'tMount']) U[k] = { value: null };
@@ -70,7 +71,7 @@ export function dress(m, { vary = '', varyF = '', vert = '', frag = '', key }) {
   m.customProgramCacheKey = () => key;
   return m;
 }
-const files = import.meta.glob('./assets/*.{webp,png,glb,hdr}', {
+const files = import.meta.glob('./assets/*.{webp,png,glb,hdr,bin}', {
   eager: true,
   query: '?url',
   import: 'default',
@@ -86,13 +87,43 @@ export const tex = async (f, srgb, rep = true) => {
 };
 // ================================================================ snow
 const SNOW = `
-  float d = vD, a = abs(d), s = -vW.z; vec2 q = vec2(vW.x, s); float road = 1.0 - smoothstep(2.62, 3.05, a + 0.35 * (fb(vec2(s * 0.8, d)) - 0.5));
-  float big = fb(q * 0.05), mid = fb(q * 0.9); vec2 uvR = vec2(d / 6.4 + 0.5, s / 9.6); vec4 tm = texture2D(tTrackM, uvR), tn = texture2D(tTrackN, uvR), s1 = texture2D(tSnow, q / 2.5), s2 = texture2D(tSnow, q.yx / 9.1 + 0.37);
-  float press = tm.r * road, dirt = tm.g * road, crumb = tm.b * road, icy = road * smoothstep(0.50 - 0.20 * vZ, 0.68 - 0.22 * vZ, fb(vec2(d * 0.35 + 3.0, s * 0.055))) * smoothstep(0.15, 0.7, tm.r + 0.35);
-  vec3 c = mix(vec3(0.90, 0.92, 0.95), vec3(0.80, 0.85, 0.92), 0.55 * mid + 0.3 * (1.0 - s1.b)); c = mix(c, vec3(0.74, 0.78, 0.83), 0.55 * road); float rutK = 1.0 - smoothstep(0.10, 0.26, abs(a - 0.80 - 0.13 * sin(s / 17.0 + sign(d) * 2.4) * sign(d))); press = max(press, 0.85 * rutK * road); c = mix(c, vec3(0.42, 0.47, 0.54), (0.42 + 0.38) * press); c = mix(c, vec3(0.19, 0.16, 0.14), 0.70 * dirt); c = mix(c, vec3(0.90, 0.93, 0.97), 0.6 * crumb); c = mix(c, mix(vec3(0.60, 0.68, 0.75), vec3(0.20, 0.29, 0.37), 1.0), 0.80 * icy); c *= 0.94 + 0.12 * big; c *= mix(vec3(1.0), vec3(0.90, 0.985, 1.03), 1.0);
-  col = c; float bankK = smoothstep(2.9, 3.4, a) * (1.0 - smoothstep(4.6, 7.0, a));
-  vec3 p = vec3(0.0); p.xz += (s1.rg - 0.5) * (0.62 + 0.5 * bankK) * (1.0 - 0.55 * road); p.xz += (s2.rg - 0.5) * 0.55 * (1.0 - road); p.xz += (tn.rg - 0.5) * 2.5 * road * (1.0 - 0.96 * icy); nW = normalize(nW + p);
-  float r = mix(0.80, 0.66, press); r = mix(r, 0.90, crumb * 0.8); r = mix(r, 0.09 + 0.10 * mid, icy); r = mix(r, 0.85, dirt * (1.0 - icy)); rough = r; occ = under(vW) * mix(1.0, 1.0 - 0.35 * rutK * road, 1.0); { float s_ = -vW.z, e_ = abs(vD) + 1.6 * (vn(vW.xz * 0.55) - 0.5); occ *= mix(1.0, 1.0 - 0.72 * smoothstep(4.6, 8.8, e_) * smoothstep(PINA - 30.0, PINA + 4.0, s_) * (1.0 - smoothstep(PINB - 4.0, PINB + 26.0, s_)), wa); }
+  float d=vD, a=abs(d), s=-vW.z;
+  vec2 q=vec2(vW.x,s), uvR=vec2(d/6.4+.5,s/9.6);
+  vec3 tm=texture2D(tTrackM,uvR).rgb, tn=texture2D(tTrackN,uvR).rgb;
+  vec3 s1=texture2D(tSnow,q/2.5).rgb, s2=texture2D(tSnow,q.yx/9.1+.37).rgb;
+  // The snow texture already contains filtered relief in B. Reuse its
+  // two scales for the snowline and snow drifts instead of four more fBms.
+  float road=1.-smoothstep(2.62,3.05,a+.4*(s1.b-.5));
+  float big=vn(q*.05), mid=s2.b;
+  float press=tm.r*road, dirt=tm.g*road, crumb=tm.b*road;
+  float icy=road*smoothstep(.50-.20*vZ,.68-.22*vZ,fb(vec2(d*.35+3.,s*.055)))*smoothstep(.15,.7,tm.r+.35);
+  float groove=abs(a-.80-.13*sin(s/17.+sign(d)*2.4)*sign(d));
+  float rutK=1.-smoothstep(.10,.26,groove);
+  float ridge=1.-smoothstep(.018,.11,abs(groove-.245));
+  press=max(press,.85*rutK*road);
+  float bankK=smoothstep(2.9,3.4,a)*(1.-smoothstep(4.6,7.,a));
+  vec3 p=vec3(0.);
+  p.xz+=(s1.rg-.5)*(.62+.5*bankK)*(1.-.55*road);
+  p.xz+=(s2.rg-.5)*.55*(1.-road);
+  p.xz+=(tn.rg-.5)*2.5*road*(1.-.96*icy);
+  nW=normalize(nW+p);
+  float shelter=1.-smoothstep(-.24,.39,dot(nW,sunD));
+  float crystals=smoothstep(.41,.78,s1.b+.15*(mid-.5));
+  vec3 c=mix(vec3(.82,.87,.94),vec3(.98,.98,.99),crystals);
+  c=mix(c,vec3(.73,.78,.85),.57*road);
+  c=mix(c,vec3(.34,.44,.55),.81*press);
+  c=mix(c,vec3(.19,.16,.14),.7*dirt);
+  c=mix(c,vec3(.95,.96,.99),min(1.,.71*crumb+ridge*.36));
+  c=mix(c,vec3(.16,.29,.4),.81*icy);
+  // Cooler in deep drifts, translucent along the bright lip of a bank.
+  col=c*(.92+.16*big)*mix(vec3(.97,.99,1.),vec3(.69,.86,1.08),shelter*(.55+.45*bankK));
+  float r=mix(.82,.56,press);
+  r=mix(r,.9,crumb*.8);
+  r=mix(r,.10+.13*mid,icy);
+  rough=mix(r,.85,dirt*(1.-icy));
+  occ=under(vW)*(1.-.36*rutK*road)*(1.-.16*bankK*(1.-crystals));
+  float wood=smoothstep(PINA-30.,PINA+4.,s)*(1.-smoothstep(PINB-4.,PINB+26.,s));
+  occ*=1.-wa*.72*smoothstep(4.6,8.8,a+1.6*(mid-.5))*wood;
   // light that goes into the snow comes out again: thin crests glow against the sun, shaded snow turns blue
   float back = pow(max(dot(-toC, sunD), 0.0), 3.0), thin = clamp(vCrest * 1.5 + 0.55 * (s1.b - 0.42) * (1.0 - 0.8 * road), 0.0, 1.0), wrap = 0.55 + 0.45 * clamp((dot(nW, sunD) + 0.55) / 1.55, 0.0, 1.0); glow += col * (sunC * vec3(1.0, 0.94, 0.74) * 0.25 * (0.30 + 1.7 * back) * thin * wrap + vec3(0.022, 0.055, 0.085) * (0.35 + 0.65 * thin) * (1.0 - 0.6 * road));
   // Грани отдельных кристаллов различимы только вблизи. На дальнем
@@ -107,8 +138,52 @@ const SNOW = `
     glow += sunC*.8*step(.86,rn)*shine*(1.-smoothstep(9.,26.,dist))*(1.-length(fract(g)-.5)*1.6);
   }`;
 
+// Group the distant road and mountainsides into two static meshes. Copy
+// only the vertices used by the last index buffer, with their original
+// packed normals, UVs and heights. Moving the draw range costs no upload.
+function distantTerrain(sections, root, material) {
+  const sample = sections[0][2].at(-1).index.array;
+  const vertices = Array.from(new Set(sample));
+  const order = new Map(vertices.map((v, i) => [v, i]));
+  const n = sections.length * vertices.length;
+  const position = new Float32Array(n * 3);
+  const normal = new Int8Array(n * 4);
+  const detail = new Float32Array(n * 3);
+  const indices = new (n > 65535 ? Uint32Array : Uint16Array)(sections.length * sample.length);
+  const pattern = sample.map((v) => order.get(v));
+  for (let k = 0; k < sections.length; k++) {
+    const source = sections[k][2][0].attributes;
+    const base = k * vertices.length;
+    for (let i = 0; i < vertices.length; i++) {
+      const v = vertices[i];
+      for (let j = 0; j < 3; j++) {
+        position[3 * (base + i) + j] = source.position.array[v * 3 + j];
+        detail[3 * (base + i) + j] = source.dd.data.array[v * 3 + j];
+      }
+      for (let j = 0; j < 4; j++) normal[4 * (base + i) + j] = source.normal.array[v * 4 + j];
+    }
+    for (let j = 0; j < pattern.length; j++) indices[k * pattern.length + j] = base + pattern[j];
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
+  const data = new THREE.InterleavedBuffer(detail, 3);
+  for (const [k, key] of ['dd', 'crest', 'iz'].entries())
+    geo.setAttribute(key, new THREE.InterleavedBufferAttribute(data, 1, k));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.receiveShadow = true;
+  root.add(mesh);
+  return (z) => {
+    const first = sections.findIndex(([mid]) => mid <= z - 640);
+    mesh.visible = first >= 0;
+    if (mesh.visible) geo.setDrawRange(first * sample.length, indices.length - first * sample.length);
+  };
+}
+
 export function terrain() {
-  const lods = [];
+  const lods = [],
+    distant = [];
   const D = [],
     E = [];
   for (let x = 0; x < 2.4; x += 0.075) D.push(x);
@@ -132,6 +207,7 @@ export function terrain() {
     );
   };
   const band = (d, ds, low) => {
+    const start = lods.length;
     const per = Math.round(72 / ds),
       R = Math.floor((LEN + 30) / per / ds) * per + 1,
       C = d.length,
@@ -173,24 +249,34 @@ export function terrain() {
             f = n * C + j1;
           J.push(a, b, e, b, f, e);
         }
-      J.push(...skirt);
+      skirt(J, c);
       return new THREE.BufferAttribute(new Uint32Array(J), 1);
     };
-    const M = (per + 1) * C,
-      skirt = [];
-    for (const [r, b] of [
-      [0, M],
-      [per * C, M + C],
-    ])
-      for (let j = 0; j < C - 1; j++) {
-        if (d[j + 1] - d[j] > 1.5 && d[j] < 0 && d[j + 1] > 0) continue;
-        const p = r + j,
-          q = b + j;
-        skirt.push(p, q, p + 1, p + 1, q, q + 1, p, p + 1, q, p + 1, q + 1, q);
-      }
-    I.push(...skirt);
+    const M = (per + 1) * C;
+    function skirt(dest, columns) {
+      for (const [r, b] of [
+        [0, M],
+        [per * C, M + C],
+      ])
+        for (let k = 1; k < columns.length; k++) {
+          const j = columns[k - 1],
+            j1 = columns[k];
+          if (low && d[j] < 0 && d[j1] > 0) continue;
+          const p = r + j,
+            p1 = r + j1,
+            q = b + j,
+            q1 = b + j1;
+          dest.push(p, q, p1, p1, q, q1, p, p1, q, p1, q1, q);
+        }
+    }
+    skirt(
+      I,
+      d.map((_, i) => i),
+    );
     const ix = new THREE.BufferAttribute(new Uint32Array(I), 1),
-      nets = [ix, net(2), net(4)],
+      // Keep the side slopes overlapping the road. Coarsen only the fine
+      // central strip beyond the last detailed trees. All levels share vertices.
+      nets = [ix, net(2), net(4), ...(low ? [] : [net(8), net(12)])],
       nrm = (A, i, j) => {
         const i0 = Math.max(0, i - 1),
           i1 = Math.min(R - 1, i + 1),
@@ -277,6 +363,7 @@ export function terrain() {
         lods.push([-((c + per / 2) * ds - 30), o, G]);
       }
     }
+    distant.push(distantTerrain(lods.slice(start), root, m));
   };
   band(
     [
@@ -296,10 +383,13 @@ export function terrain() {
     1.44,
     0.03,
   );
-  root.lod = (z) => {
+  root.lod = (z, reflection = false) => {
+    for (const update of distant) update(z);
     for (const [mid, o, G] of lods) {
-      const q = Math.abs(mid - z),
-        k = q < 64 ? 0 : q < 170 ? 1 : 2;
+      o.visible = mid > z - 640;
+      if (!o.visible) continue;
+      const q = Math.max(reflection ? 170 : 0, Math.abs(mid - z)),
+        k = q < 64 ? 0 : q < 170 ? 1 : q < 306 || G.length === 3 ? 2 : q < 640 ? 3 : 4;
       if (o.geometry !== G[k]) o.geometry = G[k];
     }
   };
@@ -334,9 +424,49 @@ export function lake() {
     key: 'lake',
     vary: 'varying float vD;',
     vert: 'vD = dd;',
-    frag: `float s = -vW.z, a = abs(vD); vec2 q = vec2(vW.x, s); vec4 t1 = texture2D(tIce, q / 7.0), t2 = texture2D(tIce, q.yx / 23.0 + 0.3); float road = 1.0 - smoothstep(2.3, 3.6, a + 0.9 * (fb(q * 0.6) - 0.5)), scuff = road * fb(vec2(vD * 5.0, s * 0.35)); float drift = smoothstep(0.47, 0.62, fb(q * vec2(0.045, 0.10)) * 0.82 + 0.22 * t1.g + 0.10 * fb(q * 1.3)) * (1.0 - 0.96 * road), dust = 0.30 * t1.g * (1.0 - road); float crack = clamp(max(t1.r * 1.5, 1.2 * t2.r) + 0.5 * texture2D(tIce, q / 2.6 + 0.6).r, 0.0, 1.0), frost = smoothstep(0.42, 0.70, fb(q * 0.55) * 0.7 + 0.3 * t1.g);
-    vec3 ic = mix(vec3(0.022, 0.060, 0.082), vec3(0.055, 0.125, 0.155), fb(q * 0.21)); ic = mix(ic, vec3(0.42, 0.56, 0.63), crack * 0.62); ic = mix(ic, vec3(0.55, 0.64, 0.72), clamp(0.30 * scuff + 0.35 * dust + 0.24 * frost, 0.0, 1.0)); vec3 cc = mix(ic, vec3(0.80, 0.88, 0.95), drift); col = mix(vec3(0.60, 0.79, 0.93), cc, 1.0); float e = 0.03; vec2 gr = vec2(texture2D(tIce, (q + vec2(e, 0.0)) / 7.0).b, texture2D(tIce, (q + vec2(0.0, e)) / 7.0).b) - t1.b; vec2 sg = texture2D(tSnow, q / 2.5).rg - 0.5; vec3 nn = normalize(vec3(-gr.x * 0.10, 1.0, gr.y * 0.10) + vec3(sg.x, 0.0, sg.y) * 0.7 * drift); nW = mix(vec3(0.0, 1.0, 0.0), nn, 1.0); nW = normalize(nW); float r = mix(0.07 + 0.22 * scuff + 0.25 * crack + 0.25 * dust + 0.26 * frost, 0.85, drift); rough = mix(0.55, r, 1.0);
-    vec4 rp = RM * vec4(vW, 1.0); vec2 ru = rp.xy / rp.w + nW.xz * vec2(0.16, 0.10); vec3 rf = vec3(0.0); float rb = 0.0015 + 0.030 * r * r; for (int i = 0; i < 6; i++) { float f = (float(i) + h21(gl_FragCoord.xy + float(i))) / 6.0 - 0.5; rf += min(texture2D(tRefl, ru + vec2(f * 0.25 * rb, f * 2.0 * rb)).rgb, vec3(20.0)); } rf /= 6.0; float F = 0.05 + 0.95 * pow(1.0 - max(toC.y, 0.0), 5.0); F = min(F * 1.15 + 0.10, 0.96) * (1.0 - drift) * (1.0 - 0.60 * crack) * (1.0 - 0.35 * scuff) * (1.0 - 0.38 * frost) * (1.0 - 0.5 * dust); glow += rf * F; col *= 1.0 - 0.6 * F; rough = mix(rough, max(rough, 0.75), 1.0); occ = under(vW); glow += drift * vec3(0.012, 0.035, 0.055);`,
+    frag: `
+    float s=-vW.z, a=abs(vD);
+    vec2 q=vec2(vW.x,s);
+    vec3 surface=texture2D(tIce,q/7.).rgb;
+    // The lower crack layer shifts behind the top one as the view rotates.
+    vec2 offset=toC.xz*(.092/max(.38,toC.y));
+    vec3 deep=texture2D(tIce,(q-offset).yx/23.+.3).rgb;
+    vec3 grain=texture2D(tSnow,q/2.5).rgb;
+    float road=1.-smoothstep(2.3,3.6,a+.9*(deep.b-.5));
+    float tracks=1.-smoothstep(.09,.28,abs(a-.81+.07*sin(s*.29)));
+    float scuff=road*(.78*vn(vec2(vD*5.,s*.35))+.36*tracks);
+    float drift=smoothstep(.47,.62,vn(q*vec2(.045,.10))*.75+.22*surface.g+.17*grain.b)*(1.-.96*road);
+    float dust=.30*surface.g*(1.-road);
+    float hair=texture2D(tIce,q/2.6+.6).r;
+    float fracture=clamp(1.38*surface.r+.51*hair,0.,1.);
+    float crack=max(fracture,deep.r*.83);
+    float frost=smoothstep(.42,.70,deep.b*.7+.3*surface.g);
+    vec3 ic=mix(vec3(.013,.052,.084),vec3(.041,.136,.186),deep.b);
+    ic=mix(ic,vec3(.19,.5,.61),deep.r*.76);
+    ic=mix(ic,vec3(.60,.78,.83),fracture*.72);
+    ic=mix(ic,vec3(.61,.71,.83),clamp(.24*scuff+.35*dust+.24*frost,0.,1.));
+    col=mix(ic,vec3(.80,.88,.95),drift);
+    vec2 gr=vec2(texture2D(tIce,(q+vec2(.03,0.))/7.).b,
+                 texture2D(tIce,(q+vec2(0.,.03))/7.).b)-surface.b;
+    vec2 relief=vec2(-gr.x,gr.y)*.105+(grain.rg-.5)*(.7*drift+.063*scuff);
+    nW=normalize(vec3(relief.x,1.,relief.y));
+    float r=mix(.07+.22*scuff+.25*crack+.25*dust+.26*frost,.85,drift);
+    float F=min(.1575+1.0925*pow(1.-max(toC.y,0.),5.),.96);
+    F*=(1.-drift)*(1.-.68*crack)*(1.-.46*scuff)*(1.-.38*frost)*(1.-.5*dust);
+    vec3 rf=vec3(.49,.65,.81);
+    if(iceMix>0. && F>.003) {
+      vec4 rp=RM*vec4(vW,1.);
+      vec2 ru=rp.xy/rp.w+nW.xz*vec2(.16,.10);
+      // Fixed paired taps are stable across frames even at low resolution.
+      vec2 stepUV=vec2(.16,1.)*(.00085+.015*r*r);
+      vec3 mirror=texture2D(tRefl,ru-stepUV).rgb+texture2D(tRefl,ru+stepUV).rgb;
+      mirror+=texture2D(tRefl,ru-stepUV*.31).rgb+texture2D(tRefl,ru+stepUV*.31).rgb;
+      rf=mix(rf,min(mirror*.25,vec3(20.)),iceMix);
+    }
+    occ=under(vW);
+    glow+=rf*F*(.27+.73*occ)+drift*vec3(.012,.035,.055);
+    col*=1.-.6*F;
+    rough=max(r,.75);`,
   });
   const f = m.onBeforeCompile;
   m.onBeforeCompile = (sh) => {
@@ -344,7 +474,7 @@ export function lake() {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float dd;');
     sh.fragmentShader = sh.fragmentShader.replace(
       '#include <common>',
-      '#include <common>\nuniform sampler2D tRefl; uniform mat4 RM;',
+      '#include <common>\nuniform sampler2D tRefl; uniform mat4 RM; uniform float iceMix;',
     );
   };
   const o = new THREE.Mesh(g, m);
@@ -378,13 +508,17 @@ function spruce(seed, H, slim, seg = 3) {
       const base = P.length / 3,
         roll = t ? 1.15 * (R() < 0.5 ? 1 : -1) : 0.15 * (R() - 0.5),
         LL = t ? L * 0.86 : L;
+      // Keep both crossed sprays and the full outer silhouette. At a
+      // distance the middle fold is smaller than the visible needles.
+      const facets = seg === 1 || (seg === 2 && t) ? 1 : 2;
+      const stride = facets + 1;
       for (let a = 0; a <= seg; a++) {
         const u = a / seg,
           r = u * LL,
           h = y + r * up * (1 - 0.35 * u) - dr * LL * u * u * 0.62;
-        for (let b = -1; b <= 1; b++) {
+        for (let b = -1; b <= 1; b += 2 / facets) {
           const w = b * W * 0.5,
-            fold = -Math.abs(b) * W * 0.16,
+            fold = -Math.abs(b) * W * (facets === 1 ? 0.091 : 0.16),
             wx = w * Math.cos(roll),
             wy = w * Math.sin(roll) + fold;
           P.push(ca * r - sa * wx, h + wy, sa * r + ca * wx);
@@ -396,10 +530,10 @@ function spruce(seed, H, slim, seg = 3) {
         }
       }
       for (let a = 0; a < seg; a++)
-        for (let b = 0; b < 2; b++) {
-          const q = base + a * 3 + b;
-          tri(q, q + 1, q + 3);
-          tri(q + 1, q + 4, q + 3);
+        for (let b = 0; b < facets; b++) {
+          const q = base + a * stride + b;
+          tri(q, q + 1, q + stride);
+          tri(q + 1, q + stride + 1, q + stride);
         }
     }
   }
@@ -465,10 +599,30 @@ export function visibility() {
   };
 }
 
-export async function forest(scene, SUN) {
-  const bc = await tex('branch_c.webp', true, false),
-    bn = await tex('branch_n.webp', false, false),
-    needles = dress(
+export function spruces() {
+  return [
+    [11, 0.25],
+    [15.5, 0.185],
+    [7.5, 0.29],
+    [13, 0.225],
+    [17, 0.165],
+    [9, 0.215],
+  ].map(([H, sl], i) => ({
+    H,
+    slim: sl,
+    g: spruce(i + 1, H, sl),
+    mid: spruce(i + 1, H, sl, 2),
+    far: spruce(i + 1, H, sl, 1),
+  }));
+}
+
+export async function forest(scene) {
+  const [bc, bn, trees] = await Promise.all([
+    tex('branch_c.webp', true, false),
+    tex('branch_n.webp', false, false),
+    tex('stand-spruce.webp', false, false),
+  ]);
+  const needles = dress(
       new THREE.MeshStandardMaterial({
         map: bc,
         normalMap: bn,
@@ -507,20 +661,7 @@ export async function forest(scene, SUN) {
     );
   };
   const SHD = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
-    KIND = [
-      [11, 0.25],
-      [15.5, 0.185],
-      [7.5, 0.29],
-      [13, 0.225],
-      [17, 0.165],
-      [9, 0.215],
-    ].map(([H, sl], i) => ({
-      H,
-      slim: sl,
-      g: spruce(i + 1, H, sl),
-      mid: spruce(i + 1, H, sl, 2),
-      far: spruce(i + 1, H, sl, 1),
-    })),
+    KIND = spruces(),
     R = rnd(4242);
   const CH = 90,
     NC = Math.ceil((LEN + 40) / CH),
@@ -634,30 +775,36 @@ export async function forest(scene, SUN) {
       shadow.instanceMatrix = b.instanceMatrix;
       shadow.castShadow = true;
       shadow.computeBoundingSphere();
+      shadow.geometry.setDrawRange(0, 0);
+      shadow.onBeforeShadow = () => shadow.geometry.setDrawRange(0, Infinity);
+      shadow.onAfterShadow = () => shadow.geometry.setDrawRange(0, 0);
       c.R.add(b, shadow);
     });
   });
   scene.add(real);
+  farForest(cell, trees);
   return {
     real,
     KIND,
     cell,
     needles,
     count: [nn, nf],
-    near(eye, r, view) {
+    near(eye, r, view, mobile = false) {
       const z = eye.z;
+      const close = (mobile ? 20 : 29) ** 2,
+        middle = (mobile ? 46 : 61) ** 2;
       for (const c of cell) {
         const f = Math.abs(c.mid - z) < r;
         if (c.B2) c.B2.visible = !f;
         c.R.visible = f && c.mid < z + 90;
-        c.B.visible = c.mid < z + 90;
+        c.B.visible = c.mid < z + 90 && c.mid > z - FOREST_REACH - CH * 0.5;
         if (!c.R.visible) continue;
         for (const { crowns, levels } of c.crowns) {
           for (let i = 0; i < crowns.length; i++) {
             const tree = crowns[i];
             if (!view.includes(tree.bounds)) continue;
             const distance = eye.distanceToSquared(tree.bounds.center);
-            levels[distance < 34 ** 2 ? 0 : distance < 68 ** 2 ? 1 : 2].add(i, tree.matrix);
+            levels[distance < close ? 0 : distance < middle ? 1 : 2].add(i, tree.matrix);
           }
           for (const level of levels) level.finish();
         }
@@ -665,51 +812,23 @@ export async function forest(scene, SUN) {
     },
   };
 }
-// far trees are flat pictures of the near ones, taken once at the start
-export function farForest(f, renderer, scene, sunSide) {
-  const W = 256,
-    H = 512,
-    rt = new THREE.WebGLRenderTarget(W * 6, H, {
-      samples: 4,
-      generateMipmaps: true,
-      minFilter: THREE.LinearMipmapLinearFilter,
-    }),
-    sc = new THREE.Scene(),
-    cam = new THREE.OrthographicCamera(-4.5, 4.5, 18, 0, 0.1, 60);
-  cam.position.set(0, 0, 30);
-  const mat = new THREE.MeshBasicMaterial({ map: f.needles.map, alphaTest: 0.35, side: THREE.DoubleSide }),
-    old = renderer.getRenderTarget(),
-    ca = new THREE.Color();
-  renderer.getClearColor(ca);
-  const al = renderer.getClearAlpha();
-  renderer.setRenderTarget(rt);
-  renderer.setClearColor(0x1c261d, 0);
-  renderer.clear();
-  f.KIND.forEach((k, i) => {
-    const m = new THREE.Mesh(k.g, mat);
-    sc.clear();
-    sc.add(m);
-    rt.viewport.set(i * W, 0, W, H);
-    rt.scissor.set(i * W, 0, W, H);
-    rt.scissorTest = true;
-    renderer.setRenderTarget(rt);
-    renderer.render(sc, cam);
-  });
-  rt.scissorTest = false;
-  rt.viewport.set(0, 0, W * 6, H);
-  renderer.setRenderTarget(old);
-  renderer.setClearColor(ca, al);
+const FOREST_REACH = 1120;
+// Six views from the same 3D conifers, rendered offline with MSAA.
+function farForest(cells, trees) {
+  trees.flipY = false;
+  trees.anisotropy = 1;
   const g = new THREE.PlaneGeometry(9, 18).translate(0, 9, 0),
     m = dress(
       new THREE.MeshStandardMaterial({
-        map: rt.texture,
+        map: trees,
         alphaTest: 0.35,
         side: THREE.DoubleSide,
         roughness: 0.9,
       }),
       {
         key: 'farwood',
-        vary: 'varying float vK;',
+        vert: `float fade=smoothstep(${FOREST_REACH - 370}.,${FOREST_REACH}.,cameraPosition.z-instanceMatrix[3].z);
+               transformed.y-=fade*19.;`,
         frag: 'float sn = smoothstep(0.35, 0.75, min(col.r, col.b)); vec2 uu = vMapUv; float sx = (fract(uu.x * 6.0) - 0.5) * 2.0; nW = normalize(vec3(sx * 0.8, 0.55, 0.45)); col *= mix(vec3(0.26, 0.54, 0.42), vec3(0.85), sn); float back = pow(max(dot(-toC, sunD), 0.0), 4.0); glow += sunC * back * sn * vec3(0.020, 0.024, 0.030); occ *= mix(1.0, mix(0.15, 1.0, smoothstep(0.02, 0.52, uu.y)), wa);',
       },
     ),
@@ -745,7 +864,7 @@ export function farForest(f, renderer, scene, sunSide) {
     into.add(o);
     return o;
   };
-  for (const c of f.cell) {
+  for (const c of cells) {
     cards(c.far, c.B);
     c.B2 = cards(
       c.near.flatMap((L, k) => L.map(([p, s, r, z]) => [p, s, k, z])),
@@ -841,8 +960,7 @@ export function rocks(scene) {
             level = 3;
           } else {
             const ratio = distance / (size * size);
-            level =
-              ratio < 11 ** 2 ? 0 : ratio < 38 ** 2 ? 1 : ratio < 100 ** 2 ? 2 : ratio < 265 ** 2 ? 3 : 4;
+            level = ratio < 9 ** 2 ? 0 : ratio < 29 ** 2 ? 1 : ratio < 72 ** 2 ? 2 : ratio < 165 ** 2 ? 3 : 4;
           }
           batches[level].add(i, matrix);
         }
@@ -967,6 +1085,22 @@ export async function sky(scene, renderer, az) {
   const pm = new THREE.PMREMGenerator(renderer),
     env = pm.fromEquirectangular(hdr).texture,
     map = await tex('sky.webp', false, false);
+  // Full-resolution dome on desktop. On mobile a 4096-wide panorama
+  // covers more than the screen's field of view. The HDR light and the
+  // analytical disc of the sun retain their original resolution.
+  const limit = Math.min(
+    renderer.capabilities.maxTextureSize,
+    matchMedia('(pointer:coarse)').matches ? 4096 : 8192,
+  );
+  if (map.image.width > limit) {
+    const canvas = document.createElement('canvas');
+    canvas.width = limit;
+    canvas.height = Math.round((limit * map.image.height) / map.image.width);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(map.image, 0, 0, canvas.width, canvas.height);
+    map.image = canvas;
+  }
   map.wrapS = THREE.RepeatWrapping;
   map.generateMipmaps = false;
   map.minFilter = THREE.LinearFilter;

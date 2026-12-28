@@ -2,15 +2,16 @@ import * as THREE from 'three';
 import { venues } from './venues.js';
 import { nightSky, lightsAtNight } from './districts.js';
 import { graphics } from '../graphics.js';
+import { trackLight } from '../track-light.js';
 import { evening, harbor } from '../harbor.js';
-import { createVehicle, getModel } from '../models.js';
+import { createVehicle, gridModel } from '../models.js';
 import { V, U } from '../world.js';
 import { resolution } from '../resolution.js';
 import { loadCars, createCar, warmTyres, hubs as hubPositions } from './cars.js';
 import { NOSE_OFF, NOSE_ON, pitMotion } from './pit.js';
 import { raceMarkers } from './markers.js';
 import { makeTrack } from './scenery.js';
-import { brakeLine, contactShadow, debris, rain, reflections, rolling } from './effects.js';
+import { brakeLine, debris, rain, reflections, rolling } from './effects.js';
 import { clamp, ease, mix, angle, sample, port, types } from './spec.js';
 import { equipment, roadEquipment, paddock, poseGT } from './paddock.js';
 
@@ -23,10 +24,9 @@ async function buildVehicle(c, low = false, ghost = false) {
   if (c.single) {
     await loadCars();
     object = createCar(c.vehicle - 11, { number: c.number, tyre: c.tyre, low });
-    if (!ghost) object.shade = contactShadow(object.root);
   } else {
     await roadEquipment();
-    object = createVehicle(await getModel(c.vehicle));
+    object = createVehicle(await gridModel(c.vehicle, low));
   }
   object.id = c.vehicle;
   const tinted = new Set();
@@ -61,7 +61,6 @@ async function buildVehicle(c, low = false, ghost = false) {
   });
   object.remove = () => {
     object.root.removeFromParent();
-    object.shade?.geometry.dispose();
     object.dispose?.();
     object.release?.();
   };
@@ -80,7 +79,6 @@ function applyPose(car, c, p, t, weather, menu = false) {
   car.root.position.set(p.x, p.y + 0.014 + up + rumble, p.z);
   car.root.rotation.set(Math.atan(p.grade) * Math.cos(c.yaw), -p.h - c.yaw, 0, 'YXZ');
   car.root.updateMatrix();
-  if (car.shade) car.shade.position.y = 0.024 - up - rumble;
   car.update({
     distance: c.distance,
     steer: menu ? -0.07 : c.steerAngle,
@@ -129,7 +127,8 @@ function motion(FX, car, c, idx, dt) {
       c.single ? Math.sign(hubPositions[i][0]) : 0,
     );
   }
-  FX.MX.u.bounds.value[idx].set(c.single ? 1.03 : 1.04, c.single ? 2.74 : 2.41);
+  if (c.single) FX.MX.u.bounds.value[idx].set(1.03, 2.74);
+  else FX.MX.u.bounds.value[idx].copy(car.bounds);
 }
 
 // Project only named Playne opponents and the explicitly selected ghost.
@@ -224,11 +223,12 @@ export async function makeView(stage, initial, progress) {
   cam.far = 2400;
   cam.near = 0.102;
   await progress(14, track.name);
-  const [world, parts] = await Promise.all([
+  const [world, parts, light] = await Promise.all([
     city
       ? harbor(scene, R, FX)
       : makeTrack(scene, track, { mobile, team: Math.max(0, initial.me.vehicle - 11) }),
     equipment(),
+    trackLight(track.key, track.length, (s) => sample(track, s), night),
     !city && evening(scene, R, night ? nightSky : true),
     initial.me.single && loadCars(),
   ]);
@@ -238,6 +238,7 @@ export async function makeView(stage, initial, progress) {
   }
   await progress(62, 'Свет и отражения');
   const reflection = reflections(R, scene, cam, track, world);
+  light?.pavement(world.roadMaterial);
   const wheels = rolling(effects, track, world, mobile);
   const particles = debris(effects, track, parts);
   const drops = rain(effects, mobile);
@@ -261,8 +262,7 @@ export async function makeView(stage, initial, progress) {
     tmp = V(0, 0, 0);
   const previous = new THREE.Matrix4();
   const lastCam = new THREE.Matrix4();
-  const frustum = new THREE.Frustum(),
-    vp = new THREE.Matrix4();
+  const frustum = new THREE.Frustum();
   const off = new THREE.Matrix4().makeTranslation(0, 999, 0);
   let generation = 0,
     viewAngle = 0;
@@ -458,6 +458,8 @@ export async function makeView(stage, initial, progress) {
         (1 - ease(Math.abs(Math.abs(state.d) - track.width * 0.5 - 0.52), 0.4, 0.74)) *
         Math.abs(Math.sin(state.s * 7));
       applyPose(car, state, p, t, water, menu);
+      car.detail?.(cam.position, mobile ? 21 : 29);
+      light?.(car, i ? state.s : s, water);
       FX.MB.u.cwp.value[i].copy(skipMotion ? car.root.matrix : previous);
       motion(FX, car, state, i, skipMotion ? 0 : dt);
       if (i < 4) headlamps(car, i, !state.single, water);
@@ -475,11 +477,13 @@ export async function makeView(stage, initial, progress) {
       if (ghost.root.visible) applyPose(ghost, competitor, p, t, water);
     }
     if (pit) {
+      const paceCut = skipMotion || !pit.pace.root.visible;
       previous.copy(pit.pace.root.matrix);
       pit.update(menu ? null : r);
       if (!menu && r.sc && pit.pace.root.visible) {
-        FX.MB.u.cwp.value[11].copy(previous);
-        motion(FX, pit.pace, { single: false, v: r.sc.v }, 11, dt);
+        light?.(pit.pace, r.sc.s, water);
+        FX.MB.u.cwp.value[11].copy(paceCut ? pit.pace.root.matrix : previous);
+        motion(FX, pit.pace, { single: false, v: r.sc.v }, 11, paceCut ? 0 : dt);
       }
     }
     camera(player, c, dt, menu, film, t);
@@ -509,12 +513,12 @@ export async function makeView(stage, initial, progress) {
     markers(menu ? null : r);
     guidance(menu ? null : r);
     particles.frame(menu ? null : r, cam.position);
-    const reflect = reflection.prepare(s, c.d, water, menu);
-    if (city) {
-      frustum.setFromProjectionMatrix(vp.copy(lastCam));
-      sun.shadow.updateMatrices(sun);
-      world.near(cam.position, frustum, reflect ? reflection.mirror.frustum : null, sun.shadow.getFrustum());
-    } else world.update(s);
+    frustum.setFromProjectionMatrix(lastCam);
+    const reflect = reflection.prepare(s, c.d, water, menu, frustum);
+    sun.shadow.updateMatrices(sun);
+    const mirror = reflect ? reflection.mirror.frustum : null;
+    if (city) world.near(cam.position, frustum, mirror, sun.shadow.getFrustum());
+    else world.update(s, frustum, mirror, sun.shadow.getFrustum());
     shot(sun, reflect, menu || film || skipMotion ? 0 : dt);
     tags(menu || film ? null : r, models, ghost);
     if (!menu && dt && !film && r.tick) budget.sample(dt, innerWidth * innerHeight * devicePixelRatio ** 2);

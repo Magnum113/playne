@@ -57,7 +57,7 @@ export const eveningFog = `
       float patches=vn(q.xz*.19+q.y*.23);
       float density=(.006+dark*.011)*low*(.42+1.18*patches);
       vec3 light=mix(vec3(.33,.37,.54),vec3(.08,.106,.157),dark);
-      light+=sunC*(.019+.20*sunward)*visibleSun(q)*(1.-.94*tunnel);
+      light+=sunC*(.018+.137*sunward)*visibleSun(q)*(1.-.94*tunnel);
       float head=0.;
       if(height<6. && activePairs!=0) {
         for(int k=0;k<8;k+=2) {
@@ -75,18 +75,23 @@ export const eveningFog = `
 // Цвет основного кадра и ореолов остаётся линейным до конца цепочки.
 export const eveningGrade = `
   vec3 curve(vec3 x){
-    x=max(vec3(0.),x)*.74;
-    return (x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);
+    x=max(vec3(0.),x)*.77;
+    // Leave headroom for sun glints and white bodywork. Let bright
+    // pigments approach white together instead of clipping red first.
+    float hi=max(x.r,max(x.g,x.b));
+    vec3 film=(x*(2.24*x+.042))/(x*(2.32*x+.742)+.129);
+    float peak=(2.24*hi+.042)/(hi*(2.32*hi+.742)+.129);
+    return mix(film,x*peak,.19*smoothstep(.22,1.,hi)/(1.+hi*.19));
   }
   vec3 grade(vec3 rgb, float r){
     vec3 c=curve(ex*rgb);
     vec3 glare=texture2D(b0,uv_).rgb*.33+texture2D(b1,uv_).rgb*.27+texture2D(b2,uv_).rgb*.20
        +texture2D(b3,uv_).rgb*.13+texture2D(b4,uv_).rgb*.07;
-    c+=.26*glare/(1.+glare*.72)*(1.-c*.82);
+    c+=.19*glare/(1.+glare*.87)*(1.-c*.81);
     float l=dot(c,vec3(.2126,.7152,.0722));
-    c=mix(vec3(l),c,1.058);
-    c*=mix(vec3(.90,.976,1.086),vec3(1.041,1.003,.94),smoothstep(.02,.71,l));
-    c=mix(c,c*c*(3.-2.*c),.2);
+    c=mix(vec3(l),c,1.024);
+    c*=mix(vec3(.926,.985,1.048),vec3(1.037,1.012,.972),smoothstep(.04,.77,l));
+    c=mix(c,c*c*(3.-2.*c),.15);
     c*=1.-.24*smoothstep(.10,.51,r);
     return c;
   }`;

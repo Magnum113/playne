@@ -174,10 +174,13 @@ export function architecture(venue, pores) {
       sh.uniforms.gpTime = U.time;
       sh.uniforms.gpPores = { value: pores };
       sh.vertexShader =
-        'varying vec3 gpLocal;\n' +
-        sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngpLocal=position;');
+        'varying vec3 gpLocal; varying float blockKey;\n' +
+        sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          gpLocal=position;
+          blockKey=fract(dot(instanceMatrix[3].xz,vec2(.12479,.07681)));
+        `);
       sh.fragmentShader =
-        'varying vec3 gpLocal; uniform float gpTime; uniform sampler2D gpPores;\n' +
+        'varying vec3 gpLocal; varying float blockKey; uniform float gpTime; uniform sampler2D gpPores;\n' +
         sh.fragmentShader.replace('#include <opaque_fragment>', fragment + '\n#include <opaque_fragment>');
     };
     cache.set(kind, mat);
@@ -295,14 +298,31 @@ export function architecture(venue, pores) {
       return dress(
         'windows',
         `
-      vec2 uv=vec2((gpLocal.x+gpLocal.z)*.515,gpLocal.y*.53);
-      vec2 tile=fract(uv);
-      float k=fract(sin(dot(floor(uv),vec2(79.23,31.23)))*9317.12);
-      float frame=min(min(tile.x,1.-tile.x),min(tile.y,1.-tile.y));
-      float windowShade=smoothstep(.082,.14,frame)*step(.58,k);
-      vec3 light=mix(vec3(.32,.54,.88),vec3(1.36,.71,.24),step(.71,k));
-      outgoingLight = outgoingLight*.31+light*windowShade*.59;
-      if(max(vColor.r,vColor.g)>.61)outgoingLight+=vColor.rgb*2.95;
+      // Glass bays around a deep reveal. Filter the sill, mullions and
+      // light level into their average as they shrink below a pixel.
+      vec2 uv=vec2((gpLocal.x+gpLocal.z)*(.39+.105*blockKey),gpLocal.y*.321);
+      vec2 room=floor(uv);
+      vec2 sub=fract(uv);
+      vec2 aa=clamp(.53*fwidth(uv),vec2(.008),vec2(.49));
+      float coverage=1.-smoothstep(.19,1.,max(aa.x,aa.y)*2.);
+      vec3 seed=fract(vec3(room.x,room.y,room.y+blockKey*113.)*vec3(.1031,.103,.0973));
+      seed+=dot(seed,seed.yzx+33.33);
+      vec3 fade=fract((seed.xxy+seed.yzz)*seed.zyx);
+      vec2 edge=min(sub,1.-sub);
+      vec2 frame=smoothstep(vec2(.065,.19)-aa,vec2(.065,.19)+aa,edge);
+      float mid=smoothstep(.018-aa.x,.018+aa.x,abs(sub.x-.5));
+      float pane=frame.x*frame.y*(.53+.47*mid);
+      float blind=smoothstep(.46+.43*fade.z-aa.y,.46+.43*fade.z+aa.y,sub.y);
+      float lamp=smoothstep(.55,.65,fade.x)*(.13+.83*fade.z*fade.z);
+      float warm=smoothstep(.23,.41,fade.y);
+      vec3 led=mix(vec3(.32,.54,.96),vec3(1.48,.93,.45),warm);
+      vec3 interior=led*(lamp*pane)*(.48+.74*sub.y)*(1.-.6*blind);
+      vec3 horizon=vec3(.012,.022,.061)*(.47+sub.y*.31);
+      vec3 wall=outgoingLight*.38+horizon*(.61+pane);
+      wall*=.64+.36*smoothstep(-1.,6.,gpLocal.y);
+      vec3 tail=vec3(.081,.061,.045);
+      outgoingLight=wall+mix(tail,interior,coverage);
+      if(max(vColor.r,vColor.g)>.61)outgoingLight=vColor.rgb*(1.65+.65*blockKey)+wall*.44;
     `,
       );
     if (['Wheel', 'Expo', 'Skywalk', 'Garages', 'Garage', 'Stand'].includes(name))

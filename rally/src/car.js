@@ -1,6 +1,8 @@
+import { selectDetail } from './rivals.js';
 // The cars: our own model, dirt and snow on it, lamps, and the snow the wheels throw. Every flake is a formula of the road already driven, so any second can be drawn on its own.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { occlusion, shadeMaterial } from './occlusion.js';
 import { vehicleShadows } from './shadows.js';
 import { axles, steering } from './tyres.js';
 import { bodywork } from './crumple.js';
@@ -37,15 +39,18 @@ const P = {
 };
 import { drivers } from './plan.js';
 export async function loadCar() {
-  const g = await new GLTFLoader().loadAsync(A('car.glb')),
+  const [g, shade] = await Promise.all([new GLTFLoader().loadAsync(A('car.glb')), occlusion('car.glb')]),
     parts = {};
   g.scene.updateMatrixWorld(true);
   g.scene.traverse((o) => {
-    if (o.isMesh) parts[o.name.replace(/\.\d+$/, '')] = o.geometry;
+    if (!o.isMesh) return;
+    const name = o.name.replace(/\.\d+$/, '');
+    shade(name, o.geometry);
+    parts[name] = o.geometry;
   });
   return parts;
 }
-export function makeCar(parts, paint, id, material) {
+export function makeCar(parts, paint, id, material, distant) {
   const root = new THREE.Group(),
     wheels = [],
     mats = [],
@@ -82,13 +87,24 @@ export function makeCar(parts, paint, id, material) {
       frag: `${k === 'glass' ? CAKE(0.4) : k === 'paint' ? CAKE(0.42) + 'float fk = h21(floor(uu * 900.0)); col *= 0.93 + 0.16 * fk;' : k === 'dark' || k === 'stud' ? 'float cake = 0.0, dust = 0.0;' : k === 'rubber' ? 'vec3 nl = vNL; float cake = 0.0, dust = 0.0; float ff = fb(vL.xz * 34.0 + vL.y * 21.0); float rr = length(vL.xz); cake = smoothstep(0.42, 0.62, ff + 0.18 * (1.0 - smoothstep(0.300, 0.327, rr))) * 0.9; col = mix(col, vec3(0.80, 0.84, 0.90), cake);' : /^(white|n\d+)$/.test(k) ? CAKE(0.22) : CAKE(0.42)} rough = mix(0.5, mix(rT, 0.85, max(cake, dust * 0.6)), 1.0); ${lit}`,
     });
     if (body) shell.paint(m, k);
+    if (!k.startsWith('n')) shadeMaterial(m);
     mats.push(m);
     return (M[tag] = m);
   };
+  // Keep the material, bodywork, steering and wheel pivots on the same
+  // objects. Only swap the shared Blender buffers beyond overtaking range.
+  const shapes = [],
+    studs = [];
+  function piece(key, material) {
+    const mesh = new THREE.Mesh(parts[key], material);
+    if (distant?.has(key)) shapes.push([mesh, parts[key], distant.get(key)]);
+    if (key === 'wheel_stud') studs.push(mesh);
+    return mesh;
+  }
   for (const k in parts) {
     const [w, m] = k.split('_');
     if (w !== 'car') continue;
-    const o = new THREE.Mesh(parts[k], mat(m, true));
+    const o = piece(k, mat(m, true));
     if (/^n\d+$/.test(m) && m !== 'n' + drivers[id].number) continue;
     o.castShadow = m !== 'glass';
     if (shell) o.customDepthMaterial = shell.depth;
@@ -102,7 +118,7 @@ export function makeCar(parts, paint, id, material) {
       for (const k in parts) {
         const [a, m] = k.split('_');
         if (a !== 'wheel') continue;
-        const o = new THREE.Mesh(parts[k], mat(m));
+        const o = piece(k, mat(m));
         o.castShadow = o.receiveShadow = true;
         i.add(o);
       }
@@ -116,7 +132,16 @@ export function makeCar(parts, paint, id, material) {
       wheels.push(w);
     }
   vehicleShadows(root, 0, shell, wheels);
-  return { root, wheels, mats, id, shell, update: shell?.update };
+  return {
+    root,
+    wheels,
+    mats,
+    id,
+    shell,
+    finishes: [M['body-paint'], M['body-glass']],
+    update: shell?.update,
+    detail: selectDetail(root, shapes, studs),
+  };
 }
 // puts a car where the race says it is
 export function place(c, p) {
@@ -225,7 +250,7 @@ export function spray(scene, moisture, capacity = 4) {
         [2, 120, 0.62],
       ];
   const clouds = Array.from({ length: capacity }, () => []);
-  const singleSeater = [1.7,1.7,.804,.765];
+  const singleSeater = [1.7, 1.7, 0.804, 0.765];
   const spare = [];
   let previousRace,
     previousTime = -1;

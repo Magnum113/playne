@@ -59,6 +59,27 @@ const metal = `
     outgoingLight=mix(outgoingLight,vec3(.31,.345,.36),chip);
   }
 `;
+// The factory lens and heater filaments move with the panel. Keep them
+// in the undeformed coordinates, and integrate the pattern at a distance.
+const stopLens = `
+  vec2 panel=vec2(abs(shellPos.x)+.31*shellPos.z,shellPos.y-.035*abs(shellPos.x));
+  vec2 led=panel*vec2(37.,22.);
+  vec2 footprint=fwidth(led);
+  vec2 cutOff=1.-smoothstep(vec2(.19),vec2(.55),footprint);
+  vec2 cell=abs(fract(led)-.5);
+  vec2 lens=mix(vec2(.80,.57),1.-smoothstep(vec2(.29,.12),vec2(.51,.43),cell),cutOff);
+  float core=lens.x*lens.y;
+  totalEmissiveRadiance*=.069+1.39*core;
+  totalEmissiveRadiance.gb+=vec2(.014,.007)*core*core*totalEmissiveRadiance.r;
+  diffuseColor.rgb*=.38+.52*core;
+`;
+const heater = `
+  float strip=(shellPos.y-.19*shellPos.z)*19.;
+  float line=(1.-smoothstep(.012,.153,abs(fract(strip)-.5)))*
+    (1.-smoothstep(.18,.57,fwidth(strip)));
+  float backGlass=smoothstep(.35,.8,shellPos.z)*(1.-smoothstep(.62,.85,abs(shellPos.x)));
+  outgoingLight=mix(outgoingLight,vec3(.21,.125,.076),.32*line*backGlass*(1.-panelHit));
+`;
 const crack = `
   float stress=clamp(2.4*panelHit,0.,1.);
   vec2 uv=vec2(shellPos.x+abs(shellPos.z)*.81,shellPos.y)*vec2(2.2,2.6);
@@ -141,14 +162,21 @@ export function bodywork(id, root) {
     m.onBeforeCompile = function (sh, renderer) {
       previous.call(this, sh, renderer);
       patchShape(sh);
+      if (name === 'tail')
+        sh.fragmentShader = sh.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n' + stopLens,
+        );
       const shade =
-        (isGlass ? crack : metal) + (lamp ? 'outgoingLight*=1.-.994*smoothstep(.22,.47,panelHit);' : '');
+        (name === 'glass' ? heater : '') +
+        (isGlass ? crack : metal) +
+        (lamp ? 'outgoingLight*=1.-.994*smoothstep(.22,.47,panelHit);' : '');
       sh.fragmentShader = sh.fragmentShader.replace(
         '#include <opaque_fragment>',
         shade + '\n#include <opaque_fragment>',
       );
     };
-    m.customProgramCacheKey = () => cache + '-dent-' + (isGlass ? 'glass' : lamp ? 'lamp' : 'paint');
+    m.customProgramCacheKey = () => cache + '-dent-' + (isGlass || lamp ? name : 'paint');
   }
   function update(p) {
     shape.update(p);
@@ -189,14 +217,11 @@ export function bodywork(id, root) {
     if (!parts) return [];
     mounts ??= [support(root, front, -1), support(root, back, 1)];
     mountSample ??= mounts[0].clone();
-    return detachable
-      ? [mountSample, detached('nose').frame, detached('tail').frame]
-      : [mountSample];
+    return detachable ? [mountSample, detached('nose').frame, detached('tail').frame] : [mountSample];
   }
   function dispose() {
     depth.dispose();
-    for (const { frame } of spares.values())
-      for (const child of frame.children) child.material.dispose();
+    for (const { frame } of spares.values()) for (const child of frame.children) child.material.dispose();
     spares.clear();
   }
   return { paint, update, prepare, detached, depth, dispose };

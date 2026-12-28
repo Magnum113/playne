@@ -3,11 +3,13 @@ import { teams } from './teams.js';
 
 // One atlas for banners, seats, pit boards and distance markers. Leave a
 // gutter on every side, otherwise the distant mip levels pick up neighbours.
-export function signage(track, random) {
+export function signage(track, random, mobile = false) {
   const size = 2048;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+  canvas.width = canvas.height = mobile ? 1536 : size;
   const g = canvas.getContext('2d');
+  // Draw at the physical atlas size while preserving every sign's UVs.
+  g.scale(canvas.width / size, canvas.height / size);
   const uv = (x, y, w, h) => [(x + 3) / size, 1 - (y + h - 3) / size, (x + w - 3) / size, 1 - (y + 3) / size];
   const white = '#f9faf9',
     black = '#131826',

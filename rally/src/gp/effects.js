@@ -78,9 +78,9 @@ export function reflections(R, scene, cam, track, world) {
   return {
     target: mirror.target,
     mirror,
-    prepare(s, d, water, menu) {
-      if (city) world.visibleWater.value = 1;
-      else world.roadMaterial.roughness = 0.88 - 0.4 * water;
+    prepare(s, d, water, menu, frustum) {
+      if (city && !world.focusWater(cam.position, frustum)) return;
+      if (!city) world.roadMaterial.roughness = 0.88 - 0.4 * water;
       const area = s >= 0 ? mod(s, track.length) : s;
       const visible = city || water > 0.015 || drying(area) || drying(area + 60) || menu;
       available.value = visible ? 1 : 0;
@@ -92,43 +92,6 @@ export function reflections(R, scene, cam, track, world) {
       return mirror.render;
     },
   };
-}
-
-let shadowMaterial;
-export function contactShadow(root) {
-  if (!shadowMaterial) {
-    const n = 128,
-      data = new Uint8Array(n * 2 * n * 4);
-    for (let i = 0; i < n * 2; i++)
-      for (let j = 0; j < n; j++) {
-        const x = Math.abs((j / n - 0.5) * 3.2),
-          z = (0.5 - i / (2 * n)) * 6.4;
-        const body = Math.exp(
-          -((Math.max(0, x - 0.49) / 0.37) ** 2 + (Math.max(0, Math.abs(z) - 1.51) / 0.51) ** 2),
-        );
-        const wheel = Math.exp(
-          -(((x - (z < 0 ? 0.804 : 0.77)) / 0.265) ** 2 + ((Math.abs(z) - 1.7) / 0.36) ** 2),
-        );
-        const k = (i * n + j) * 4;
-        data[k + 3] = 255 * clamp(0.64 * body + 0.69 * wheel);
-      }
-    const map = new THREE.DataTexture(data, n, n * 2);
-    map.magFilter = map.minFilter = THREE.LinearFilter;
-    map.needsUpdate = true;
-    shadowMaterial = new THREE.MeshBasicMaterial({
-      map,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -2,
-    });
-  }
-  const shade = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 6.4), shadowMaterial);
-  shade.rotation.x = -Math.PI / 2;
-  shade.position.y = 0.024;
-  root.add(shade);
-  return shade;
 }
 
 // Record a short, fixed-size window for physical wheel contacts. Particles

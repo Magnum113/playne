@@ -4,6 +4,7 @@ import { library } from '../models.js';
 import { WHEEL_OFF, WHEEL_ON } from './pit.js';
 import { teams } from './teams.js';
 import { livery, rubber } from './coats.js';
+import { shadeMaterial, unshaded } from '../occlusion.js';
 import { paintSurface, tyreSurface, tireNormals, lampSurface, clearcoatProperties } from './finish.js';
 
 let pending, parts;
@@ -24,6 +25,7 @@ export async function loadCars() {
       parts = new Map(nodes.map((n) => [n.name, n.meshes[0].geometry]));
       const beam = new THREE.BoxGeometry(0.104, 0.147, 0.009);
       beam.translate(0, 0.313, 2.179);
+      unshaded(beam);
       parts.set('Lamp', beam);
     })
     .catch((error) => {
@@ -262,6 +264,7 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
   const damage = new THREE.Vector2();
   const surface = new THREE.Vector4();
   const paint = low ? rivalMaterial(map, rig, tread, stop) : paintSurface(map, damage, surface);
+  shadeMaterial(paint);
   const rubberPaint = low ? null : tyreSurface(tread.value, surface);
   const lamp = low ? null : lampSurface();
   const depth = low ? rivalShadow(rig) : null;
@@ -366,6 +369,7 @@ export function createCar(teamIndex, { number, tyre = 'M', low = false } = {}) {
   update();
   return {
     root,
+    finishes: [paint],
     update,
     dispose() {
       root.removeFromParent();

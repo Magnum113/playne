@@ -207,76 +207,9 @@ export function branchMaterial(map, normalMap) {
   return mat;
 }
 
-// Mid- and long-distance trees are three crossed planes, sharing a
-// silhouette generated from the same branch cutouts as the near mesh.
-export function canopyMaterial(map, conifer) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 568;
-  const g = canvas.getContext('2d');
-  g.fillStyle = '#594637';
-  g.beginPath();
-  g.moveTo(179, 568);
-  g.lineTo(192, conifer ? 36 : 116);
-  g.lineTo(205, 568);
-  g.fill();
-  const layer = document.createElement('canvas');
-  layer.width = canvas.width;
-  layer.height = canvas.height;
-  const c = layer.getContext('2d');
-  const source = map.image,
-    w = source.width / 4;
-  for (let i = 0; i < 8; i++) {
-    c.clearRect(0, 0, 384, 568);
-    c.globalCompositeOperation = 'source-over';
-    for (let j = 0; j < 20; j++) {
-      const t = (i + hash(i, j)) / 8;
-      const a = hash(i + 1, j + 15) * Math.PI * 2;
-      const side = j % 2 === 0 ? -1 : 1;
-      const r = conifer ? (1 - 0.84 * t) * 126 : Math.sin((0.08 + 0.84 * t) * Math.PI) * 111;
-      const x = 192 + 0.55 * r * Math.sin(a);
-      const z = conifer ? 452 - t * 391 : 381 - t * 258;
-      const width = conifer ? 58 : 85;
-      c.save();
-      c.translate(x, z);
-      c.rotate(side * (1.98 - t * 1.03 + hash(j + 7, i + 3) * 0.51));
-      c.drawImage(
-        source,
-        (j % 4) * w,
-        0,
-        w,
-        source.height,
-        -width * 0.5,
-        conifer ? -r : -96,
-        width,
-        conifer ? r : 96,
-      );
-      c.restore();
-    }
-    c.globalCompositeOperation = 'source-in';
-    c.fillStyle = (
-      conifer
-        ? ['#1b3729', '#22472e', '#294e33', '#305334', '#3b613a', '#486d3a', '#537240', '#5c8047']
-        : ['#345222', '#435f2b', '#547831', '#5e8237', '#6a8c41', '#739342', '#7ea345', '#8baa4d']
-    )[i];
-    c.fillRect(0, 0, 384, 568);
-    g.drawImage(layer, 0, 0);
-  }
-  // Uneven tones keep neighbouring trees distinct even when a whole
-  // canopy is represented by less than fifty pixels.
-  const pixels = g.getImageData(0, 0, 384, 568);
-  const bytes = pixels.data;
-  for (let y = 0; y < 568; y++)
-    for (let x = 0; x < 384; x++) {
-      const i = (y * 384 + x) * 4;
-      if (!bytes[i + 3]) continue;
-      const k = 0.59 + 0.61 * fbm(x * 0.042, y * 0.042);
-      bytes[i] *= k;
-      bytes[i + 1] *= k;
-      bytes[i + 2] *= k;
-    }
-  g.putImageData(pixels, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
+// The far silhouettes come from the corresponding Blender tree and
+// foliage shader. No procedural canvas redraw or pixel readback on load.
+export function canopyMaterial(tex) {
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -290,7 +223,7 @@ export function canopyMaterial(map, conifer) {
         `
       #if NUM_DIR_LIGHTS > 0
         float through = max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
-        outgoingLight += directionalLights[0].color*vec3(.019,.023,.004)*pow(through,3.)*(1.-vMapUv.y);
+        outgoingLight += directionalLights[0].color*vec3(.029,.033,.007)*pow(through,3.)*(1.-vMapUv.y);
       #endif
       #include <opaque_fragment>
     `,

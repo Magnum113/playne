@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { lightFormat } from './hdr.js';
 import { U } from './world.js';
 
 // Обе трассы используют один и тот же способ зеркального отражения.
 // Косая ближняя плоскость отсекает всё подо льдом или под водой.
 export function planarReflection(renderer, scene, camera, surface) {
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const target = new THREE.WebGLRenderTarget(1, 1, { ...lightFormat(renderer), generateMipmaps: false });
   U.tRefl.value = target.texture;
   const reflected = new THREE.PerspectiveCamera();
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
