@@ -62,7 +62,8 @@ export function raceSurface(track, asphalt, maps, venue) {
       float d = vMapUv.x;
       float q = abs(d) - ${(track.width * 0.5).toFixed(2)};
       float aax = clamp(fwidth(d)*.45,.002,.22);
-      float aay = clamp(fwidth(s)*.45,.003,.43);
+      float footprint = fwidth(s);
+      float aay = clamp(footprint*.45,.003,.43);
       vec3 white = vec3(.90,.92,.89);
       vec3 green = vec3(.09,.89,.54);
       vec2 roadUv = vec2(d,s);
@@ -88,8 +89,9 @@ export function raceSurface(track, asphalt, maps, venue) {
       float roadSide = ${(track.width * 0.5).toFixed(2)};
       float gate = smoothstep(${-track.pitIn - 40}.,${-track.pitIn}.,s)*(1.-smoothstep(${track.pitOut}.,${track.pitOut + 40}.,s));
       float pit = step(.0, l)*gate;
-      // Painted exit aprons transition to gravel where the runoff widens.
-      float flip = smoothstep(-.02-aay,.02+aay,sin(s*1.67));
+      // Average repeating paint when its period falls below one screen pixel.
+      float bands = 1.-smoothstep(.85,3.8,footprint);
+      float flip = mix(.5,smoothstep(-.02-aay,.02+aay,sin(s*1.67)),bands);
       vec3 border = mix(stripe1,stripe2,flip);
       vec3 dirt = mix(vec3(.12,.214,.047),vec3(.475,.358,.216),groove);
       dirt *= .57 + .63*grainTile.a + .23*grainTile.b;
@@ -105,7 +107,7 @@ export function raceSurface(track, asphalt, maps, venue) {
           : ''
       }
       shoulder = mix(shoulder,border,1.-smoothstep(1.14-aax,1.16+aax,q));
-      shoulder *= .96 + .04*cos(s*10.);
+      shoulder *= .96 + .04*cos(s*10.)*(1.-smoothstep(.13,.62,footprint));
       color = mix(color,shoulder*grit, (1.-pit)*smoothstep(-aax,aax,q));
       color = mix(color,white*grit,paint(q+.12,.102,aax)*(1.-pit*.67));
       if (s > -89. && s < 3. && q < -.18) {
@@ -116,7 +118,7 @@ export function raceSurface(track, asphalt, maps, venue) {
           paint(dx-1.42,.073,aax)*paint(ds,2.56,aay));
         color = mix(color,white*grit,startMarks*step(0.,gridIndex)*step(gridIndex,10.));
         color = mix(color,vec3(.98,.77,.13),paint(ds+1.6,.057,aay)*paint(dx,.73,aax));
-        float check = step(1.,mod(floor(d*2.)+floor(s*2.),2.));
+        float check = mix(step(1.,mod(floor(d*2.)+floor(s*2.),2.)),.5,smoothstep(.22,.96,footprint));
         color = mix(color,mix(vec3(.021),white,check),paint(s,1.,aay));
         color = mix(color,white,paint(abs(s)-1.04,.07,aay));
       }
@@ -124,7 +126,7 @@ export function raceSurface(track, asphalt, maps, venue) {
         float dx = l-roadSide-7.;
         float ds = s+36.;
         float box = abs(mod(ds+10.,20.)-10.);
-        float divider = smoothstep(-.19,.18,sin(s*1.76))*paint(dx+5.,.105,aax);
+        float divider = mix(.5,smoothstep(-.19,.18,sin(s*1.76)),bands)*paint(dx+5.,.105,aax);
         color = mix(color,white,divider*gate);
         color = mix(color,white,paint(dx+1.5,.096,aax)*paint(ds-21.,138.,aay));
         color = mix(color,white,paint(dx-3.5,.126,aax)*paint(ds-21.,138.,aay));

@@ -76,6 +76,9 @@ export const eveningFog = `
 export const eveningGrade = `
   uniform sampler2D t,b0,b1,b2,b3,b4;
   uniform float seed,ex;
+  #ifdef CIRCUIT
+  uniform vec2 px;
+  #endif
   vec3 curve(vec3 x){
     x=max(vec3(0.),x)*.74;
     return (x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);
@@ -88,7 +91,19 @@ export const eveningGrade = `
     vec2 p=uv_-.5;
     float r=dot(p,p);
     vec2 shift=.004*p*r;
+    #ifdef CIRCUIT
+    // The existing colour-fringe taps cover subpixel edges in the distance.
+    // Log distance in alpha keeps the nearby player car sharp.
+    vec4 center=texture2D(t,uv_);
+    float farMix=smoothstep(1.70,4.25,abs(center.a));
+    vec2 delta=mix(shift,px*(center.a<0. ? .41 : .32),farMix);
+    vec3 plus=texture2D(t,uv_+delta).rgb;
+    vec3 minus=texture2D(t,uv_-delta).rgb;
+    vec3 balanced=min(.5*(plus+minus),1.8*center.rgb+.9);
+    vec3 rgb=mix(vec3(plus.r,center.g,minus.b), .69*balanced+.31*center.rgb, farMix);
+    #else
     vec3 rgb=vec3(texture2D(t,uv_+shift).r,texture2D(t,uv_).g,texture2D(t,uv_-shift).b);
+    #endif
     vec3 c=curve(ex*rgb);
     vec3 glare=texture2D(b0,uv_).rgb*.33+texture2D(b1,uv_).rgb*.27+texture2D(b2,uv_).rgb*.20
        +texture2D(b3,uv_).rgb*.13+texture2D(b4,uv_).rgb*.07;
@@ -98,7 +113,12 @@ export const eveningGrade = `
     c*=mix(vec3(.90,.976,1.086),vec3(1.041,1.003,.94),smoothstep(.02,.71,l));
     c=mix(c,c*c*(3.-2.*c),.2);
     c*=1.-.24*smoothstep(.10,.51,r);
+    #ifdef CIRCUIT
+    // Static dithering of one display level avoids flicker in dark skies.
+    gl_FragColor=vec4(displayRGB(c)+(ign(gl_FragCoord.xy)-.5)/255.,1.);
+    #else
     float grain=ign(gl_FragCoord.xy+fract(seed*.732)*155.)-.5;
     c+=grain*.038*sqrt(max(.001,l))*(1.-l*.78);
     gl_FragColor=vec4(displayRGB(c),1.);
+    #endif
   }`;

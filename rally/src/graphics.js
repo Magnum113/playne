@@ -67,7 +67,7 @@ export function graphics(stage, city = false) {
     FX.resize(w, h);
     mirrorTarget?.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
   }
-  function shot(sun, mirror) {
+  function shot(sun, mirror, frameTime = 0) {
     FX.cam.VP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     FX.cam.iVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
     FX.AO.u.iVP.value.copy(cam.projectionMatrixInverse);
@@ -83,7 +83,7 @@ export function graphics(stage, city = false) {
       FX.VO.u.sh.value = sun.shadow.map.depthTexture;
       FX.VO.u.SM.value.copy(sun.shadow.matrix);
     }
-    FX.draw();
+    FX.draw(frameTime);
   }
 
   return { R, FX, scene, cam, resize, shot, effects, prepareEffects };

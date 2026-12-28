@@ -303,7 +303,7 @@ export async function cityView(stage, progress, circuit) {
     sun.shadow.updateMatrices(sun);
     if (venue) venue.update(me.s);
     else world.near(cam.position, frustum, reflect ? mirror.frustum : null, sun.shadow.getFrustum());
-    shot(sun, reflect);
+    shot(sun, reflect, race && !film ? dt : 0);
   }
   return {
     warm: () => prepareEffects(cars.flatMap((car) => car.shell?.prepare() ?? [])),

@@ -480,8 +480,9 @@ export async function makeView(stage, initial, progress) {
     fill.position.y += 2;
     const point = sample(track, s + (menu ? 0 : 27));
     target.set(point.x, point.y + 2, point.z);
-    const u = 150 / texels,
-      v = 56 / texels,
+    // Snap to actual texels on both axes of the rectangular shadow map.
+    const u = 150 / sun.shadow.mapSize.x,
+      v = 56 / sun.shadow.mapSize.y,
       a = target.dot(sx),
       b = target.dot(sy);
     target.addScaledVector(sx, Math.round(a / u) * u - a).addScaledVector(sy, Math.round(b / v) * v - b);
@@ -508,7 +509,7 @@ export async function makeView(stage, initial, progress) {
       sun.shadow.updateMatrices(sun);
       world.near(cam.position, frustum, reflect ? reflection.mirror.frustum : null, sun.shadow.getFrustum());
     } else world.update(s);
-    shot(sun, reflect);
+    shot(sun, reflect, menu || film || skipMotion ? 0 : dt);
     tags(menu || film ? null : r, models, ghost);
     if (!menu && dt && !film && r.tick) budget.sample(dt, innerWidth * innerHeight * devicePixelRatio ** 2);
     shake *= Math.exp(-dt * 9.6);

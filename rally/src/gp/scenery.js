@@ -252,6 +252,7 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
   const art = signage(track, random);
   const maps = reliefMaps();
   const terrain = landscape(track, venue, root, maps);
+  asphalt.anisotropy = 8;
   const roadMaterial = raceSurface(track, asphalt, maps, venue);
   const building = architecture(venue, maps.grain);
   const pavement = paving(track, venue, outside, root, roadMaterial, mobile);
@@ -263,10 +264,17 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
   const mesh = new THREE.MeshBasicMaterial({
     map: catchFence(),
     side: twoSided,
-    alphaTest: 0.39,
     transparent: true,
     depthWrite: false,
   });
+  // Mesh wires smaller than a pixel already carry coverage in the mipmap.
+  // Fade them into the background instead of switching on/off at one cutoff.
+  mesh.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      'diffuseColor.a *= smoothstep(.26, .58, diffuseColor.a);',
+    );
+  };
   mesh.forceSinglePass = true;
   const body = new THREE.MeshLambertMaterial({ vertexColors: true });
   // The actual five light clusters are part of the overhead Blender model.

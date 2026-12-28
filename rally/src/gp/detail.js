@@ -75,7 +75,8 @@ function tile(rubber) {
   // Keep the unpremultiplied samples across WebKit and Chrome.
   const texture = new THREE.DataTexture(bitmap.data, n, n, THREE.RGBAFormat);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 16;
+  // Preserve the long tyre marks. Finer aggregate should average out sooner.
+  texture.anisotropy = rubber ? 8 : 4;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.generateMipmaps = true;
@@ -168,6 +169,9 @@ export function branchMaterial(map, normalMap) {
     side: THREE.DoubleSide,
     alphaTest: 0.39,
   });
+  // Prefilter subpixel needles in the existing atlas instead of letting
+  // the alpha test pick a different set of leaves at each camera position.
+  map.anisotropy = normalMap.anisotropy = 4;
   mat.normalScale.set(0.66, 0.66);
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
@@ -179,7 +183,7 @@ export function branchMaterial(map, normalMap) {
         .replace(
           '#include <map_fragment>',
           `
-        #include <map_fragment>
+        diffuseColor *= texture2D(map, vMapUv, .62);
         float daylight = dot(diffuseColor.rgb,vec3(.21,.72,.07));
         float crown = smoothstep(.5,11.,gpBough);
         float tip = smoothstep(.2,.94,1.-vMapUv.y);
@@ -266,7 +270,7 @@ export function canopyMaterial(map, conifer) {
     for (let x = 0; x < 384; x++) {
       const i = (y * 384 + x) * 4;
       if (!bytes[i + 3]) continue;
-      const k = 0.47 + 0.61 * fbm(x * 0.042, y * 0.042) + 0.24 * hash(x, y);
+      const k = 0.59 + 0.61 * fbm(x * 0.042, y * 0.042);
       bytes[i] *= k;
       bytes[i + 1] *= k;
       bytes[i + 2] *= k;
@@ -278,16 +282,19 @@ export function canopyMaterial(map, conifer) {
   tex.anisotropy = 4;
   const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, alphaTest: 0.31 });
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', valleyFog).replace(
-      '#include <opaque_fragment>',
-      `
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, .68);')
+      .replace('#include <fog_fragment>', valleyFog)
+      .replace(
+        '#include <opaque_fragment>',
+        `
       #if NUM_DIR_LIGHTS > 0
         float through = max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
         outgoingLight += directionalLights[0].color*vec3(.019,.023,.004)*pow(through,3.)*(1.-vMapUv.y);
       #endif
       #include <opaque_fragment>
     `,
-    );
+      );
   };
   return mat;
 }

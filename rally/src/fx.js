@@ -190,22 +190,81 @@ export function chain(renderer, W, H, scene, camera, city) {
       sunD: U.sunD,
       sunPower: U.sunC,
       bounds: { value: Array.from({ length: count }, () => new THREE.Vector2(1, 2.12)) },
+      history: { value: mb.texture },
+      feedback: { value: 0 },
       t: { value: sc.texture },
       a: { value: gtao?.pdRenderTarget.texture ?? ao.texture },
       v: { value: vo.texture },
     },
-    `${POS} uniform sampler2D t, a, v;  uniform vec3 me,sunD,sunPower; uniform vec2 bounds[${count}]; uniform mat4 cars[${count}]; void main() { vec3 c = texture2D(t, uv_).rgb; float z = texture2D(tD, uv_).x; vec3 wp = wpos(uv_); float far = z > 0.999995 ? 6000.0 + 9000.0 * max(normalize(wp - eye).y, 0.0) : length((wp - me).xz) + 0.6 * max(wp.y - me.y - 3.0, 0.0); if (z < 0.999995 && ${circuit ? "false" : "true"}) { float pk = max(0.0, min(c.r, c.b * 1.05) - c.g); c.r -= 0.85 * pk; c.b -= 0.30 * pk; c.g += 0.10 * pk; float lu = dot(c, vec3(0.25, 0.65, 0.10)), vi = smoothstep(0.05, 0.42, (c.b - c.r) / max(c.b, 1e-4)); c = mix(c, lu * vec3(0.80, 0.985, 1.20), 0.50 * vi); } float oc = clamp(1.0 - texture2D(a, uv_).r, 0.0, 1.0);
-    #ifdef PORT
-      float distanceToEye=length(wp-eye);
-      oc*=1.-smoothstep(54.,80.,distanceToEye);
-      if(z>.999995) oc=0.;
-      else{
-        float look=max(0.,dot(normalize(wp-eye),sunD));
-        float haze=pow(look,7.)*smoothstep(9.,255.,distanceToEye);
-        c=mix(c,vec3(2.1,1.08,.54),.68*haze*${circuit ? 'smoothstep(.65,9.25,sunPower.r)' : '1.'});
-      }
+    `${POS}
+    uniform sampler2D t, a, v;
+    uniform vec3 me, sunD, sunPower;
+    uniform vec2 bounds[${count}];
+    uniform mat4 cars[${count}];
+    #ifdef CIRCUIT
+      uniform sampler2D history;
+      uniform float feedback;
     #endif
-    oc = oc * oc / (oc + 0.18) * 1.18; float o = 1.0 - oc; c *= mix(vec3(o), vec3(1.0), 0.0) * mix(vec3(1.0), mix(vec3(0.90, 0.95, 1.06), vec3(1.0), o), 1.0); vec4 f = texture2D(v, uv_); c = c * f.a + f.rgb; float isCar = 0.0; if (far < 120.0) for (int i = 0; i < ${count}; i++) { vec3 l = (cars[i] * vec4(wp, 1.0)).xyz; if (abs(l.x) < bounds[i].x && l.y > 0.05 && l.y < 1.95 && abs(l.z) < bounds[i].y) isCar = float(i + 1); } if (texture2D(t, uv_).a < .001) isCar = ${count+1}.0; gl_FragColor = vec4(min(c, vec3(60.0)), log2(far + 1.0) + 100.0 * isCar); }`,
+    void main() {
+      vec4 pixel = texture2D(t, uv_);
+      vec3 c = pixel.rgb;
+      float z = texture2D(tD, uv_).x;
+      vec4 projected = iVP * vec4(vec3(uv_, z) * 2. - 1., 1.);
+      vec3 wp = projected.xyz / projected.w;
+      float far = z > .999995
+        ? 6000. + 9000. * max(normalize(wp - eye).y, 0.)
+        : length((wp - me).xz) + .6 * max(wp.y - me.y - 3., 0.);
+      #ifndef CIRCUIT
+        if (z < .999995) {
+          float pk = max(0., min(c.r, c.b * 1.05) - c.g);
+          c.r -= .85 * pk;
+          c.b -= .30 * pk;
+          c.g += .10 * pk;
+          float lu = dot(c, vec3(.25, .65, .10));
+          float vi = smoothstep(.05, .42, (c.b - c.r) / max(c.b, 1e-4));
+          c = mix(c, lu * vec3(.80, .985, 1.20), .50 * vi);
+        }
+      #endif
+      float oc = clamp(1. - texture2D(a, uv_).r, 0., 1.);
+      #ifdef PORT
+        float distanceToEye = length(wp - eye);
+        oc *= 1. - smoothstep(54., 80., distanceToEye);
+        if (z > .999995) oc = 0.;
+        else {
+          float look = max(0., dot(normalize(wp - eye), sunD));
+          float haze = pow(look, 7.) * smoothstep(9., 255., distanceToEye);
+          c = mix(c, vec3(2.1, 1.08, .54), .68 * haze * ${circuit ? 'smoothstep(.65, 9.25, sunPower.r)' : '1.'});
+        }
+      #endif
+      float o = 1. - oc * oc / (oc + .18) * 1.18;
+      c *= o * mix(vec3(.90, .95, 1.06), vec3(1.), o);
+      vec4 f = texture2D(v, uv_);
+      c = c * f.a + f.rgb;
+      float isCar = 0.;
+      if (far < 120.) for (int i = 0; i < ${count}; i++) {
+        vec3 l = (cars[i] * vec4(wp, 1.)).xyz;
+        if (abs(l.x) < bounds[i].x && l.y > .05 && l.y < 1.95 && abs(l.z) < bounds[i].y)
+          isCar = float(i + 1);
+      }
+      if (pixel.a < .001) isCar = ${count + 1}.0;
+      float logD = log2(far + 1.);
+      #ifdef CIRCUIT
+        // Сопоставляем только дальние неподвижные поверхности. Отрицательная
+        // глубина в истории отмечает машину, в том числе уехавшую из кадра.
+        if (isCar < .5 && far > 12. && far < 510. && feedback > 0.) {
+          vec4 old = pVP * vec4(wp, 1.);
+          vec2 uv = old.xy / max(.001, old.w) * .5 + .5;
+          vec2 motion = uv - uv_;
+          vec4 prev = textureLod(history, uv, 0.);
+          float onScreen = step(max(abs(uv.x - .5), abs(uv.y - .5)), .499) * step(.001, old.w);
+          float sameSurface = 1. - smoothstep(.06, .25, abs(prev.a - logD));
+          float stable = 1. - smoothstep(.00017, .0014, dot(motion, motion));
+          float weight = feedback * smoothstep(12., 36., far) * onScreen * stable * sameSurface;
+          c = mix(c, min(prev.rgb, 1.9 * c + .12), weight);
+        }
+      #endif
+      gl_FragColor = vec4(min(c, vec3(60.)), logD + 100. * isCar);
+    }`,
   );
   const MB = pass(
     {
@@ -229,7 +288,11 @@ export function chain(renderer, W, H, scene, camera, city) {
       vec3 p = wpos(uv_), q = p;
       vec4 c0 = texture2D(t, uv_);
       float me = floor(c0.a / 100.0);
-      if (me > ${count}.5) { gl_FragColor = vec4(c0.rgb, mod(c0.a, 100.0)); return; }
+      float depth = mod(c0.a, 100.);
+      #ifdef CIRCUIT
+        if (me > .5) depth = -depth;
+      #endif
+      if (me > ${count}.5) { gl_FragColor = vec4(c0.rgb, depth); return; }
       vec4 radial = vec4(0.), tangent = vec4(0.);
       float arc = 0.;
       if (me > 0.5) {
@@ -248,26 +311,34 @@ export function chain(renderer, W, H, scene, camera, city) {
           tangent = VP * vec4(cross(axis,r) * mat3(cars[i]), 0.);
         }
       }
-      vec4 c = VP * vec4(p, 1.), o = pVP * vec4(q, 1.);
-      vec2 vel = (c.xy / c.w - o.xy / o.w) * 0.5 * amt;
+      vec4 o = pVP * vec4(q, 1.);
+      vec2 here = uv_ * 2. - 1.;
+      vec2 vel = (here - o.xy / o.w) * 0.5 * amt;
+      vec4 c = arc != 0. ? VP * vec4(p, 1.) : vec4(0.);
       // Все выборки попадают в тот же тексель, когда смещение
       // меньше половины пикселя в обе стороны и колесо не вращается.
       vec2 shift = abs(vel) * vec2(textureSize(t, 0));
       if (arc == 0. && max(shift.x, shift.y) < .98) {
-        gl_FragColor = vec4(c0.rgb, mod(c0.a, 100.));
+        gl_FragColor = vec4(c0.rgb, depth);
         return;
       }
       float m = length(vel);
       vel *= min(1., BLUR_LIMIT / max(m, .00001));
       vec3 s = vec3(0.);
       float w = 0., j = fract(ign(gl_FragCoord.xy) + fr * .6180340);
-      for (int i = 0; i < BLUR_TAPS; i++) {
-        float stepTime = (float(i)+j)/float(BLUR_TAPS)-.5;
+      int taps = BLUR_TAPS;
+      #ifdef CIRCUIT
+        // На коротком пути повторные чтения одного пикселя не дают деталей.
+        // Для колёс и длинных следов сохраняем все 16 выборок.
+        if (arc == 0.) taps = int(clamp(ceil(max(shift.x, shift.y) * 1.25), 4., float(BLUR_TAPS)));
+      #endif
+      for (int i = 0; i < taps; i++) {
+        float stepTime = (float(i)+j)/float(taps)-.5;
         vec2 u = uv_ - vel * stepTime;
         if (arc != 0.) {
           float a = -stepTime * arc;
           vec4 wheel = c + radial * (cos(a)-1.) + tangent * sin(a);
-          u += (wheel.xy/wheel.w - c.xy/c.w)*.5;
+          u += (wheel.xy/wheel.w - here)*.5;
         }
         vec4 cu = texelFetch(t, ivec2(clamp(u, 0., .9999) * vec2(textureSize(t, 0))), 0);
         float it = floor(cu.a / 100.);
@@ -275,7 +346,7 @@ export function chain(renderer, W, H, scene, camera, city) {
         s += cu.rgb * g;
         w += g;
       }
-      gl_FragColor = vec4(w > .5 ? s / w : c0.rgb, mod(c0.a, 100.));
+      gl_FragColor = vec4(w > .5 ? s / w : c0.rgb, depth);
     }`,
   );
   MB.m.defines.BLUR_TAPS = city ? 16 : 9;
@@ -303,6 +374,8 @@ export function chain(renderer, W, H, scene, camera, city) {
       : `${NOISE} uniform sampler2D t, b0, b1, b2, b3, b4; uniform float seed, ex; uniform vec2 px; vec3 film(vec3 x) { x *= 0.78; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); } vec3 srgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     void main() { vec2 c = uv_ - 0.5; float r2 = dot(c, c); vec3 x = texture2D(t, uv_).rgb; { vec2 ca = c * r2 * 0.006; x.r = texture2D(t, uv_ + ca).r; x.b = texture2D(t, uv_ - ca).b; } vec3 b = texture2D(b0, uv_).rgb * 0.30 + texture2D(b1, uv_).rgb * 0.26 + texture2D(b2, uv_).rgb * 0.20 + texture2D(b3, uv_).rgb * 0.14 + texture2D(b4, uv_).rgb * 0.10; x += b * 0.55; x *= ex; x = mix(x, x * vec3(1.01, 1.015, 0.965), 1.0); vec3 plain = x / (1.0 + max(x - 0.75, 0.0) * 0.9); vec3 g = film(x * (1.0 - 0.42 * smoothstep(0.10, 0.60, r2))); float l = dot(g, vec3(0.2126, 0.7152, 0.0722)); g = mix(vec3(l), g, 1.10); g += (vec3(-0.014, 0.000, 0.016) * (1.0 - smoothstep(0.0, 0.45, l)) + vec3(0.028, 0.006, -0.026) * smoothstep(0.35, 0.95, l)); g = mix(g, g * g * (3.0 - 2.0 * g), 0.34); vec3 o = srgb(g); float gn = h21(floor(gl_FragCoord.xy) * 0.01373 + fract(seed * 0.6180) * 3.1 + 0.37) + h21(floor(gl_FragCoord.yx) * 0.01171 + fract(seed * 0.7548) * 2.7 + 0.11) - 1.0; o += gn * 0.028 * (1.0 - 0.6 * l); gl_FragColor = vec4(o, 1.0); }`,
   );
+  if (circuit) for (const pass of [MX, MB, FN]) pass.m.defines.CIRCUIT = 1;
+  let hasPreviousFrame = false;
   // Единственная цепочка для обеих трасс. Два штатных HDR-буфера
   // композитора используем попеременно для смешивания света и размытия.
   function stage(render, swap = false) {
@@ -367,6 +440,7 @@ export function chain(renderer, W, H, scene, camera, city) {
       }
     },
     resize(w, h) {
+      hasPreviousFrame = false;
       W = w;
       H = h;
       hw = Math.ceil(w / 2);
@@ -379,7 +453,14 @@ export function chain(renderer, W, H, scene, camera, city) {
         pair.forEach((rt) => rt.setSize(Math.ceil(w / (2 << i)), Math.ceil(h / (2 << i)))),
       );
     },
-    draw() {
+    draw(frameTime) {
+      if (circuit) {
+        // After the two swaps, mb still holds the preceding frame. Keep the
+        // history short at low FPS and skip cuts, restarts and resized buffers.
+        const continuous = frameTime > 0 && frameTime <= 0.075;
+        MX.u.feedback.value = continuous && hasPreviousFrame ? Math.min(0.57, 0.013 / frameTime) : 0;
+        hasPreviousFrame = continuous;
+      }
       composer.render();
     },
   };
