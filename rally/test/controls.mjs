@@ -12,6 +12,7 @@ import {
   pitGuide,
   pitMotion,
   serviceStage,
+  PIT_CALL_END,
   WHEEL_OFF,
   WHEEL_ON,
 } from '../src/gp/pit.js';
@@ -192,7 +193,10 @@ test('После пропуска въезда подсказка считает
   assert.equal(pitDistance(r), 12);
   assert.equal(mustChange(r), false);
   c.s = first + 2;
-  assert.equal(pitDistance(r), t.length - 2);
+  assert.equal(pitDistance(r), 0);
+  assert.equal(mustChange(r), false);
+  c.s = t.length + PIT_CALL_END;
+  assert.equal(pitDistance(r), first + t.length - c.s);
   assert.equal(mustChange(r), true);
   c.s += t.length;
   assert.equal(pitDistance(r), Infinity);

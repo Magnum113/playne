@@ -7,7 +7,8 @@ import { moisture } from '../asphalt.js';
 import { spray } from '../car.js';
 import { axles } from '../tyres.js';
 import { pitDistance, pitPath, BOX } from './pit.js';
-import { clamp, ease, mod, sample, lane, port } from './spec.js';
+import { clamp, ease, mod, sample, port } from './spec.js';
+import { onPitApron } from './tracks.js';
 
 const fracZ = (s) => mod(s + 350, 1200) - 350;
 function drying(s) {
@@ -174,7 +175,8 @@ export function rolling(scene, track, world, mobile) {
       o.s = s;
       // Spray uses the lateral distance from the local road centre. The
       // paved pit lane must not be interpreted as gravel or a wall scrape.
-      o.d = c.pitting ? d - lane(track, s) : d;
+      const inLane = c.pitting || onPitApron(track, s, d);
+      o.d = inLane ? 0 : d;
       o.x = p.x;
       o.z = p.z;
       o.y = o.gy = gy;
@@ -183,7 +185,7 @@ export function rolling(scene, track, world, mobile) {
       o.vx = Math.sin(h) * v;
       o.vz = -Math.cos(h) * v;
       o.offAngle = c.yaw;
-      o.rub = c.pitting ? 0 : clamp(Math.abs(d) - track.width * 0.5) * 0.24;
+      o.rub = inLane ? 0 : clamp(Math.abs(d) - track.width * 0.5) * 0.24;
       o.sl = c.slip;
       o.skid = c.skid;
       o.st = c.steer;
@@ -475,18 +477,16 @@ export function brakeLine(scene, track) {
       g = c.guide;
     const distance = c.request ? pitDistance(r) : Infinity;
     if (c.pitting || distance < 275) {
-      const start = c.s + distance,
-        line = start + track.pitIn;
-      const pit = c.pitting || { start, line, from: c.d, box: line + BOX };
+      const entry = track.pitSide * (track.width / 2 - 1.6);
+      const start = c.s + distance;
+      const line = distance ? start + track.pitIn : c.lap * track.length;
+      const pit = c.pitting || { start, line, from: distance ? entry : c.d, box: line + BOX };
       const gap = pit.box - c.s;
       if (pit.phase === 'stop' || Math.abs(gap) < 19) return;
       arrows.count = 0;
       arrows.material.opacity = 0.83;
-      const entry = track.pitSide * (track.width / 2 - 1.6);
       const path = (s) =>
-        s < pit.start
-          ? entry * ease(s, pit.start - 140, pit.start - 44)
-          : pitPath(track, s, pit) + (c.pitting ? 0 : (entry - c.d) * ease(s, pit.line - 150, pit.start));
+        s < pit.start ? entry * ease(s, pit.start - 140, pit.start - 44) : pitPath(track, s, pit);
       const from = Math.ceil((c.s + 4) / 4) * 4;
       for (let i = 0; i < 34; i++) {
         const s = from + i * 4;

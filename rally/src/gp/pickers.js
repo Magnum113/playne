@@ -336,7 +336,7 @@ export function pitStrategy(r, apply) {
   const direction = r.track.pitSide > 0 ? 'справа' : 'слева';
   const advice = r.advice();
   const root = selection(
-    'Въезд ' + direction + ' · ' + Math.ceil(distance) + ' м',
+    'Въезд ' + direction + ' · ' + (distance ? Math.ceil(distance) + ' м' : 'сейчас'),
     'Пит-стоп',
     'pitPicker',
   );

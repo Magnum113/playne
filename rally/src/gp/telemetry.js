@@ -333,22 +333,25 @@ function pitDisplay(r) {
     if (approach.hidden === show) approach.hidden = !show;
     if (show) {
       const call = !!c.request;
+      const here = distance === 0;
       approach.classList.toggle('booked', call);
       approach.classList.toggle('urgent', !call && needed);
-      set('entryTitle', (call ? 'Въезд ' : 'Боксы ') + direction);
+      set('entryTitle', (call || here ? 'Въезд ' : 'Боксы ') + direction);
       set(
         'entryHint',
         call
           ? 'Автозаезд · ' + c.tyre + ' → ' + c.request
-          : required
-            ? 'Нужен другой состав'
-            : c.front > 0.22
-              ? 'Замена крыла'
-              : c.wear > 0.74
-                ? 'Смените шины'
-                : 'Выбрать шины',
+          : here
+            ? 'Пересеките пунктир'
+            : required
+              ? 'Нужен другой состав'
+              : c.front > 0.22
+                ? 'Замена крыла'
+                : c.wear > 0.74
+                  ? 'Смените шины'
+                  : 'Выбрать шины',
       );
-      set('entryDistance', Math.ceil(distance) + ' м');
+      set('entryDistance', here ? 'Сейчас' : Math.ceil(distance) + ' м');
       approach.style.setProperty('--until', guide.toFixed(3));
     }
     if (!pit) return;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { point, pitProgress } from './tracks.js';
+import { point, pitProgress, pitApron } from './tracks.js';
 import { fbm } from './detail.js';
 import { ease } from './spec.js';
 
@@ -48,7 +48,7 @@ function grid(rows, cols, dynamic) {
 }
 export function paving(track, venue, outside, root, material, mobile) {
   buildNoise();
-  const { length, key, pitIn, pitOut, pitSide } = track;
+  const { length, key, pitSide } = track;
   const half = track.width / 2,
     offset = -420;
   const bridges = [4, ...venue.bridges];
@@ -82,7 +82,7 @@ export function paving(track, venue, outside, root, material, mobile) {
         sin = Math.sin(p.h);
       const left = outside(s, -1) - half,
         right = outside(s, 1) - half;
-      const pit = ease(s, -pitIn - 32, -pitIn + 32) * (1 - ease(s, pitOut - 32, pitOut + 32));
+      const pit = pitApron(track, s);
       const sharp = point(track, s + 12).curvature * 133;
       const racingLine = Math.tanh(sharp) * (half - 2.13);
       let shade = 1;

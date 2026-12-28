@@ -55,9 +55,11 @@ const stick = touchControls(
   () => active() && !choosing,
   (direction) => (shift = direction),
 );
-function clear(keepKeys = false) {
-  if (!keepKeys) keys.clear();
-  stick.clear();
+function clear(keepHeld = false) {
+  if (!keepHeld) {
+    keys.clear();
+    stick.clear();
+  }
   drs = false;
   shift = 0;
   recover = false;
@@ -218,8 +220,8 @@ function resume() {
 function pitMenu() {
   if (state !== 'racing' || choosing || !race.formula || race.me.pitting || $('gpPit').disabled) return;
   choosing = true;
-  // Keyup remains live while the dialog is open. Keep a held accelerator
-  // through strategy selection, and release touch contacts and pulses.
+  // Keyup and pointer release remain live during tyre selection. The first
+  // finger can keep the accelerator held while the second makes a choice.
   clear(true);
   silence();
   pitStrategy(race, (type) => {
@@ -355,6 +357,17 @@ $('recover').onclick = () => {
   $('recover').blur();
 };
 $('gpPit').onclick = $('pitApproach').onclick = pitMenu;
+// A second finger can finish a tap without generating a click. Keep normal
+// clicks for mouse, keyboard and primary touch, including dialog scrolling.
+function pitTap(e) {
+  if (e.pointerType !== 'touch' || e.isPrimary) return;
+  const btn = e.target.closest('button');
+  if (!btn || btn.disabled || !btn.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+  if (e.currentTarget === $('selection') && !e.currentTarget.classList.contains('pitPicker')) return;
+  e.preventDefault();
+  btn.click();
+}
+for (const id of ['gpPit', 'pitApproach', 'selection']) $(id).addEventListener('pointerup', pitTap);
 const wing = $('gpWing');
 function toggleWing() {
   if (state === 'racing' && race.me.single && !choosing) drs = true;
@@ -429,7 +442,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => {
-  keys.clear();
+  clear();
   pause();
 });
 document.addEventListener('visibilitychange', () => {

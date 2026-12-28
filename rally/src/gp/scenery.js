@@ -3,7 +3,15 @@ import { districts, architecture, underCover } from './districts.js';
 import * as THREE from 'three';
 import { library } from '../models.js';
 import { tex, U } from '../world.js';
-import { point, barrier, pitProgress } from './tracks.js';
+import {
+  point,
+  barrier,
+  outerBarrier,
+  pitProgress,
+  pitDivider,
+  PIT_WALL_START,
+  PIT_WALL_END,
+} from './tracks.js';
 import {
   reliefMaps,
   fbm,
@@ -229,11 +237,8 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
   const { key, length, pitSide, pitIn, pitOut } = track,
     half = track.width * 0.5;
   const venue = venues[key];
-  const outside = (s, side) => {
-    const r = pitProgress(track, s);
-    const pit = side === pitSide ? ease((r + pitIn + 32) / 64) * ease((pitOut + 32 - r) / 64) : 0;
-    return barrier(track, s, side) + 10.4 * pit;
-  };
+  const outside = (s, side) => outerBarrier(track, s, side);
+  const divider = pitSide * pitDivider(track);
   const [parts, asphalt, branch, branchNormal] = await Promise.all([
     library('gp-tracks.glb'),
     tex('asphalt.webp', true),
@@ -603,7 +608,7 @@ export async function makeTrack(scene, track, { mobile = false, team = 0 } = {})
       const inGarage = s >= -146 && s < 74;
       if (!inGarage || pitSide > 0) rail(b, a.left, b.left, false);
       if (!inGarage || pitSide < 0) rail(b, a.right, b.right, false);
-      if (s >= -150 && s < 120) rail(b, pitSide * (half + 2), pitSide * (half + 2), true);
+      if (s >= PIT_WALL_START && s < PIT_WALL_END) rail(b, divider, divider, true);
       a = b;
     }
     concrete.mesh(group, wall);

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mod, sample } from './spec.js';
 import { lowGrip, straightZones } from './zones.js';
-import { pitDistance } from './pit.js';
+import { openPitLap, PIT_ENTRY_END } from './pit.js';
+import { barrier, outerBarrier, pitDivider, PIT_FLARE, PIT_WALL_START } from './tracks.js';
 
 const mint = '#5bf3ce',
   ink = '#0c1020',
@@ -55,7 +56,11 @@ function signs(side) {
   paint(2, 'PIT', ink, white, '300 м');
   paint(3, 'PIT', ink, violet, '150 м');
   paint(4, 'PIT', violet, ink, '', true);
-  paint(5, 'BOX', mint, ink);
+  // Red and white safety panels cover the closed pit entrance.
+  g.fillStyle = white;
+  g.fillRect(256, 256, 256, 128);
+  g.fillStyle = '#df2548';
+  g.fillRect(256, 256, 128, 128);
   // Four unpadded colour samples for the line paint and mounting posts.
   for (const [i, tint] of [mint, white, ink, violet].entries()) {
     g.fillStyle = tint;
@@ -120,7 +125,7 @@ export function raceMarkers(scene, t) {
         pt(s + l / 2, d - w / 2, 0.029),
       );
     }
-    draw(board, stripe);
+    draw(board, stripe, quad, pt);
     if (!indices.length) return null;
     const geo = new THREE.BufferGeometry();
     geo.setIndex(indices);
@@ -152,22 +157,46 @@ export function raceMarkers(scene, t) {
   const pits = t.pitIn
     ? batch((board, stripe) => {
         const s = -t.pitIn;
-        for (const [index, dist] of [300, 150, 0].entries())
-          board(index + 2, s - dist, side * (half + 1.72), index === 2 ? 3.25 : 2.55, 1.64);
+        for (const [index, dist] of [300, 150, 0].entries()) {
+          const d = index === 2 ? outerBarrier(t, s, side) - 0.18 : half + 1.72;
+          board(index + 2, s - dist, side * d, index === 2 ? 3.25 : 2.55, 1.64);
+        }
         for (let i = 0; i < 23; i++) stripe(9, s + 4 - i * 5, side * (half - 0.61), 0.38, 3.54);
         for (const pos of [s - 72, s - 20]) stripe(4, pos, side * (half - 2.76), 3.6, 6.6);
         stripe(9, s, side * (half - 2.63), 5.25, 0.36);
+        for (let at = s + 3; at < PIT_ENTRY_END - 2; at += 6) stripe(9, at, side * pitDivider(t), 0.29, 3.6);
+        for (let at = s + 23; at < PIT_WALL_START - 14; at += 52)
+          stripe(4, at, side * (half + 4.5), 3.7, 6.3);
+      })
+    : null;
+  // In a sprint, on the last lap and in asphalt races the lane is closed.
+  // Show the physical boundary instead of leaving open tarmac behind it.
+  const closed = t.pitIn
+    ? batch((board, stripe, quad, point) => {
+        for (let a = -t.pitIn - PIT_FLARE; a < PIT_WALL_START; a += 4) {
+          const b = Math.min(a + 4, PIT_WALL_START);
+          const x = side * barrier(t, a, side),
+            y = side * barrier(t, b, side);
+          quad(5, point(a, x, -0.07), point(b, y, -0.07), point(b, y, 0.85), point(a, x, 0.85));
+          quad(
+            7,
+            point(a, x, 0.85),
+            point(b, y, 0.85),
+            point(b, y + side * 0.32, 0.85),
+            point(a, x + side * 0.32, 0.85),
+          );
+        }
       })
     : null;
   return (r) => {
     const active = r?.me.single && r.water < 0.76 && !r.me.pitting;
     for (let i = 0; i < 2; i++) if (profiles[i]) profiles[i].visible = !!active && +lowGrip(r.water) === i;
     if (pits) {
-      const distance = r ? pitDistance(r) : Infinity;
-      pits.visible = !!(
-        r?.formula &&
-        (distance < 700 || (r.me.pitting && mod(r.me.s, t.length) > t.length - t.pitIn - 40))
-      );
+      // Keep the dashes on the asphalt after automatic booking closes.
+      // The driver can still steer across them before the solid divider.
+      const open = r && (openPitLap(r) || r.me.pitting);
+      closed.visible = !!r && !open;
+      pits.visible = !!(open && r.me.s > 0 && mod(r.me.s, t.length) > t.length - t.pitIn - 700);
     }
   };
 }

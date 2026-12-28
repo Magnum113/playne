@@ -1,4 +1,6 @@
 import { wings, lowGrip } from './zones.js';
+import { PIT_ENTRY_END, PIT_LIMIT } from './pit.js';
+import { onPitApron } from './tracks.js';
 import { vehicles } from '../vehicles.js';
 import { clamp, mix, ease, angle, mod, sample, compounds, wetTyre, DT } from './spec.js';
 
@@ -177,7 +179,7 @@ export function drive(race, c, input) {
   const grip = tyreGrip(c),
     broken = 1 - 0.28 * c.front - 0.23 * c.rear - 0.27 * c.suspension;
   const aero = single ? (1 - 0.17 * c.aero - 0.06 * c.flap) * (1 - 0.13 * c.draft) : 1;
-  const verge = Math.max(0, Math.abs(c.d) - race.track.width * 0.5);
+  const verge = onPitApron(race.track, c.s, c.d) ? 0 : Math.max(0, Math.abs(c.d) - race.track.width * 0.5);
   const surface = 1 - 0.47 * ease(verge, 0.45, 2.1);
   const maxLat =
     (single ? Math.min(54, 16.7 + 0.0078 * v2 * aero) : 12.9 + 0.00094 * v2) * grip * broken * surface;
@@ -188,7 +190,7 @@ export function drive(race, c, input) {
   let target = race.recommend(c, i);
   const until = race.track.length - mod(c.s, race.track.length);
   if (c.request && c.s > 0 && c.lap < race.config.laps && until >= race.track.pitIn)
-    target = Math.min(target, Math.sqrt((80 / 3.6) ** 2 + Math.max(0, until - 156) * 29));
+    target = Math.min(target, Math.sqrt(PIT_LIMIT ** 2 + Math.max(0, until + PIT_ENTRY_END) * 29));
   if (!race.config.pro && c.blocker && c.clearance < 85 && Math.abs(c.blocker.d - c.d) < 2.06) {
     const free = Math.max(0, c.clearance - 5.8);
     target = Math.min(

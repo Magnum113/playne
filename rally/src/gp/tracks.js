@@ -86,10 +86,34 @@ export function pitProgress(track, s) {
   return wrap(s + track.length / 2, track.length) - track.length / 2;
 }
 
+// Signed metres from the finish. The dotted line becomes a solid wall only
+// between these two points. Rendering, manual entry and collision use them all.
+export const PIT_WALL_START = -150;
+export const PIT_WALL_END = 120;
+export const PIT_FLARE = 32;
+export const PIT_ENTRY_MARGIN = 12;
+export const pitDivider = (track) => track.width * 0.5 + 2;
+
+export function pitApron(track, r) {
+  return (
+    ease((r + track.pitIn + PIT_FLARE) / (2 * PIT_FLARE)) *
+    ease((track.pitOut + PIT_FLARE - r) / (2 * PIT_FLARE))
+  );
+}
+
+// Cars can cross the painted shoulder before the wall starts and after it ends.
+export function onPitApron(track, s, d) {
+  if (!track.pitIn || d * track.pitSide <= track.width * 0.5) return false;
+  const r = pitProgress(track, s);
+  return (
+    (r >= -track.pitIn - PIT_ENTRY_MARGIN && r < PIT_WALL_START) || (r >= PIT_WALL_END && r <= track.pitOut)
+  );
+}
+
 export function pitOffset(track, s) {
   const r = pitProgress(track, s);
-  const enter = ease((r + track.pitIn) / (track.pitIn - 150));
-  const leave = ease((track.pitOut - r) / (track.pitOut - 120));
+  const enter = ease((r + track.pitIn) / (track.pitIn + PIT_WALL_START));
+  const leave = ease((track.pitOut - r) / (track.pitOut - PIT_WALL_END));
   return track.pitSide * (track.width * 0.5 + 7) * enter * leave;
 }
 
@@ -113,5 +137,11 @@ export function barrier(track, s, side) {
     : lerp(path[i][prop], path[i + 1][prop], (a - i * 4) / Math.min(4, track.length - i * 4));
   const r = pitProgress(track, a);
   const inside = ease((r + track.pitIn + 90) / 90) * ease((track.pitOut + 90 - r) / 90);
-  return lerp(base, track.width * 0.5 + (side === track.pitSide ? 2 : 3.8), inside);
+  return lerp(base, side === track.pitSide ? pitDivider(track) : track.width * 0.5 + 3.8, inside);
+}
+
+// The outer rail curves away from the racetrack before the PIT sign.
+export function outerBarrier(track, s, side) {
+  const edge = barrier(track, s, side);
+  return side === track.pitSide ? edge + 10.4 * pitApron(track, pitProgress(track, s)) : edge;
 }

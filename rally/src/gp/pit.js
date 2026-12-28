@@ -1,4 +1,5 @@
-import { clamp, ease, lane } from './spec.js';
+import { clamp, ease, lane, mix } from './spec.js';
+import { pitDivider, PIT_WALL_START, PIT_ENTRY_MARGIN } from './tracks.js';
 
 export const PIT_LIMIT = 80 / 3.6;
 export const BOX = -36;
@@ -8,13 +9,35 @@ export const PIT_LIFT = 0.088;
 export const NOSE_OFF = 0.17;
 export const NOSE_ON = 0.8;
 
-// A call made after passing the entry books the following lap, provided
-// there is still a racing lap left. The grid has negative coordinates.
+// Leave room to merge from the opposite side on an automatic call. A car
+// already steering across the dotted line can join right up to the divider.
+export const PIT_CALL_END = PIT_WALL_START - 26;
+export const PIT_ENTRY_END = PIT_WALL_START - 6;
+export const openPitLap = (r) => r.formula && r.me.lap < r.config.laps;
+
+export function pitEntry(track, c, before, line) {
+  const offset = c.s - line;
+  if (offset >= PIT_ENTRY_END || offset < -track.pitIn - PIT_ENTRY_MARGIN) return false;
+  if (c.request && c.s >= before && offset >= -track.pitIn && before < line + PIT_CALL_END) return true;
+  if (c.id || c.s <= before || c.v <= 0) return false;
+  const side = track.pitSide;
+  const centre = c.d * side;
+  const divider = pitDivider(track);
+  if (centre >= divider) return true;
+  // With deliberate outward steering use the leading wheel rather than
+  // waiting for the whole chassis. Just clipping the kerb is not a request.
+  if (centre < track.width / 2 || c.steer * side < 0.12 || c.yaw * side < 0.02) return false;
+  const wheel = Math.fround(0.804 * Math.cos(c.yaw) + 1.7 * side * Math.sin(c.yaw));
+  return centre + wheel >= divider;
+}
+
+// The booking remains valid throughout the approach, including past the
+// sign. Grid coordinates are negative, so the first entry belongs to lap 1.
 export function pitDistance(r) {
-  if (!r.formula || r.me.pitting || r.me.finish || r.me.dnf) return Infinity;
+  if (!openPitLap(r) || r.me.pitting || r.me.finish || r.me.dnf) return Infinity;
   const { length, pitIn } = r.track;
-  const line = Math.max(1, 1 + Math.floor((r.me.s + pitIn) / length));
-  return line < r.config.laps ? line * length - pitIn - r.me.s : Infinity;
+  const line = Math.max(r.me.lap, 1 + Math.floor((r.me.s - PIT_CALL_END) / length));
+  return line < r.config.laps ? Math.max(0, line * length - pitIn - r.me.s) : Infinity;
 }
 export function mustChange(r, distance = pitDistance(r)) {
   return (
@@ -32,10 +55,16 @@ export function pitGuide(r, distance, needed, showUntil) {
   return clamp(1 - distance / range);
 }
 export function pitPath(t, s, pit) {
+  const bypass = t.pitSide * 3.24 * ease(Math.abs(s - pit.box), 3, 18);
+  const split = pit.line + PIT_WALL_START;
+  if (s < split) {
+    // Capture the real lateral position when entering midway along the
+    // opening. Adding it to an already displaced lane would jump sideways.
+    const merge = ease(s, pit.start, split - Math.min(5, (split - pit.start) / 3));
+    return mix(pit.from, lane(t, split) - bypass, merge);
+  }
   const pos = lane(t, s);
-  const entry = ease(s, pit.start, pit.line - 150);
-  const pass = ease(Math.abs(s - pit.box), 3, 18) * ease(Math.abs(pos), 0, 10);
-  return pos - t.pitSide * 3.24 * pass + (1 - entry) * pit.from;
+  return pos - bypass * ease(Math.abs(pos), 0, 10);
 }
 
 // Timings are in simulation seconds, so stopping, pausing and replaying

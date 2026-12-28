@@ -1,7 +1,16 @@
 import { teams } from './teams.js';
 import { vehicles } from '../vehicles.js';
 import { LAP, EDGE, road, curve } from '../circuit.js';
-import { tracks, point, pitOffset, barrier } from './tracks.js';
+import {
+  tracks,
+  point,
+  pitOffset,
+  pitProgress,
+  barrier,
+  outerBarrier,
+  PIT_WALL_START,
+  PIT_WALL_END,
+} from './tracks.js';
 
 export const clamp = (x, min = 0, max = 1) => Math.min(max, Math.max(min, x));
 export const mix = (a, b, f) => a + (b - a) * f;
@@ -51,7 +60,14 @@ export const sample = (track, s, d = 0) => {
   const a = road(s, d);
   return { ...a, h: Math.round(a.angle * 1e8) / 1e8, grade: a.slope, curvature: curve(s) };
 };
-export const wall = (track, s, side) => (track === port ? EDGE + 0.56 : barrier(track, s, side));
+export function wall(track, s, side, pitOpen = true) {
+  if (track === port) return EDGE + 0.56;
+  if (side === track.pitSide) {
+    const at = pitProgress(track, s);
+    if ((pitOpen && at < PIT_WALL_START) || at >= PIT_WALL_END) return outerBarrier(track, s, side);
+  }
+  return barrier(track, s, side);
+}
 export const lane = (track, s) => (track === port ? 0 : pitOffset(track, s));
 export const distanceLabel = (x) => (x / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 }) + ' км';
 export const lapLabel = (x) =>

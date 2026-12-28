@@ -1,5 +1,16 @@
 import { wings } from './zones.js';
-import { pitDistance, pitMotion, pitPath, PIT_LIMIT, BOX } from './pit.js';
+import {
+  openPitLap,
+  pitDistance,
+  pitEntry,
+  pitMotion,
+  pitPath,
+  PIT_CALL_END,
+  PIT_ENTRY_END,
+  PIT_LIMIT,
+  BOX,
+} from './pit.js';
+import { onPitApron, PIT_WALL_START, PIT_ENTRY_MARGIN } from './tracks.js';
 import { teams } from './teams.js';
 import { vehicles } from '../vehicles.js';
 import { obstacles } from '../circuit.js';
@@ -184,8 +195,7 @@ export class Prix {
     let type = c.tyre === 'M' ? (quick ? 'S' : 'H') : 'M';
     if (!this.hasStrategy(c) && c.used.has(type)) type = type === 'M' ? 'H' : 'M';
     // Forecast the next stint, even if the request was made off the grid.
-    const lap =
-      c.lap + (c.s > 0 && mod(c.s, this.track.length) > this.track.length - this.track.pitIn ? 1 : 0);
+    const lap = c.lap + (c.s > 0 && mod(c.s, this.track.length) > this.track.length + PIT_CALL_END ? 1 : 0);
     const horizon = Math.max(0.56, this.config.laps * 0.036);
     const projected = Math.max(0, this.leader.s - c.s) / this.track.length;
     return compoundFor(
@@ -296,7 +306,9 @@ export class Prix {
     const lap = endOfLap(c.s, this.track);
     if (lap > this.total - 0.01 || lap - c.s > this.track.pitIn + 260) return;
     if (c.recorded) {
-      const stop = c.recorded.stops.find((box) => Math.abs(box.s - (lap - this.track.pitIn)) < 4);
+      const stop = c.recorded.stops.find(
+        (box) => box.s >= lap - this.track.pitIn - PIT_ENTRY_MARGIN && box.s < lap + PIT_WALL_START + 12,
+      );
       if (stop?.tyre) {
         c.request = stop.tyre;
         return;
@@ -326,6 +338,7 @@ export class Prix {
       line,
       start: c.s,
       from: c.d,
+      approach: Math.max(PIT_LIMIT, c.v),
       heading: c.yaw,
       previous: c.tyre,
       damage: c.front,
@@ -341,7 +354,8 @@ export class Prix {
     };
     c.request = null;
     c.steer = c.steerAngle = 0;
-    c.lat = 0;
+    c.lat = c.kick = c.off = 0;
+    c.warned = false;
     c.drs = false;
     c.flap = c.aero = 0;
     c.boost = 0;
@@ -377,8 +391,8 @@ export class Prix {
       const inBox = pit.phase === 'in';
       if (!inBox) pit.release += DT;
       const gap = pit.box - c.s;
-      const limit = Math.sqrt(PIT_LIMIT ** 2 + Math.max(0, pit.line - 156 - c.s) * 31);
-      let target = inBox ? Math.min(limit, Math.sqrt(Math.max(0, gap) * 28)) : PIT_LIMIT;
+      const limit = Math.sqrt(PIT_LIMIT ** 2 + Math.max(0, pit.line + PIT_ENTRY_END - c.s) * 31);
+      let target = inBox ? Math.min(pit.approach, limit, Math.sqrt(Math.max(0, gap) * 28)) : PIT_LIMIT;
       for (const other of this.cars) {
         if (c === other || !other.pitting || other.pitting.phase === 'stop') continue;
         const ahead = other.s - c.s;
@@ -578,7 +592,7 @@ export class Prix {
     const t = this.track,
       side = c.d < 0 ? -1 : 1;
     const radius = 0.92 + 1.23 * Math.abs(Math.fround(Math.sin(c.yaw)));
-    const edge = wall(t, c.s, side) - radius;
+    const edge = wall(t, c.s, side, openPitLap(this)) - radius;
     if (Math.abs(c.d) > edge) {
       c.d = side * edge;
       const normal = (c.v * Math.fround(Math.sin(c.yaw - c.slip)) + c.kick) * side;
@@ -593,7 +607,7 @@ export class Prix {
         c.kick = -side * Math.min(3.7, normal * 0.14);
       }
     }
-    const outside = Math.abs(c.d) > t.width * 0.5 + 1;
+    const outside = Math.abs(c.d) > t.width * 0.5 + 1 && !onPitApron(t, c.s, c.d);
     if (outside) {
       c.off += DT;
       if (c.off >= 0.5 && !c.warned && c.v > 14 && this.formula && this.time - c.lastWall > 1) {
@@ -766,11 +780,12 @@ export class Prix {
         if (c.id) this.ai(c);
         else drive(this, c, input);
         if (
-          c.request &&
-          c.s >= line - this.track.pitIn &&
-          before < line - this.track.pitIn &&
-          line < this.total
+          this.formula &&
+          line === c.lap * this.track.length &&
+          line < this.total &&
+          pitEntry(this.track, c, before, line)
         ) {
+          if (!c.request) c.request = this.advice(c);
           this.enter(c, line);
         } else {
           if (!c.id) this.limits(c);
